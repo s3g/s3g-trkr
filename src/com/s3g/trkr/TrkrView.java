@@ -32,15 +32,18 @@ final class TrkrView extends View {
     private final int[] path = new int[Pattern.POINTS];
     private final long[] time = new long[Pattern.POINTS];
     private final int[] pathGroups = new int[Pattern.CELLS];
+    private final int[] headPositions = new int[Pattern.GROUPS], timingVisits = new int[Pattern.POINTS];
     private final String[] labels = new String[Pattern.CELLS];
+    private final boolean[] lockLabels = new boolean[Pattern.CELLS];
     private int capturePlane, captureGroup, count, capturePointer = -1;
     private int mixPointer = -1, mixGroup;
     private boolean mixPan, mixDirty;
-    private int envelopePointer = -1, dragField, dragGroup, dragModel, dragInitial;
-    private boolean envelopeDirty;
+    private int envelopePointer = -1, dragField, dragGroup, dragModel, dragInitial, dragCell;
+    private boolean envelopeDirty, dragLock;
     private float paramX, paramY;
     private Pattern dragPattern;
-    private int lastPlane = -1, lastGroup = -1, lastEdit = -1;
+    private int lastPlane = -1, lastGroup = -1, lastEdit = -1, lastLockField = Pattern.NO_LOCK;
+    private boolean lastLocksView;
     private Pattern lastPattern;
     private boolean captureJump, editOnTap;
     private boolean holdingCell, holdConsumed;
@@ -123,7 +126,13 @@ final class TrkrView extends View {
             status = lastBpm + " BPM   BEAT " + Math.max(1, beat);
         }
         text(c, status, 538, 38, 18, DIM);
-        button(c, owner.zoom ? "8 × 8  ZOOM" : "16 × 16", 804, 13, 132, 32, owner.zoom);
+        boolean locks = owner.editingLocks();
+        button(c, "LOCKS", 237, 13, 116, 32, locks);
+        if (locks)
+            button(c, owner.lockValueView ? VoicePatch.LOCK_LABELS[owner.focusedEnvelopeField()] : "ALL",
+                369, 13, 132, 32, owner.lockValueView);
+        int size = pattern.gridSize();
+        button(c, size + " × " + size, 804, 13, 132, 32, false);
         for (int i = 0; i < Pattern.PLANES; i++) {
             String label = pattern.role(i, owner.group);
             button(c, label, 24 + 230 * i, 54, 222, 42, p == i);
@@ -149,7 +158,9 @@ final class TrkrView extends View {
         if (owner.song.active()) {
             int row = owner.song.activeRow();
             text(c, "SONG  " + (row >= 0 ? "ROW " + (row + 1) : ""), 624, 525, 14, HIT);
-        } else if (count > 0 && capturePointer != -1 && !captureJump && !holdingCell)
+        } else if (locks) text(c, "LOCK " + Pattern.PADS[owner.group] + " " + coordinate(owner.cell)
+            + (pattern.locksBypassed() ? "  ·  BYPASSED" : "  ·  EDIT PARAM"), 624, 525, 14, HIT);
+        else if (count > 0 && capturePointer != -1 && !captureJump && !holdingCell)
             text(c, "REC  " + count + " CELLS", 624, 525, 14, HIT);
         else if (owner.jumpArmed) text(c, "JUMP · TAP CELL", 624, 525, 14, HIT);
         else if (p == 3) text(c, owner.page == TrkrActivity.TABLE ? "TAP SELECT  ·  HOLD FX"
@@ -160,39 +171,52 @@ final class TrkrView extends View {
     }
 
     private int position(int p, int g) {
-        return owner.readout[0] == 0 ? owner.song.shownPattern().pathCell(p, g, 0)
+        return owner.readout[0] == 0 ? owner.song.shownPattern().firstPlayableCell(p, g)
             : (int) (owner.readout[1 + Pattern.DISPLAY_STRIDE * p] >>> (g * 8)) & 255;
     }
 
     private void drawGrid(Canvas c, int x, int y, int width, int height) {
         int p = owner.plane, selected = owner.group;
         Pattern pattern = owner.song.shownPattern();
-        if (lastPlane != p || lastGroup != selected || lastEdit != owner.editVersion || lastPattern != pattern) {
+        boolean locks = owner.editingLocks();
+        int lockField = locks && owner.lockValueView ? owner.focusedEnvelopeField() : Pattern.NO_LOCK;
+        if (lastPlane != p || lastGroup != selected || lastEdit != owner.editVersion || lastPattern != pattern
+                || locks != lastLocksView || lockField != lastLockField) {
             lastPattern = pattern;
             lastPlane = p;
             lastGroup = selected;
             lastEdit = owner.editVersion;
-            for (int cell = 0; cell < labels.length; ++cell) labels[cell] = pattern.label(p, cell, selected);
+            lastLocksView = locks;
+            lastLockField = lockField;
+            for (int cell = 0; cell < labels.length; ++cell) {
+                String lock = locks ? pattern.lockLabel(selected, cell, lockField) : "";
+                lockLabels[cell] = !lock.isEmpty();
+                labels[cell] = lockLabels[cell] ? lock : pattern.label(p, cell, selected);
+            }
         }
         int display = 1 + Pattern.DISPLAY_STRIDE * p;
         int reverse = (int) owner.readout[display + Pattern.DISPLAY_STRIDE - 1];
-        int columns = owner.zoom ? 8 : Pattern.COLS, rows = owner.zoom ? 8 : Pattern.ROWS;
-        int startCol = owner.zoom ? owner.zoomX : 0, startRow = owner.zoom ? owner.zoomY : 0;
-        float cw = width / (float) columns, ch = height / (float) rows;
-        cellInk.setTextSize(owner.zoom ? 21 : 14);
+        int size = pattern.gridSize();
+        float cw = width / (float) size, ch = height / (float) size;
+        cellInk.setTextSize(size == 8 ? 21 : 14);
         Arrays.fill(pathGroups, 0);
         for (int g = 0; g < Pattern.GROUPS; ++g) {
+            headPositions[g] = position(p, g);
             boolean capturing = capturePointer != -1 && capturePlane == p && captureGroup == g
                 && !captureJump && !holdingCell;
             int n = capturing ? count : pattern.length(p, g);
+            boolean visible = false;
             for (int i = 0; i < n; ++i) {
                 int cell = capturing ? path[i] : pattern.pathCell(p, g, i);
+                if (!pattern.containsCell(cell)) continue;
                 pathGroups[cell] |= 1 << g;
+                visible = true;
             }
+            if (!visible && !capturing) pathGroups[pattern.firstPlayableCell(p, g)] |= 1 << g;
         }
-        for (int row = 0; row < rows; ++row) {
-            for (int col = 0; col < columns; ++col) {
-                int cell = (row + startRow) * Pattern.COLS + col + startCol;
+        for (int row = 0; row < size; ++row) {
+            for (int col = 0; col < size; ++col) {
+                int cell = row * Pattern.COLS + col;
                 float left = x + col * cw, top = y + row * ch;
                 int bank = cell / Long.SIZE;
                 long bit = 1L << (cell % Long.SIZE);
@@ -209,16 +233,21 @@ final class TrkrView extends View {
                     }
                 }
                 int ink = p == 0 && !pattern.gate(cell) && !collision ? DIM : TEXT;
+                if (lockLabels[cell]) {
+                    ink = pattern.locksBypassed() ? DIM : HIT;
+                    if (!pattern.locksBypassed()) fill(c, left + cw * .22f, top + ch - 2, cw * .56f, 1,
+                        invertIf(COLORS[selected], collision));
+                }
                 cellInk.setColor(invertIf(ink, collision));
                 c.drawText(labels[cell], left + cw / 2, top + ch * .82f, cellInk);
                 if (cell == owner.cell)
                     box(c, left + 1, top + 1, cw - 3, ch - 3, invertIf(TEXT, collision), 1.3f);
                 if (pattern.locked(p, cell)) fill(c, left + cw - 5, top + 2, 2, 4, invertIf(DIM, collision));
                 for (int g = 0; g < Pattern.GROUPS; ++g) {
-                    if (position(p, g) != cell) continue;
+                    if (headPositions[g] != cell) continue;
                     float markerW = (cw - 5) / Pattern.GROUPS;
                     float tag = left + 2 + g * markerW;
-                    float markerH = owner.zoom ? 10 : 7;
+                    float markerH = size == 8 ? 10 : 7;
                     int marker = invertIf(COLORS[g], collision);
                     fill(c, tag, top + 2, markerW - 1, markerH, marker);
                     centered(c, Pattern.PADS[g], tag, top + markerH + 1, markerW - 1, markerH - 1,
@@ -227,10 +256,10 @@ final class TrkrView extends View {
                 }
             }
         }
-        for (int i = 0; i < columns; ++i)
-            centered(c, String.valueOf((char) ('A' + i + startCol)), x + i * cw, 114, cw, 13, DIM);
-        for (int i = 0; i < rows; ++i)
-            text(c, Integer.toString(i + 1 + startRow), 27, y + (i + .77f) * ch, 13, DIM);
+        for (int i = 0; i < size; ++i)
+            centered(c, String.valueOf((char) ('A' + i)), x + i * cw, 114, cw, 13, DIM);
+        for (int i = 0; i < size; ++i)
+            text(c, Integer.toString(i + 1), 27, y + (i + .77f) * ch, 13, DIM);
     }
 
     private static int invertIf(int color, boolean inverted) {
@@ -262,7 +291,7 @@ final class TrkrView extends View {
         switch (owner.page) {
             case TrkrActivity.HEAD:
                 text(c, Pattern.PADS[g] + "  /  " + p.role(plane, g), 24, 153, 24, COLORS[g]);
-                int size = p.length(plane, g);
+                int size = p.activeVisits(plane, g, null);
                 text(c, size == 1 ? "PINNED" : size + " CELLS", 425, 152, 17, DIM);
                 int rate = p.rate(plane, g);
                 if (size > 1) centered(c, STEP_LABELS[rate], 24, 203, 175, 17, DIM);
@@ -295,14 +324,15 @@ final class TrkrView extends View {
                 button(c, Pattern.MODELS[model], 24, 135, 273, 54, false);
                 button(c, "OUT " + Pattern.OUTPUTS[p.group(g, 2) - 1], 316, 135, 275, 54, false);
                 button(c, "MIDI CH " + (p.group(g, 3) + 1), 24, 204, 273, 52, false);
-                button(c, Pattern.MODES[p.group(g, 4)], 316, 204, 275, 52, false);
+                button(c, "MODE " + Pattern.MODES[p.group(g, 4)], 316, 204, 275, 52, false);
                 button(c, "LOAD WAV", 24, 275, 175, 52, false);
                 button(c, "MIDI PORT", 220, 275, 175, 52, false);
                 if (model == 7) button(c, "SLICE EDIT", 416, 275, 175, 52, false);
                 if (model < VoicePatch.SYNTHS)
                     button(c, "SYNTH " + VoicePatch.SYNTH_NAMES[p.synth(g)], 416, 275, 175, 52, false);
                 String drums = p.voice(g, model, VoicePatch.NOTE) < 0 ? "GM NOTE " : "MIDI NOTE ";
-                button(c, drums + p.drumNote(g), 24, 340, 175, 48, false);
+                if (p.slices(g)) text(c, "S01 → MIDI 48", 30, 370, 15, DIM);
+                else button(c, drums + p.drumNote(g), 24, 340, 175, 48, false);
                 button(c, "AUDITION", 220, 340, 175, 48, false);
                 if (model == 7) button(c, owner.fileSlices(g) ? "MAP FILE" : "MAP EQUAL", 416, 340, 175, 48, false);
                 if (model < VoicePatch.SYNTHS)
@@ -394,7 +424,8 @@ final class TrkrView extends View {
     }
 
     private void drawTiming(Canvas c, Pattern p, int plane, int g) {
-        int total = p.loopTicks(plane, g), count = p.length(plane, g), recorded = p.recordedTicks(plane, g);
+        int total = p.loopTicks(plane, g), count = p.activeVisits(plane, g, timingVisits), recorded = 0;
+        for (int i = 0; i < count; ++i) recorded += p.dwell(plane, g, timingVisits[i]);
         boolean straight = p.straight(plane, g);
         int playingVisit = (int) (owner.readout[Pattern.DISPLAY_HEADS + plane] >>> (8 * g)) & 255;
         text(c, "PATH TIMING", 24, 369, 13, DIM);
@@ -410,9 +441,10 @@ final class TrkrView extends View {
                 int start = mode == 0 ? i * total / count : tick;
                 float marker = x + (width - 2) * start / (float) total;
                 fill(c, marker, y + 10, 1, 19, active ? COLORS[g] : DIM);
-                if (active && i == playingVisit && p.pathCell(plane, g, i) == position(plane, g))
+                int address = p.clipCell(p.pathCell(plane, g, timingVisits[i]));
+                if (active && i == playingVisit && address == position(plane, g))
                     fill(c, marker, y + 5, 3, 26, TEXT);
-                captured += p.dwell(plane, g, i);
+                captured += p.dwell(plane, g, timingVisits[i]);
                 int boundary = (int) (((long) captured * total + recorded / 2) / recorded);
                 tick = Math.max(tick + 1, Math.min(total - (count - i - 1), boundary));
             }
@@ -548,7 +580,12 @@ final class TrkrView extends View {
         button(c, "DENS " + p.density + "%", 24, 292, 175, 50, false);
         button(c, "BIAS " + p.bias + "%", 220, 292, 175, 50, false);
         button(c, "PULSES " + Math.min(p.rhythmPulses, p.rhythmSize(g)), 416, 292, 175, 50, false);
-        button(c, "PITCH FILL", 416, 358, 175, 50, false);
+        button(c, p.slices(g) ? "SET SLICE" : "PITCH FILL", 416, 358, 175, 50, false);
+        if (p.slices(g)) {
+            int slice = p.slice(g, cell);
+            text(c, Pattern.sliceLabel(slice) + (slice >= owner.sliceCount(g) ? "  ·  OUT OF MAP" : ""),
+                24, 392, 18, slice >= owner.sliceCount(g) ? DIM : COLORS[g]);
+        }
         text(c, "UPPER GRID  ·  TAP HIT / REST  ·  HOLD TO EDIT", 24, 448, 13, DIM);
     }
 
@@ -561,29 +598,29 @@ final class TrkrView extends View {
         button(c, "AMP ADSR", 24, 130, 137, 42, !filter && (!synth || owner.envelopePage == 0));
         button(c, "FILTER ADSR", 169, 130, 137, 42, filter);
         if (synth) button(c, "HIT", 314, 130, 137, 42, owner.envelopePage == 2);
-        button(c, "AUDITION", 459, 130, 132, 42, false);
+        button(c, owner.editingLocks() ? "PLAY CELL" : "AUDITION", 459, 130, 132, 42, false);
         if (mode == 2) {
             drawHitControls(c, p, g, model);
             drawEnvelopeHelp(c);
             return;
         }
-        int gate = p.voice(g, model, VoicePatch.GATE);
-        int attack = p.voice(g, model, start), decay = p.voice(g, model, start + 1);
-        int sustain = p.voice(g, model, start + 2), release = p.voice(g, model, start + 3);
+        int gate = owner.envelopeValue(VoicePatch.GATE);
+        int attack = owner.envelopeValue(start), decay = owner.envelopeValue(start + 1);
+        int sustain = owner.envelopeValue(start + 2), release = owner.envelopeValue(start + 3);
         drawAdsrCurve(c, g, attack, decay, sustain, release, gate);
         String[] stages = {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"};
         for (int stage = 0; stage < stages.length; ++stage) {
             int left = 24 + stage * 145;
             text(c, stages[stage], left, 296, 13, DIM);
-            envelopeBox(c, VoicePatch.display(start + stage, p.voice(g, model, start + stage)), left, 308, 137, 50, stage);
+            envelopeBox(c, VoicePatch.display(start + stage, owner.envelopeValue(start + stage)), left, 308, 137, 50, stage);
         }
         if (filter) {
-            envelopeBox(c, "CUT " + p.voice(g, model, VoicePatch.CUTOFF), 24, 397, 175, 51, 4);
-            envelopeBox(c, "RES " + p.voice(g, model, VoicePatch.RESONANCE) + "%", 220, 397, 175, 51, 5);
-            envelopeBox(c, "ENV " + p.voice(g, model, VoicePatch.AMOUNT) + "%", 416, 397, 175, 51, 6);
+            envelopeBox(c, "CUT " + owner.envelopeValue(VoicePatch.CUTOFF), 24, 397, 175, 51, 4);
+            envelopeBox(c, "RES " + owner.envelopeValue(VoicePatch.RESONANCE) + "%", 220, 397, 175, 51, 5);
+            envelopeBox(c, "ENV " + owner.envelopeValue(VoicePatch.AMOUNT) + "%", 416, 397, 175, 51, 6);
         } else {
-            envelopeBox(c, "GATE " + p.voice(g, model, VoicePatch.GATE) + "ms", 24, 397, 175, 51, 4);
-            envelopeBox(c, "TUNE " + p.voice(g, model, VoicePatch.TUNE) + "st", 220, 397, 175, 51, 5);
+            envelopeBox(c, "GATE " + owner.envelopeValue(VoicePatch.GATE) + "ms", 24, 397, 175, 51, 4);
+            envelopeBox(c, "TUNE " + owner.envelopeValue(VoicePatch.TUNE) + "st", 220, 397, 175, 51, 5);
             text(c, Pattern.MODELS[model], 430, 426, 17, COLORS[g]);
         }
         drawEnvelopeHelp(c);
@@ -597,18 +634,32 @@ final class TrkrView extends View {
             int x = 24 + (i % 4) * 145, y = i < 4 ? 246 : 350;
             int field = fields[i];
             text(c, VoicePatch.HIT_LABELS[synth][i], x, y, 13, DIM);
-            envelopeBox(c, VoicePatch.display(field, p.voice(g, model, field)), x, y + 12, 137, 54, i);
+            envelopeBox(c, VoicePatch.display(field, owner.envelopeValue(field)), x, y + 12, 137, 54, i);
         }
     }
 
     private void envelopeBox(Canvas c, String value, int x, int y, int w, int h, int index) {
-        int count = owner.envelopeFields().length;
+        int[] fields = owner.envelopeFields();
+        int count = fields.length;
         boolean focused = index == Math.min(owner.envelopeFocus, count - 1);
         button(c, value, x, y, w, h, focused && owner.envelopeEditing);
         if (focused && !owner.envelopeEditing) box(c, x, y, w, h, HIT, 1.5f);
+        if (owner.editingLocks() && owner.pattern.voiceLock(owner.group, owner.cell, fields[index]) != Pattern.NO_LOCK)
+            fill(c, x + 8, y + h - 5, w - 16, 2, owner.pattern.locksBypassed() ? DIM : COLORS[owner.group]);
     }
 
     private void drawEnvelopeHelp(Canvas c) {
+        if (owner.editingLocks()) {
+            int field = owner.focusedEnvelopeField();
+            text(c, "LOCK " + Pattern.PADS[owner.group] + " " + coordinate(owner.cell)
+                + "  ·  BASE " + VoicePatch.lockValue(field, owner.pattern.voice(owner.group,
+                    owner.pattern.group(owner.group, 0), field)), 24, 467, 13, COLORS[owner.group]);
+            if (owner.canUndoLock()) button(c, "UNDO", 282, 451, 91, 21, false);
+            button(c, owner.pattern.locksBypassed() ? "RESTORE" : "BYPASS", 381, 451, 102, 21,
+                owner.pattern.locksBypassed());
+            button(c, "CLEAR", 491, 451, 100, 21, false);
+            return;
+        }
         text(c, owner.envelopeEditing ? "D-PAD ADJUST  ·  SELECT DONE" : "DRAG VALUE  ·  SELECT EDIT", 24, 468, 12, DIM);
         button(c, "RESET", 491, 451, 100, 21, false);
     }
@@ -645,14 +696,16 @@ final class TrkrView extends View {
             dragGroup = owner.group;
             dragModel = dragPattern.group(dragGroup, 0);
             dragField = owner.focusedEnvelopeField();
-            dragInitial = dragPattern.voice(dragGroup, dragModel, dragField);
+            dragCell = owner.cell;
+            dragLock = owner.editingLocks();
+            dragInitial = owner.envelopeValue(dragField);
             paramX = e.getX();
             paramY = e.getY();
             invalidate();
             return true;
         }
         if (envelopePointer < 0) return false;
-        if (action == MotionEvent.ACTION_CANCEL || dragPattern != owner.pattern) {
+        if (action == MotionEvent.ACTION_CANCEL || dragPattern != owner.pattern || dragLock != owner.editingLocks()) {
             finishEnvelope();
             return true;
         }
@@ -665,7 +718,16 @@ final class TrkrView extends View {
             float delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
             float travel = Math.abs(delta) <= 4 * scale ? 0 : delta / (280 * scale);
             int value = VoicePatch.dragValue(dragField, dragInitial, travel);
-            if (value != dragPattern.voice(dragGroup, dragModel, dragField)) {
+            if (dragLock) {
+                int existing = dragPattern.voiceLock(dragGroup, dragCell, dragField);
+                if (value != (existing == Pattern.NO_LOCK ? dragInitial : existing)) {
+                    if (!owner.writeVoiceLock(dragGroup, dragCell, dragField, value, !envelopeDirty)) {
+                        finishEnvelope();
+                        return true;
+                    }
+                    envelopeDirty = true;
+                }
+            } else if (value != dragPattern.voice(dragGroup, dragModel, dragField)) {
                 dragPattern.setVoice(dragGroup, dragModel, dragField, value);
                 owner.audio.change(dragPattern);
                 envelopeDirty = true;
@@ -728,9 +790,8 @@ final class TrkrView extends View {
     private int atGrid(float x, float y) {
         float left = 56, top = 122, width = 880, height = 351;
         if (x < left || y < top || x >= left + width || y >= top + height) return -1;
-        int columns = owner.zoom ? 8 : Pattern.COLS, rows = owner.zoom ? 8 : Pattern.ROWS;
-        int row = (owner.zoom ? owner.zoomY : 0) + (int) ((y - top) * rows / height);
-        int column = (owner.zoom ? owner.zoomX : 0) + (int) ((x - left) * columns / width);
+        int size = owner.pattern.gridSize();
+        int row = (int) ((y - top) * size / height), column = (int) ((x - left) * size / width);
         return row * Pattern.COLS + column;
     }
 
@@ -804,7 +865,13 @@ final class TrkrView extends View {
         if (holdConsumed) return true;
         if (action == MotionEvent.ACTION_DOWN) {
             float x = (event.getX() - x0) / scale, y = (event.getY() - y0) / scale;
-            if (upper && !owner.song.active() && atGrid(x, y) >= 0) {
+            int address = upper ? atGrid(x, y) : -1;
+            if (address >= 0 && owner.editingLocks()) {
+                owner.selectLockCell(address);
+                holdConsumed = true;
+                return true;
+            }
+            if (address >= 0 && !owner.song.active()) {
                 count = 0;
                 capturePointer = event.getPointerId(0);
                 capturePattern = owner.pattern;
@@ -812,7 +879,8 @@ final class TrkrView extends View {
                 captureGroup = owner.group;
                 captureJump = owner.jumpArmed;
                 editOnTap = owner.page == TrkrActivity.TABLE;
-                holdingCell = !captureJump && (editOnTap || capturePlane == 3);
+                holdingCell = !captureJump && (editOnTap || capturePlane == 3
+                    || (capturePlane == 0 && capturePattern.slices(captureGroup)));
                 downX = event.getX();
                 downY = event.getY();
                 previousX = x;
@@ -867,7 +935,12 @@ final class TrkrView extends View {
             performClick();
             float x = (event.getX() - x0) / scale, y = (event.getY() - y0) / scale;
             if (upper) {
-                if (x >= 804 && x < 936 && y >= 13 && y < 45) owner.toggleZoom();
+                if (x >= 804 && x < 936 && y >= 13 && y < 45) owner.toggleGridSize();
+                else if (x >= 237 && x < 353 && y >= 13 && y < 45) owner.toggleLocksView();
+                else if (x >= 369 && x < 501 && y >= 13 && y < 45 && owner.editingLocks()) {
+                    owner.lockValueView = !owner.lockValueView;
+                    owner.invalidateControls();
+                }
                 else if (x >= 24 && x < 936 && y >= 54 && y < 96) owner.selectPlane((int) (x - 24) / 230);
             } else tapLower(x, y);
         }
@@ -880,6 +953,7 @@ final class TrkrView extends View {
             int tab = (int) (x - 24) / TAB_STRIDE;
             if (owner.song.active() || x - 24 - tab * TAB_STRIDE >= TAB_WIDTH) return;
             owner.page = tab;
+            if (owner.page != TrkrActivity.ENVELOPE) owner.locksView = false;
             owner.envelopeEditing = false;
             owner.invalidateControls();
             return;
@@ -941,7 +1015,7 @@ final class TrkrView extends View {
                 else return;
             } else if (y >= 204 && y < 256) {
                 if (x < 297) p.setGroup(g, 3, (p.group(g, 3) + 1) % 16);
-                else if (x >= 316) p.setGroup(g, 4, (p.group(g, 4) + 1) % Pattern.MODES.length);
+                else if (x >= 316) p.cycleMode(g);
                 else return;
             } else if (y >= 275 && y < 327) {
                 if (x < 199) { owner.loadSample(); return; }
@@ -950,7 +1024,8 @@ final class TrkrView extends View {
                 if (x >= 416 && p.group(g, 0) < VoicePatch.SYNTHS) { owner.chooseSynthesis(); return; }
                 else return;
             } else if (y >= 340 && y < 388) {
-                if (x < 199) owner.chooseVoiceField(VoicePatch.NOTE);
+                if (x < 199 && !p.slices(g)) owner.chooseVoiceField(VoicePatch.NOTE);
+                else if (x < 199) return;
                 else if (x >= 220 && x < 395) owner.audio.auditionEngine(g);
                 else if (x >= 416 && p.group(g, 0) == 7) owner.toggleFileSlices();
                 else if (x >= 416 && p.group(g, 0) < VoicePatch.SYNTHS) {
@@ -976,7 +1051,7 @@ final class TrkrView extends View {
         if (column < 0) return;
         if (y >= 163 && y < 213) {
             if (column == 0) return;
-            if (column == 1) p.setGroup(owner.group, 4, (p.group(owner.group, 4) + 1) % Pattern.MODES.length);
+            if (column == 1) p.cycleMode(owner.group);
             else p.toggleLock(0, owner.cell);
             owner.edited();
         } else if (y >= 228 && y < 278) {
@@ -987,7 +1062,10 @@ final class TrkrView extends View {
             else if (column == 1) owner.chooseBias();
             else owner.chooseRhythmPulses();
         } else if (y >= 358 && y < 408) {
-            if (column == 2) owner.choosePitchTable();
+            if (column == 2) {
+                if (p.slices(owner.group)) owner.chooseCellSlice(owner.cell, owner.group);
+                else owner.choosePitchTable();
+            }
         }
     }
 
@@ -997,8 +1075,17 @@ final class TrkrView extends View {
             if (x < 161) owner.selectEnvelopeMode(0);
             else if (x >= 169 && x < 306) owner.selectEnvelopeMode(1);
             else if (x >= 314 && x < 451 && synth) owner.selectEnvelopeMode(2);
-            else if (x >= 459) owner.audio.auditionEngine(owner.group);
+            else if (x >= 459) {
+                if (owner.editingLocks()) owner.audio.preview(owner.group, owner.cell);
+                else owner.audio.auditionEngine(owner.group);
+            }
             owner.invalidateControls();
-        } else if (x >= 491 && y >= 451 && y < 473) owner.resetEnvelopeField();
+        } else if (y >= 451 && y < 473) {
+            if (x >= 491) owner.resetEnvelopeField();
+            else if (owner.editingLocks()) {
+                if (x >= 381 && x < 483) owner.bypassLocks();
+                else if (x >= 282 && x < 373) owner.undoVoiceLock();
+            }
+        }
     }
 }

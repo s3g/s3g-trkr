@@ -18,7 +18,11 @@ final class Pattern {
     static final int BURST_BASE = DRUM_BASE + GROUPS * VoicePatch.SYNTHS * VoicePatch.DRUM_WORDS;
     static final int SYNTH_BASE = BURST_BASE + Burst.SLOTS * Burst.WORDS;
     static final int SYNTH_PATCH_BASE = SYNTH_BASE + GROUPS;
-    static final int WORDS = SYNTH_PATCH_BASE + GROUPS * VoicePatch.SYNTHS * 2 * VoicePatch.SYNTH_WORDS;
+    static final int SLICE_BASE = SYNTH_PATCH_BASE + GROUPS * VoicePatch.SYNTHS * 2 * VoicePatch.SYNTH_WORDS;
+    static final int GRID_SIZE = SLICE_BASE + GROUPS * CELLS;
+    static final int LOCK_BYPASS = GRID_SIZE + 1, LOCK_COUNT = LOCK_BYPASS + 1, LOCK_BASE = LOCK_COUNT + 1;
+    static final int LOCK_CAPACITY = 1024, WORDS = LOCK_BASE + LOCK_CAPACITY * 2;
+    static final int SLICE_MODEL = 7, SLICE_MODE = 3;
     static final int MASK_WORDS = CELLS / Long.SIZE, DISPLAY_STRIDE = MASK_WORDS + 2;
     static final int DISPLAY_HEADS = 1 + PLANES * DISPLAY_STRIDE + GROUPS;
     static final int DISPLAY_SONG = DISPLAY_HEADS + PLANES;
@@ -31,7 +35,7 @@ final class Pattern {
     static final String[] MODELS = {"KICK", "SNARE", "HAT", "METAL", "TOM", "CLAP", "SAMPLE", "SLICE"};
     static final String[] ROLES = {"PITCH", "VELOCITY", "CHANCE", "FX"};
     static final String[] OUTPUTS = {"INT", "MIDI", "BOTH"};
-    static final String[] MODES = {"NOTE", "SPEED", "DRUM"};
+    static final String[] MODES = {"NOTE", "SPEED", "DRUM", "SLICE"};
     static final String[] FX = {"—", "REV", "RPT2", "RPT3", "CUT", "B01", "B02", "B03", "B04",
         "B05", "B06", "B07", "B08"};
     static final String[] NOTES = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
@@ -83,8 +87,9 @@ final class Pattern {
         seedPath(1, 0, 18, 0, 1, 3, 4, 2, 5, 6);
         seedPath(1, 1, 48, 5, 4, 2);
         seedPath(2, 2, 72, 3, 0, 4, 6);
-        decode(store.getString("values.16.voices", store.getString("values.16.synth", store.getString("values.16.mix",
-            store.getString("values.16.rhythm", store.getString("values.16", store.getString("values", "")))))));
+        decode(store.getString("values.16.cells", store.getString("values.16.voices", store.getString("values.16.synth",
+            store.getString("values.16.mix", store.getString("values.16.rhythm",
+                store.getString("values.16", store.getString("values", ""))))))));
         for (int p = 0; p < PLANES; p++) {
             for (int i = 0; i < MASK_WORDS; ++i) locks[p][i] = store.getLong("locks." + p + "." + i, 0L);
             if (!store.contains("locks." + p + ".0")) {
@@ -114,6 +119,41 @@ final class Pattern {
     void setGroup(int g, int field, int value) {
         values[GROUP_BASE + g * GROUP_WORDS + field] = value;
         if (field == 2 && !internal(g)) solos &= ~(1 << g);
+        if ((field == 0 || field == 4) && group(g, 0) != SLICE_MODEL && group(g, 4) == SLICE_MODE)
+            values[GROUP_BASE + g * GROUP_WORDS + 4] = 0;
+    }
+    boolean slices(int g) { return group(g, 4) == SLICE_MODE; }
+    void cycleMode(int g) { setGroup(g, 4, (group(g, 4) + 1) % (group(g, 0) == SLICE_MODEL ? 4 : 3)); }
+    int slice(int g, int cell) { return values[SLICE_BASE + g * CELLS + cell]; }
+    void setSlice(int g, int cell, int slice) { values[SLICE_BASE + g * CELLS + cell] = Math.max(0, Math.min(127, slice)); }
+    static String sliceLabel(int slice) { return (slice < 9 ? "S0" : "S") + (slice + 1); }
+
+    int gridSize() { return values[GRID_SIZE] == 1 ? 8 : COLS; }
+    void setGridSize(int size) { values[GRID_SIZE] = size == 8 ? 1 : 0; }
+    boolean containsCell(int cell) { return cell % COLS < gridSize() && cell / COLS < gridSize(); }
+    int clipCell(int cell) {
+        int edge = gridSize() - 1;
+        return Math.min(cell / COLS, edge) * COLS + Math.min(cell % COLS, edge);
+    }
+
+    int activeVisits(int p, int g, int[] visits) {
+        int count = 0;
+        for (int i = 0; i < length(p, g); ++i) {
+            if (!containsCell(pathCell(p, g, i))) continue;
+            if (visits != null) visits[count] = i;
+            ++count;
+        }
+        if (count != 0) return count;
+        if (visits != null) visits[0] = 0;
+        return 1;
+    }
+
+    int firstPlayableCell(int p, int g) {
+        for (int i = 0; i < length(p, g); ++i) {
+            int address = pathCell(p, g, i);
+            if (containsCell(address)) return address;
+        }
+        return clipCell(pathCell(p, g, 0));
     }
     int level(int g) { return group(g, 1); }
     int pan(int g) { return values[PAN_BASE + g]; }
@@ -139,8 +179,16 @@ final class Pattern {
         return ticks;
     }
     int loopTicks(int p, int g) {
-        int count = length(p, g), rate = rate(p, g);
-        int ticks = count == 1 ? dwell(p, g, 0) : count * STEP_TICKS;
+        int count = activeVisits(p, g, null), rate = rate(p, g);
+        int ticks = count * STEP_TICKS;
+        if (count == 1) {
+            ticks = dwell(p, g, 0);
+            for (int i = 0; i < length(p, g); ++i) {
+                if (!containsCell(pathCell(p, g, i))) continue;
+                ticks = dwell(p, g, i);
+                break;
+            }
+        }
         return Math.max(1, ticks * (rate == 0 ? 2 : 1) / (rate == 2 ? 2 : 1));
     }
     boolean straight(int p, int g) { return (values[STRAIGHT] & (1 << (p * GROUPS + g))) != 0; }
@@ -166,6 +214,62 @@ final class Pattern {
     int voice(int g, int engine, int field) { return values[voiceIndex(g, engine, field)]; }
     void setVoice(int g, int engine, int field, int value) {
         values[voiceIndex(g, engine, field)] = Math.max(VoicePatch.MIN[field], Math.min(VoicePatch.MAX[field], value));
+    }
+
+    static final int NO_LOCK = Integer.MIN_VALUE;
+    private static final int LOCK_FIELDS = VoicePatch.MAX.length;
+    boolean locksBypassed() { return values[LOCK_BYPASS] != 0; }
+    void toggleLocksBypass() { values[LOCK_BYPASS] ^= 1; }
+
+    private int lockIndex(int key) {
+        int low = 0, high = values[LOCK_COUNT];
+        while (low < high) {
+            int mid = (low + high) >>> 1;
+            if (values[LOCK_BASE + mid * 2] < key) low = mid + 1;
+            else high = mid;
+        }
+        return low;
+    }
+
+    int voiceLock(int g, int cell, int field) {
+        int key = (g * CELLS + cell) * LOCK_FIELDS + field;
+        int index = lockIndex(key);
+        int offset = LOCK_BASE + index * 2;
+        return index < values[LOCK_COUNT] && values[offset] == key ? values[offset + 1] : NO_LOCK;
+    }
+
+    boolean setVoiceLock(int g, int cell, int field, int value) {
+        int key = (g * CELLS + cell) * LOCK_FIELDS + field;
+        int index = lockIndex(key), count = values[LOCK_COUNT], offset = LOCK_BASE + index * 2;
+        boolean exists = index < count && values[offset] == key;
+        if (value == NO_LOCK) {
+            if (exists) {
+                System.arraycopy(values, offset + 2, values, offset, (count - index - 1) * 2);
+                values[LOCK_BASE + (count - 1) * 2] = values[LOCK_BASE + (count - 1) * 2 + 1] = 0;
+                --values[LOCK_COUNT];
+            }
+            return true;
+        }
+        if (!exists) {
+            if (count == LOCK_CAPACITY) return false;
+            System.arraycopy(values, offset, values, offset + 2, (count - index) * 2);
+            values[offset] = key;
+            ++values[LOCK_COUNT];
+        }
+        values[offset + 1] = Math.max(VoicePatch.MIN[field], Math.min(VoicePatch.MAX[field], value));
+        return true;
+    }
+
+    String lockLabel(int g, int cell, int field) {
+        if (field != NO_LOCK) {
+            int value = voiceLock(g, cell, field);
+            return value == NO_LOCK ? "" : VoicePatch.lockValue(field, value);
+        }
+        int key = (g * CELLS + cell) * LOCK_FIELDS;
+        int first = lockIndex(key), count = lockIndex(key + LOCK_FIELDS) - first;
+        if (count == 0) return "";
+        String name = VoicePatch.LOCK_LABELS[values[LOCK_BASE + first * 2] % LOCK_FIELDS];
+        return count == 1 ? name : name + "+" + (count - 1);
     }
     int drumNote(int group) {
         int engine = group(group, 0), override = voice(group, engine, VoicePatch.NOTE);
@@ -208,7 +312,7 @@ final class Pattern {
         }
         System.arraycopy(kit.values, VOICE_BASE, values, VOICE_BASE, STRAIGHT - VOICE_BASE);
         System.arraycopy(kit.values, DRUM_BASE, values, DRUM_BASE, BURST_BASE - DRUM_BASE);
-        System.arraycopy(kit.values, SYNTH_BASE, values, SYNTH_BASE, WORDS - SYNTH_BASE);
+        System.arraycopy(kit.values, SYNTH_BASE, values, SYNTH_BASE, SLICE_BASE - SYNTH_BASE);
         mutes = kit.mutes;
         solos = kit.solos;
     }
@@ -226,12 +330,13 @@ final class Pattern {
         ByteBuffer raw = ByteBuffer.wrap(Base64.getDecoder().decode(data));
         int extra = 8 * 4 + PLANES * MASK_WORDS * Long.BYTES;
         int words = (raw.remaining() - extra) / 4;
-        if ((words != WORDS && words != SYNTH_BASE) || raw.remaining() != words * 4 + extra)
+        if ((words != WORDS && words != SLICE_BASE && words != SYNTH_BASE) || raw.remaining() != words * 4 + extra)
             throw new IllegalArgumentException("Unsupported pattern size");
         Pattern copy = new Pattern(template);
         copy.mutes = 0;
         copy.solos = 0;
         if (words == SYNTH_BASE) copy.resetSynths();
+        if (words < WORDS) Arrays.fill(copy.values, SLICE_BASE, WORDS, 0);
         for (int i = 0; i < words; ++i) copy.values[i] = raw.getInt();
         if (!copy.valid(copy.values)) throw new IllegalArgumentException("Invalid pattern");
         for (long[] plane : copy.locks) for (int i = 0; i < plane.length; ++i) plane[i] = raw.getLong();
@@ -252,23 +357,25 @@ final class Pattern {
     String role(int plane, int group) {
         if (plane != 0) return ROLES[plane];
         int mode = group(group, 4);
-        return mode == 1 ? "SPEED" : mode == 2 ? "RHYTHM" : "PITCH";
+        return mode == SLICE_MODE ? "SLICE" : mode == 1 ? "SPEED" : mode == 2 ? "RHYTHM" : "PITCH";
     }
 
     private int[] rhythmOrder(int group) {
         int[] order = new int[CELLS];
         if (!pathScope) {
-            for (int i = 0; i < CELLS; i++) order[i] = i;
-            return order;
+            int count = 0;
+            for (int cell = 0; cell < CELLS; ++cell) if (containsCell(cell)) order[count++] = cell;
+            return Arrays.copyOf(order, count);
         }
         boolean[] seen = new boolean[CELLS];
         int count = 0;
         for (int i = 0; i < length(0, group); ++i) {
             int cell = pathCell(0, group, i);
+            if (!containsCell(cell)) continue;
             if (!seen[cell]) order[count++] = cell;
             seen[cell] = true;
         }
-        return Arrays.copyOf(order, count);
+        return count == 0 ? new int[]{clipCell(pathCell(0, group, 0))} : Arrays.copyOf(order, count);
     }
 
     int rhythmSize(int group) { return rhythmOrder(group).length; }
@@ -364,11 +471,12 @@ final class Pattern {
             boolean[] seen = new boolean[CELLS];
             for (int i = 0; i < length(p, group); ++i) {
                 int c = pathCell(p, group, i);
+                if (!containsCell(c)) continue;
                 if (!seen[c]) order[count++] = c;
                 seen[c] = true;
             }
         } else {
-            for (int i = 0; i < CELLS; ++i) order[count++] = i;
+            for (int i = 0; i < CELLS; ++i) if (containsCell(i)) order[count++] = i;
         }
         int n = Math.min(pulses, count);
         for (int i = 0; i < count; i++) {
@@ -401,6 +509,7 @@ final class Pattern {
         int v = value(p, c);
         switch (p) {
             case 0:
+                if (slices(g)) return sliceLabel(slice(g, c));
                 if (group(g, 4) == 1) {
                     double ratio = Math.pow(2, (v - 48) / 12.0);
                     return String.format(java.util.Locale.ROOT, ratio < 10 ? "%.2f×" : "%.0f×", ratio);
@@ -421,7 +530,7 @@ final class Pattern {
     void writePreferences(SharedPreferences.Editor e) {
         ByteBuffer raw = ByteBuffer.allocate(WORDS * 4);
         for (int value : values) raw.putInt(value);
-        e.putString("values.16.voices", Base64.getEncoder().encodeToString(raw.array()))
+        e.putString("values.16.cells", Base64.getEncoder().encodeToString(raw.array()))
             .putInt("pulses", pulses).putInt("root", root).putInt("scale", scale)
             .putBoolean("noteNumbers", noteNumbers).putBoolean("pathScope", pathScope)
             .putInt("density", density).putInt("beatBias", bias).putInt("rhythmPulses", rhythmPulses)
@@ -434,7 +543,8 @@ final class Pattern {
         if (encoded.isEmpty()) return;
         try {
             ByteBuffer raw = ByteBuffer.wrap(Base64.getDecoder().decode(encoded));
-            if (raw.remaining() != WORDS * 4 && raw.remaining() != SYNTH_BASE * 4 && raw.remaining() != BURST_BASE * 4
+            if (raw.remaining() != WORDS * 4 && raw.remaining() != SLICE_BASE * 4
+                && raw.remaining() != SYNTH_BASE * 4 && raw.remaining() != BURST_BASE * 4
                 && raw.remaining() != DRUM_BASE * 4 && raw.remaining() != GATE_BASE * 4
                 && raw.remaining() != VOICE_BASE * 4 && raw.remaining() != OLD_WORDS * 4) return;
             int[] saved = new int[raw.remaining() / 4];
@@ -517,7 +627,7 @@ final class Pattern {
             int base = GROUP_BASE + g * GROUP_WORDS;
             if (!in(saved[base], 0, 7) || !in(saved[base + 1], 0, 100)
                 || !in(saved[base + 2], 1, 3) || !in(saved[base + 3], 0, 15)
-                || !in(saved[base + 4], 0, 2) || !in(saved[base + 5], 2, 16)
+                || !in(saved[base + 4], 0, saved[base] == SLICE_MODEL ? SLICE_MODE : 2) || !in(saved[base + 5], 2, 16)
                 || !in(saved[DRUM_NOTE_BASE + g], 0, 127) || !in(saved[PAN_BASE + g], -100, 100)) return false;
         }
         for (int g = 0; g < GROUPS; ++g) {
@@ -527,6 +637,16 @@ final class Pattern {
                     if (!in(saved[voiceIndex(g, model, field)], VoicePatch.MIN[field], VoicePatch.MAX[field])) return false;
         }
         for (int c = 0; c < CELLS; ++c) if (!in(saved[GATE_BASE + c], 0, 1)) return false;
+        for (int i = SLICE_BASE; i < GRID_SIZE; ++i) if (!in(saved[i], 0, 127)) return false;
+        if (!in(saved[GRID_SIZE], 0, 1) || !in(saved[LOCK_BYPASS], 0, 1)
+                || !in(saved[LOCK_COUNT], 0, LOCK_CAPACITY)) return false;
+        int lastKey = -1;
+        for (int i = 0; i < saved[LOCK_COUNT]; ++i) {
+            int key = saved[LOCK_BASE + i * 2], field = key % LOCK_FIELDS;
+            if (!in(key, lastKey + 1, GROUPS * CELLS * LOCK_FIELDS - 1) || field == VoicePatch.NOTE
+                    || !in(saved[LOCK_BASE + i * 2 + 1], VoicePatch.MIN[field], VoicePatch.MAX[field])) return false;
+            lastKey = key;
+        }
         for (int g = 0; g < GROUPS; ++g)
             for (int engine = 0; engine < VoicePatch.ENGINES; ++engine)
                 for (int field = 0; field < VoicePatch.DEFAULTS[engine].length; ++field)

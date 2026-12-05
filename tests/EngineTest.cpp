@@ -88,9 +88,82 @@ struct Fixture {
         return std::any_of(pcm.begin(), pcm.end(), [](int16_t s) { return s != 0; });
     }
 };
+
+void cellModes() {
+    Fixture grid;
+    grid.path(0, 0, 24, {0, 8, 17, 255});
+    grid.settings[trkr::gridSizeOffset] = 1;
+    grid.settings[trkr::straightOffset] = 1;
+    grid.group(0, 2) = 2;
+    grid.apply();
+    grid.tick(0);
+    grid.tick(24);
+    check(grid.position(0, 0) == 17 && grid.midi.count == 1, "8x8 skips outer cells at the selected clock rate");
+    grid.render(16, false, 0, 0, false, 9);
+    check(grid.midi.count == 0, "preview also ignores inactive outer cells");
+    grid.settings[trkr::gridSizeOffset] = 0;
+    grid.apply();
+    grid.frame = 0;
+    grid.render(1, true, 0, 0, true);
+    grid.tick(24);
+    check(grid.position(0, 0) == 8, "16x16 restores the original path");
+
+    Fixture slice;
+    for (int g = 0; g < 2; ++g) {
+        slice.group(g, 0) = trkr::sliceModel;
+        slice.group(g, 4) = trkr::sliceMode;
+        slice.path(0, g, 24, {0});
+    }
+    slice.group(0, 2) = 3;
+    slice.group(1, 2) = 2;
+    slice.settings[trkr::sliceOffset] = 1;
+    slice.cell(0, 0) = 89;
+    auto* wave = new trkr::Sample {Fixture::rate, std::vector<int16_t>(512, -12000), {0, 61}};
+    std::fill_n(wave->stereo.begin(), 122, 9000);
+    slice.engine.swapSample(0, wave);
+    slice.apply();
+    slice.render(32, false, 3);
+    check(slice.pcm.back() < 0 && slice.midi.count == 2 && slice.midi.hits[0].note == 49
+        && slice.midi.hits[1].note == 48, "shared cells address different cue regions for different heads");
+    slice.render(512, false);
+    slice.settings[trkr::sliceOffset] = 2;
+    slice.apply();
+    slice.render(32, false, 0, 0, true, 1);
+    check(!slice.audible() && slice.midi.count == 1 && slice.midi.hits[0].note == 50,
+        "missing internal slice stays unmapped without losing MIDI");
+
+    Fixture locked, bypassed;
+    for (auto* f : {&locked, &bypassed}) {
+        f->group(0, 0) = 6;
+        f->cell(2, 1) = 0;
+        f->patch(0, 6, trkr::AmpRelease) = 1;
+        f->settings[trkr::lockCountOffset] = 1;
+        f->settings[trkr::lockOffset] = trkr::Gate;
+        f->settings[trkr::lockOffset + 1] = 5;
+        f->engine.swapSample(0, new trkr::Sample {Fixture::rate, std::vector<int16_t>(8000, 12000)});
+        f->cell(3, 0) = trkr::firstBurst;
+        f->path(0, 0, 24, {0, 1});
+        f->settings[trkr::straightOffset] = 1;
+        auto* burst = f->settings.data() + trkr::burstOffset;
+        burst[0] = 2;
+        burst[3] = burst[6] = 100;
+        burst[4] = 500;
+    }
+    bypassed.settings[trkr::lockBypassOffset] = 1;
+    locked.apply();
+    bypassed.apply();
+    locked.tick(5);
+    bypassed.tick(5);
+    check(locked.pcm.back() == 0 && bypassed.pcm.back() > 0, "gate lock changes one hit and bypass reveals the base gate");
+    locked.settings[trkr::lockBypassOffset] = 1;
+    locked.apply();
+    locked.tick(13);
+    check(locked.audible() && locked.pcm.back() == 0, "scheduled Burst child keeps the captured gate lock");
+}
 }
 
 int main() {
+    cellModes();
     Fixture dual;
     dual.path(0, 0, 24, {12, 13, 14, 15, 16, 17});
     dual.path(0, 1, 36, {3, 9, 15, 21, 27});

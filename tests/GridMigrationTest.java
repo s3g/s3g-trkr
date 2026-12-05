@@ -221,6 +221,43 @@ public final class GridMigrationTest {
         Pattern oldWorkspace = new Pattern(store(prevState));
         check(oldWorkspace.synth(0) == VoicePatch.FM && oldWorkspace.drumNote(0) == 58
             && oldWorkspace.value(3, 31) == Burst.FIRST_FX + 1, "0.5.0 working state retains hits and MIDI routing");
+
+        Pattern cells = new Pattern(reopened);
+        cells.setGroup(0, 0, Pattern.SLICE_MODEL);
+        cells.setGroup(1, 0, Pattern.SLICE_MODEL);
+        cells.setGroup(0, 4, Pattern.SLICE_MODE);
+        cells.setGroup(1, 4, Pattern.SLICE_MODE);
+        cells.setGate(0, true);
+        cells.setSlice(0, 0, 127);
+        cells.setSlice(1, 0, 1);
+        cells.setVoiceLock(0, 0, VoicePatch.CUTOFF, 1200);
+        cells.setVoiceLock(0, 0, VoicePatch.AMOUNT, -25);
+        cells.setVoiceLock(1, 0, VoicePatch.CUTOFF, 2000);
+        cells.setVoiceLock(0, 255, VoicePatch.CUTOFF, 680);
+        cells.setVoiceLock(0, 0, VoicePatch.AMOUNT, Pattern.NO_LOCK);
+        cells.toggleLocksBypass();
+        cells.setGridSize(8);
+        cells.record(0, 0, new int[]{0, 255, 17}, time, 3, 27);
+        Pattern decoded = Pattern.fromSnapshot(reopened, cells.snapshot());
+        check(decoded.gridSize() == 8 && decoded.activeVisits(0, 0, null) == 2
+            && decoded.pathCell(0, 0, 1) == 255, "8x8 restricts playback without dropping the outer path");
+        check(decoded.label(0, 0, 0).equals("S128") && decoded.label(0, 0, 1).equals("S02"),
+            "direct slices display an independent value for each head");
+        check(decoded.locksBypassed() && decoded.voiceLock(0, 0, VoicePatch.CUTOFF) == 1200
+            && decoded.voiceLock(0, 0, VoicePatch.AMOUNT) == Pattern.NO_LOCK
+            && decoded.voiceLock(1, 0, VoicePatch.CUTOFF) == 2000, "scoped locks, clear and bypass survive recall");
+        decoded.useKit(reopened);
+        check(decoded.slice(0, 0) == 127 && decoded.voiceLock(0, 255, VoicePatch.CUTOFF) == 680,
+            "sharing a kit retains a pattern's slice assignments and outer locks");
+        decoded.setGridSize(16);
+        check(decoded.activeVisits(0, 0, null) == 3, "16x16 restores the outer visit");
+        byte[] previous = new byte[Pattern.SLICE_BASE * 4 + newest.length - suffix];
+        System.arraycopy(newest, 0, previous, 0, Pattern.SLICE_BASE * 4);
+        System.arraycopy(newest, suffix, previous, Pattern.SLICE_BASE * 4, newest.length - suffix);
+        Pattern priorPack = Pattern.fromSnapshot(cells, Base64.getEncoder().encodeToString(previous));
+        check(priorPack.gridSize() == 16 && priorPack.slice(0, 0) == 0
+            && priorPack.voiceLock(0, 0, VoicePatch.CUTOFF) == Pattern.NO_LOCK,
+            "previous packs open at 16x16 with no extra assignments");
         System.out.println("TRKR grid migration, recall and rhythm fill checks passed");
     }
 }

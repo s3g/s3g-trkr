@@ -19,7 +19,11 @@ constexpr int straightOffset = panOffset + groups, drumOffset = straightOffset +
 constexpr int drumModels = 6, drumWords = 8, burstOffset = drumOffset + groups * drumModels * drumWords;
 constexpr int firstBurst = 5, burstSlots = 8, burstEvents = 8, burstWords = 1 + 3 * burstEvents;
 constexpr int synthesisOffset = burstOffset + burstSlots * burstWords, synthesisPatchOffset = synthesisOffset + groups;
-constexpr int synthesisWords = 8, settingsSize = synthesisPatchOffset + groups * drumModels * 2 * synthesisWords;
+constexpr int synthesisWords = 8, sliceOffset = synthesisPatchOffset + groups * drumModels * 2 * synthesisWords;
+constexpr int gridSizeOffset = sliceOffset + groups * cells;
+constexpr int lockBypassOffset = gridSizeOffset + 1, lockCountOffset = lockBypassOffset + 1, lockOffset = lockCountOffset + 1;
+constexpr int lockCapacity = 1024, lockFields = voiceWords + 3 * synthesisWords, settingsSize = lockOffset + 2 * lockCapacity;
+constexpr int sliceModel = 7, sliceMode = 3;
 enum VoiceField {
     DrumNote, AmpAttack, AmpDecay, AmpSustain, AmpRelease, Gate, Tune, Cutoff,
     Resonance, FilterAmount, FilterAttack, FilterDecay, FilterSustain, FilterRelease
@@ -91,6 +95,8 @@ private:
     struct Group {
         int model = 0, output = 1, channel = 9, mode = 0, slices = 8, drumNote = 36;
         Sample* sample = nullptr;
+        std::array<int, voiceWords> patch {};
+        std::array<int, synthesisWords> tone {};
         Envelope amplitude, filter;
         DrumPatch drum;
         ResonPatch reson;
@@ -120,7 +126,11 @@ private:
         int start = 0, end = 0, edgeFade = 8;
         double position = 0, speed = 0;
     };
-    struct Strike { int note, velocity, fx, transpose = 0; };
+    struct Strike {
+        int note, velocity, fx, transpose = 0, slice = -1;
+        uint64_t lockMask = 0;
+        std::array<int, lockFields> locked {};
+    };
     struct Repeat { Strike strike {}; int64_t frame = 0; };
 
     void reset();
@@ -130,7 +140,8 @@ private:
     void jumpTo(int encoded);
     void step(int pads, int offset, MidiBlock& midi);
     void hit(int group, int offset, MidiBlock& midi, bool manual, int previewCell = -1);
-    void fire(int group, Strike strike, int offset, MidiBlock& midi);
+    void fire(int group, const Strike& strike, int offset, MidiBlock& midi);
+    void prepareVoice(Group& group) const;
     std::array<float, 2> sound(Voice& voice);
     float drum(Voice& voice, int age);
     float reson(Voice& voice, int age);
@@ -141,12 +152,16 @@ private:
     void describe(int64_t* display, bool playing) const;
     static uint32_t random(uint32_t& seed);
 
-    int rate_, bpm_ = 124, bounce_ = 1, phase_ = 0;
+    int rate_, bpm_ = 124, bounce_ = 1, phase_ = 0, gridSize_ = 16;
     bool mixerReady_ = false;
     int mutedGroups_ = 0, soloedGroups_ = 0;
     int64_t tick_ = -1, frame_ = 0;
     uint32_t seed_ = 0xf67c924bu;
     std::array<std::array<int, cells>, planes> table_ {};
+    std::array<std::array<int, cells>, groups> slices_ {};
+    struct CellLock { int key, value; };
+    std::array<CellLock, lockCapacity> locks_ {};
+    int lockCount_ = 0;
     std::bitset<cells> hitsEnabled_;
     std::array<std::array<Head, groups>, planes> heads_ {};
     std::array<Group, groups> group_ {};

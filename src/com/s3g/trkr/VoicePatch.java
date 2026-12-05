@@ -26,6 +26,11 @@ final class VoicePatch {
         {"BODY", "RING", "DAMP", "BRIGHT", "STRIKE", "POSITION", "NOISE", "STRETCH"},
         {"BANK", "SHAPE", "SCAN", "SCAN DECAY", "BEND", "SWEEP", "IMPACT", "NOISE"}
     };
+    static final String[] LOCK_LABELS = {
+        "NOTE", "ATK", "DEC", "SUS", "REL", "GATE", "TUN", "CUT", "RES", "AMT", "FAT", "FDC", "FSU", "FRL",
+        "BND", "SWP", "RAT", "IDX", "FMD", "IMP", "NOI", "NDC", "BDY", "RNG", "DMP", "BRT", "STR", "POS",
+        "NOI", "STC", "BNK", "SHP", "SCN", "SCD", "BND", "SWP", "IMP", "NOI"
+    };
     private static final String[] BODIES = {"OPEN", "KICK", "SNARE", "TOM", "BELL", "HAT", "CRASH", "CBASS"};
     private static final String[] BANKS = {"SINE", "ROUND", "SAW", "ODD", "METAL", "FORM", "HOLLOW", "GLASS"};
     static final int[] GM = {36, 38, 42, 51, 45, 39, 36, 36};
@@ -107,5 +112,10 @@ final class VoicePatch {
         if (field == RATIO || field == INDEX)
             return String.format(java.util.Locale.ROOT, "%.2f%s", value / 100.0, UNITS[field]);
         return value + (UNITS[field].isEmpty() ? "" : " " + UNITS[field]);
+    }
+
+    static String lockValue(int field, int value) {
+        if (field == BODY || field == BANK || field == RATIO || field == INDEX) return display(field, value);
+        return Integer.toString(value);
     }
 }

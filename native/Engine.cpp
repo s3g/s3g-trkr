@@ -145,6 +145,16 @@ bool Engine::Head::advance() {
 void Engine::configure(const int* words) {
     bpm_ = std::clamp(words[0], 40, 240);
     bounce_ = words[1] & 15;
+    int gridSize = words[gridSizeOffset] == 1 ? 8 : 16;
+    bool resized = gridSize != gridSize_;
+    gridSize_ = gridSize;
+    if (resized) {
+        contacts_ = {};
+        flashes_ = {};
+    }
+    lockCount_ = words[lockBypassOffset] ? 0 : std::clamp(words[lockCountOffset], 0, lockCapacity);
+    for (int i = 0; i < lockCount_; ++i)
+        locks_[i] = {words[lockOffset + i * 2], words[lockOffset + i * 2 + 1]};
     for (int c = 0; c < cells; ++c) hitsEnabled_.set(c, words[gateOffset + c] != 0);
     for (int slot = 0; slot < burstSlots; ++slot)
         std::copy_n(words + burstOffset + slot * burstWords, burstWords, bursts_[slot].begin());
@@ -154,19 +164,30 @@ void Engine::configure(const int* words) {
         for (int g = 0; g < groups; ++g) {
             auto& head = heads_[p][g];
             auto* data = words + headOffset + (p * groups + g) * headWords;
-            int count = std::clamp(data[0], 1, maxPoints);
+            int stored = std::clamp(data[0], 1, maxPoints), count = 0;
             int rate = std::clamp(data[1], 0, 2);
             int previousDuration = head.duration();
-            bool changed = count != head.count;
+            bool changed = resized;
             int recordedTicks = 0;
-            for (int i = 0; i < count; ++i) {
+            for (int i = 0; i < stored; ++i) {
                 int c = std::clamp(data[2 + 2 * i], 0, cells - 1);
+                if (c % 16 >= gridSize || c / 16 >= gridSize) continue;
                 int t = std::clamp(data[3 + 2 * i], 1, ppqn * 16);
-                changed |= c != head.cell[i] || t != head.time[i];
-                head.cell[i] = c;
-                head.time[i] = t;
+                changed |= c != head.cell[count] || t != head.time[count];
+                head.cell[count] = c;
+                head.time[count++] = t;
                 recordedTicks += t;
             }
+            if (!count) {
+                int first = std::clamp(data[2], 0, cells - 1), edge = gridSize - 1;
+                int cell = std::min(first / 16, edge) * 16 + std::min(first % 16, edge);
+                int time = std::clamp(data[3], 1, ppqn * 16);
+                changed |= cell != head.cell[0] || time != head.time[0];
+                head.cell[0] = cell;
+                head.time[0] = time;
+                count = 1;
+            }
+            changed |= count != head.count;
             bool straight = (words[straightOffset] & (1 << (p * groups + g))) != 0;
             bool speedChanged = rate != head.rate || straight != head.straight;
             head.rate = rate;
@@ -190,37 +211,46 @@ void Engine::configure(const int* words) {
         group.model = std::clamp(data[0], 0, engineCount - 1);
         group.output = std::clamp(data[2], 1, 3);
         group.channel = std::clamp(data[3], 0, 15);
-        group.mode = std::clamp(data[4], 0, 2);
+        group.mode = std::clamp(data[4], 0, group.model == sliceModel ? sliceMode : 2);
         group.slices = std::clamp(data[5], 2, 16);
+        for (int cell = 0; cell < cells; ++cell)
+            slices_[g][cell] = std::clamp(words[sliceOffset + g * cells + cell], 0, 127);
         const auto* patch = words + voiceOffset + (g * engineCount + group.model) * voiceWords;
-        group.drumNote = patch[DrumNote] < 0 ? gmNotes[group.model] : std::clamp(patch[DrumNote], 0, 127);
-        group.amplitude = envelope(patch, AmpAttack);
-        group.filter = envelope(patch, FilterAttack);
-        group.tune = ratios_[48 + std::clamp(patch[Tune], -24, 24)];
-        group.cutoff = float(std::clamp(patch[Cutoff], 40, 18000));
-        group.damping = 2.f - .017f * std::clamp(patch[Resonance], 0, 100);
-        group.amount = .04f * std::clamp(patch[FilterAmount], -100, 100);
+        std::copy_n(patch, voiceWords, group.patch.begin());
         group.synthesis = static_cast<Synthesis>(std::clamp(words[synthesisOffset + g], 0, 2));
         if (group.model < drumModels) {
             int address = g * drumModels + group.model;
-            if (group.synthesis == Synthesis::FM) {
-                const auto* tone = words + drumOffset + address * drumWords;
-                auto decay = [&](int ms, int max) { return std::exp(-4605.17f / (rate_ * std::clamp(ms, 1, max))); };
-                group.drum = {ratios_[48 + std::clamp(tone[0], -48, 48)] - 1.f,
-                    decay(tone[1], 1000), .01f * std::clamp(tone[2], 25, 1600),
-                    .01f * std::clamp(tone[3], 0, 600) / tau, decay(tone[4], 1500),
-                    .01f * std::clamp(tone[5], 0, 100), .01f * std::clamp(tone[6], 0, 100), decay(tone[7], 2000)};
-            } else {
-                const auto* tone = words + synthesisPatchOffset + address * 2 * synthesisWords;
-                if (group.synthesis == Synthesis::Reson) group.reson = ResonPatch::prepare(tone, rate_);
-                else group.table = TablePatch::prepare(tone + synthesisWords, rate_);
-            }
+            const int* tone = group.synthesis == Synthesis::FM ? words + drumOffset + address * drumWords
+                : words + synthesisPatchOffset + (address * 2 + int(group.synthesis) - 1) * synthesisWords;
+            std::copy_n(tone, synthesisWords, group.tone.begin());
         }
+        prepareVoice(group);
         group.gain = std::clamp(data[1], 0, 100) / 100.f;
         group.pan = (std::clamp(words[panOffset + g], -100, 100) + 100) / 200.f;
     }
     updateMixTargets();
     mixerReady_ = true;
+}
+
+void Engine::prepareVoice(Group& group) const {
+    const auto* patch = group.patch.data();
+    group.drumNote = patch[DrumNote] < 0 ? gmNotes[group.model] : std::clamp(patch[DrumNote], 0, 127);
+    group.amplitude = envelope(patch, AmpAttack);
+    group.filter = envelope(patch, FilterAttack);
+    group.tune = ratios_[48 + std::clamp(patch[Tune], -24, 24)];
+    group.cutoff = float(std::clamp(patch[Cutoff], 40, 18000));
+    group.damping = 2.f - .017f * std::clamp(patch[Resonance], 0, 100);
+    group.amount = .04f * std::clamp(patch[FilterAmount], -100, 100);
+    if (group.model >= drumModels) return;
+    const auto* tone = group.tone.data();
+    if (group.synthesis == Synthesis::FM) {
+        auto decay = [&](int ms, int max) { return std::exp(-4605.17f / (rate_ * std::clamp(ms, 1, max))); };
+        group.drum = {ratios_[48 + std::clamp(tone[0], -48, 48)] - 1.f,
+            decay(tone[1], 1000), .01f * std::clamp(tone[2], 25, 1600),
+            .01f * std::clamp(tone[3], 0, 600) / tau, decay(tone[4], 1500),
+            .01f * std::clamp(tone[5], 0, 100), .01f * std::clamp(tone[6], 0, 100), decay(tone[7], 2000)};
+    } else if (group.synthesis == Synthesis::Reson) group.reson = ResonPatch::prepare(tone, rate_);
+    else group.table = TablePatch::prepare(tone, rate_);
 }
 
 void Engine::setMixer(int muted, int soloed) {
@@ -304,6 +334,7 @@ bool Engine::advanceSong() {
 
 void Engine::jumpTo(int encoded) {
     int target = (encoded - 1) / cells, cell = (encoded - 1) % cells;
+    if (cell % 16 >= gridSize_ || cell / 16 >= gridSize_) return;
     auto& head = heads_[target / groups][target % groups];
     head.jump = cell;
     for (int i = 0; i < head.count; ++i) {
@@ -354,11 +385,22 @@ void Engine::step(int pads, int offset, MidiBlock& midi) {
 
 void Engine::hit(int g, int offset, MidiBlock& midi, bool manual, int previewCell) {
     int cell = previewCell < 0 ? heads_[0][g].position() : previewCell;
+    if (cell % 16 >= gridSize_ || cell / 16 >= gridSize_) return;
     if (!hitsEnabled_.test(cell)) return;
     auto read = [&](int p) { return table_[p][heads_[p][g].position()]; };
     Strike strike {table_[0][cell], read(1), read(3)};
     if (!manual && (!strike.velocity || int(random(seed_) % 100) >= read(2))) return;
     if (!strike.velocity) strike.velocity = 100;
+    if (group_[g].mode == sliceMode) strike.slice = slices_[g][cell];
+    int route = (g * cells + cell) * lockFields;
+    auto end = locks_.begin() + lockCount_;
+    auto first = std::lower_bound(locks_.begin(), end, route, [](const CellLock& lock, int key) { return lock.key < key; });
+    for (auto lock = first; lock != end && lock->key < route + lockFields; ++lock) {
+        int field = lock->key - route;
+        if (field == DrumNote) continue;
+        strike.lockMask |= uint64_t(1) << field;
+        strike.locked[field] = lock->value;
+    }
     repeat_[g] = {};
     if (strike.fx >= firstBurst) {
         const auto& burst = bursts_[strike.fx - firstBurst];
@@ -366,8 +408,10 @@ void Engine::hit(int g, int offset, MidiBlock& midi, bool manual, int previewCel
         int64_t dwell = manual && previewCell >= 0 ? stepTicks : heads_[0][g].duration();
         for (int i = 0; i < count; ++i) {
             const auto* event = burst.data() + 1 + i * 3;
-            Strike child {strike.note, std::clamp(strike.velocity * event[2] / 100, 1, 127),
-                0, std::clamp(event[1], -48, 48)};
+            Strike child = strike;
+            child.velocity = std::clamp(strike.velocity * event[2] / 100, 1, 127);
+            child.fx = 0;
+            child.transpose = std::clamp(event[1], -48, 48);
             int64_t shift = dwell * rate_ * 60 * std::clamp(event[0], 0, 999) / (1000 * bpm_ * ppqn);
             if (shift == 0) fire(g, child, offset, midi);
             else repeat_[g][i] = {child, frame_ + shift};
@@ -384,14 +428,37 @@ void Engine::hit(int g, int offset, MidiBlock& midi, bool manual, int previewCel
     }
 }
 
-void Engine::fire(int g, Strike strike, int offset, MidiBlock& midi) {
-    auto& config = group_[g];
+void Engine::fire(int g, const Strike& strike, int offset, MidiBlock& midi) {
+    auto config = group_[g];
     hits_[g] = frame_ + rate_ / 9;
     bool drum = config.mode == 2;
-    int note = std::clamp((drum ? config.drumNote : strike.note) + strike.transpose, 0, 127);
+    bool addressed = config.model == sliceModel && strike.slice >= 0;
+    int note = addressed ? (48 + strike.slice) % 128
+        : std::clamp((drum ? config.drumNote : strike.note) + strike.transpose, 0, 127);
     if ((config.output & 2) && midi.count < midiCapacity)
         midi.hits[midi.count++] = {offset, config.channel, note, strike.velocity};
     if (!(config.output & 1) || (config.model >= drumModels && !config.sample)) return;
+    if (strike.lockMask) {
+        int toneOffset = voiceWords + int(config.synthesis) * synthesisWords;
+        bool changed = false;
+        for (int field = 1; field < voiceWords; ++field) {
+            if (!(strike.lockMask & (uint64_t(1) << field))) continue;
+            config.patch[field] = strike.locked[field];
+            changed = true;
+        }
+        if (config.model < drumModels) {
+            for (int i = 0; i < synthesisWords; ++i) {
+                if (!(strike.lockMask & (uint64_t(1) << (toneOffset + i)))) continue;
+                config.tone[i] = strike.locked[toneOffset + i];
+                changed = true;
+            }
+        }
+        if (changed) prepareVoice(config);
+    }
+    int length = config.sample ? int(config.sample->stereo.size() / 2) : 0;
+    bool marked = config.model == sliceModel && !config.sample->cuts.empty();
+    int count = marked ? int(config.sample->cuts.size()) : config.model == sliceModel ? std::min(config.slices, length) : 1;
+    if (addressed && strike.slice >= count) return;
     auto& pair = voices_[g];
     auto& voice = pair[pair[0].lastAmp <= pair[1].lastAmp ? 0 : 1];
     voice = {};
@@ -405,7 +472,7 @@ void Engine::fire(int g, Strike strike, int offset, MidiBlock& midi) {
     voice.filtered = config.cutoff < 18000.f || config.damping < 2.f || config.amount != 0.f;
     voice.noise = (uint32_t(frame_) ^ (0x9e3779b9u + g)) | 1u;
     voice.modPhase = float((voice.noise >> 12) & 255u) / 256.f;
-    float ratio = std::clamp(ratios_[drum ? 48 + strike.transpose : note], .0625f, 8.f);
+    float ratio = std::clamp(ratios_[drum || addressed ? 48 + strike.transpose : note], .0625f, 8.f);
     if (config.model < drumModels) {
         voice.synthesis = config.synthesis;
         if (config.synthesis == Synthesis::FM) voice.drum = config.drum;
@@ -415,14 +482,11 @@ void Engine::fire(int g, Strike strike, int offset, MidiBlock& midi) {
         return;
     }
     voice.sample = config.sample;
-    int length = int(voice.sample->stereo.size() / 2);
     const auto& cuts = voice.sample->cuts;
-    bool marked = config.model == 7 && !cuts.empty();
-    int count = marked ? int(cuts.size()) : config.model == 7 ? std::min(config.slices, length) : 1;
-    int slice = drum ? 0 : (note - 48 + 64 * count) % count;
+    int slice = addressed ? strike.slice : drum ? 0 : (note - 48 + 64 * count) % count;
     voice.start = marked ? cuts[slice] : length * slice / count;
     voice.end = marked ? (slice + 1 < count ? cuts[slice + 1] : length) : length * (slice + 1) / count;
-    if (config.model == 7 && config.mode == 0) ratio = 1.f;
+    if (config.model == sliceModel && config.mode == 0) ratio = 1.f;
     bool reverse = strike.fx == 1;
     voice.position = reverse ? voice.end - 1 : voice.start;
     voice.speed = ratio * config.tune * voice.sample->rate / rate_ * (reverse ? -1 : 1);

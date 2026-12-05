@@ -51,6 +51,8 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     private final Handler ui = new Handler();
     private final ExecutorService files = Executors.newSingleThreadExecutor();
     private final int[] sampleGeneration = new int[Pattern.GROUPS];
+    private final int[] sampleFrames = new int[Pattern.GROUPS];
+    private final String[][] sampleCueNames = new String[Pattern.GROUPS][];
     private SliceEditor pendingSliceSave;
     final String[] sampleName = {"", "", "", ""};
     final long[] readout = new long[Pattern.DISPLAY_WORDS];
@@ -58,10 +60,24 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     Pattern pattern;
     TrkrAudio audio;
     SongDesk song;
-    int group, plane, cell, page, editVersion, zoomX, zoomY;
-    boolean jumpArmed, zoom;
+    int group, plane, cell, page, editVersion;
+    boolean jumpArmed, locksView, lockValueView;
     int envelopePage, envelopeFocus;
     boolean envelopeEditing;
+    private LockUndo lockUndo;
+
+    private static final class LockUndo {
+        final Pattern pattern;
+        final int group, cell, field, previous;
+
+        LockUndo(Pattern pattern, int group, int cell, int field) {
+            this.pattern = pattern;
+            this.group = group;
+            this.cell = cell;
+            this.field = field;
+            previous = pattern.voiceLock(group, cell, field);
+        }
+    }
 
     private final Runnable update = new Runnable() {
         @Override public void run() {
@@ -241,6 +257,8 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         audio.playing = false;
         audio.rewind();
         pattern = next;
+        cell = pattern.clipCell(cell);
+        lockUndo = null;
         edited();
     }
 
@@ -256,10 +274,14 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         audio.playing = false;
         audio.rewind();
         pattern = next;
+        cell = pattern.clipCell(cell);
+        lockUndo = null;
         ++editVersion;
         audio.change(pattern);
         for (int g = 0; g < media.length; ++g) {
             ++sampleGeneration[g];
+            sampleFrames[g] = 0;
+            sampleCueNames[g] = null;
             audio.setSample(g, 0);
             if (media[g] == null) {
                 sampleName[g] = pattern.group(g, 0) >= VoicePatch.SYNTHS ? "RELINK WAV" : "";
@@ -271,20 +293,53 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     void selectPlane(int next) {
+        locksView = false;
         plane = next % Pattern.PLANES;
         invalidateControls();
     }
 
-    void toggleZoom() {
-        zoom = !zoom;
-        if (zoom) {
-            zoomX = Math.max(0, Math.min(Pattern.COLS - 8, cell % Pattern.COLS - 3));
-            zoomY = Math.max(0, Math.min(Pattern.ROWS - 8, cell / Pattern.COLS - 3));
+    void toggleGridSize() {
+        if (song.active()) return;
+        pattern.setGridSize(pattern.gridSize() == 8 ? 16 : 8);
+        cell = pattern.clipCell(cell);
+        edited();
+    }
+
+    void toggleLocksView() {
+        if (song.active()) return;
+        locksView = !locksView;
+        if (locksView) {
+            plane = 0;
+            page = ENVELOPE;
+            jumpArmed = false;
+            envelopeEditing = false;
         }
         invalidateControls();
     }
 
+    void selectLockCell(int address) {
+        cell = address;
+        envelopeEditing = false;
+        invalidateControls();
+    }
+
+    boolean editingLocks() { return locksView && !song.active(); }
+
+    void bypassLocks() {
+        if (!editingLocks()) return;
+        pattern.toggleLocksBypass();
+        edited();
+    }
+
     void adjust(int amount) {
+        if (editingLocks()) return;
+        if (plane == 0 && pattern.slices(group)) {
+            int count = sliceCount(group);
+            pattern.setSlice(group, cell, Math.min(count - 1, pattern.slice(group, cell) + amount));
+            edited();
+            if (!audio.playing) audio.preview(group, cell);
+            return;
+        }
         if (plane == 0 && pattern.group(group, 4) == 2) pattern.setGate(cell, amount > 0);
         else pattern.set(plane, cell, pattern.value(plane, cell) + amount);
         edited();
@@ -376,6 +431,10 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     void chooseCellValue(int p, int address, int g) {
+        if (p == 0 && pattern.slices(g)) {
+            chooseCellSlice(address, g);
+            return;
+        }
         if (p == 0 && pattern.group(g, 4) == 2) {
             page = SOUND;
             invalidateControls();
@@ -391,6 +450,34 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             pattern.set(p, address, value);
             edited();
         });
+    }
+
+    int sliceCount(int g) {
+        String[] cues = sampleCueNames[g];
+        if (cues != null) return cues.length;
+        int equal = pattern.group(g, 5);
+        return sampleFrames[g] == 0 ? equal : Math.min(equal, sampleFrames[g]);
+    }
+
+    void chooseCellSlice(int address, int g) {
+        Pattern target = pattern;
+        int count = sliceCount(g), generation = sampleGeneration[g], current = target.slice(g, address);
+        String[] choices = new String[count];
+        String[] cues = sampleCueNames[g];
+        for (int i = 0; i < count; ++i) {
+            String name = cues == null ? "" : cues[i];
+            choices[i] = Pattern.sliceLabel(i) + (name.isEmpty() ? "" : "  ·  " + name);
+        }
+        dialog().setTitle("Slice  ·  " + Pattern.PADS[g] + " " + TrkrView.coordinate(address))
+            .setSingleChoiceItems(choices, current < count ? current : -1, (d, selected) -> {
+                if (pattern == target && generation == sampleGeneration[g] && target.slices(g)
+                        && target.containsCell(address) && selected < sliceCount(g)) {
+                    target.setSlice(g, address, selected);
+                    edited();
+                    if (!audio.playing) audio.preview(g, address);
+                }
+                d.dismiss();
+            }).setNegativeButton("Cancel", null).show();
     }
 
     void openBurst(int address) {
@@ -578,16 +665,21 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             try {
                 Wav wav = Wav.read(getContentResolver().openInputStream(uri));
                 int[] cuts = null;
+                String[] cueNames = null;
                 if (readCues) {
                     try {
                         byte[] bytes = WavCues.readBytes(getContentResolver().openInputStream(uri));
                         java.util.List<WavCues.Cue> cues = WavCues.read(bytes, wav.stereo.length / 2);
-                        if (!cues.isEmpty()) cuts = cues.stream().mapToInt(cue -> cue.frame).toArray();
+                        if (!cues.isEmpty()) {
+                            cuts = cues.stream().mapToInt(cue -> cue.frame).toArray();
+                            cueNames = cues.stream().map(cue -> cue.name).toArray(String[]::new);
+                        }
                     } catch (IOException unavailable) {
                         Log.i("TRKR", "Using equal slices for " + Pattern.PADS[g], unavailable);
                     }
                 }
                 final boolean marked = cuts != null;
+                final String[] names = cueNames;
                 if (readCues && changeMode && !marked) throw new IOException("This WAV has no usable cue markers");
                 long sample = TrkrAudio.prepareSample(wav.rate, wav.stereo, cuts);
                 if (sample == 0) throw new IOException("Sample could not be prepared");
@@ -599,6 +691,8 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                         return;
                     }
                     audio.setSample(g, sample);
+                    sampleFrames[g] = wav.stereo.length / 2;
+                    sampleCueNames[g] = names;
                     sampleName[g] = name;
                     if (selected) {
                         if (pattern.group(g, 0) < 6) pattern.setGroup(g, 0, 6);
@@ -807,14 +901,47 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         envelopeEditing = false;
     }
 
+    int envelopeValue(int field) {
+        int locked = editingLocks() ? pattern.voiceLock(group, cell, field) : Pattern.NO_LOCK;
+        return locked == Pattern.NO_LOCK ? pattern.voice(group, pattern.group(group, 0), field) : locked;
+    }
+
+    boolean writeVoiceLock(int g, int address, int field, int value, boolean start) {
+        LockUndo undo = start ? new LockUndo(pattern, g, address, field) : null;
+        if (!pattern.setVoiceLock(g, address, field, value)) {
+            if (start) toast("Pattern lock limit reached");
+            return false;
+        }
+        if (undo != null) lockUndo = undo;
+        ++editVersion;
+        audio.change(pattern);
+        invalidateControls();
+        return true;
+    }
+
+    boolean canUndoLock() { return lockUndo != null && lockUndo.pattern == pattern; }
+
+    void undoVoiceLock() {
+        if (!editingLocks() || !canUndoLock()) return;
+        LockUndo undo = lockUndo;
+        lockUndo = null;
+        pattern.setVoiceLock(undo.group, undo.cell, undo.field, undo.previous);
+        edited();
+    }
+
     private void moveEnvelope(int dx, int dy) {
         int[] fields = envelopeFields();
         int current = Math.min(envelopeFocus, fields.length - 1);
         if (envelopeEditing) {
             int field = fields[current], model = pattern.group(group, 0);
-            pattern.setVoice(group, model, field, pattern.voice(group, model, field) + dx - 10 * dy);
-            audio.change(pattern);
-            pattern.save(store);
+            int value = envelopeValue(field) + dx - 10 * dy;
+            if (editingLocks()) {
+                if (writeVoiceLock(group, cell, field, value, true)) saveWorkspace();
+            } else {
+                pattern.setVoice(group, model, field, value);
+                audio.change(pattern);
+                pattern.save(store);
+            }
         } else if (dy != 0) {
             int row = dy < 0 ? 0 : 4;
             envelopeFocus = Math.min(fields.length - 1, row + current % 4);
@@ -827,6 +954,11 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     void resetEnvelopeField() {
         int field = focusedEnvelopeField(), model = pattern.group(group, 0);
+        if (editingLocks()) {
+            if (pattern.voiceLock(group, cell, field) != Pattern.NO_LOCK
+                    && writeVoiceLock(group, cell, field, Pattern.NO_LOCK, true)) saveWorkspace();
+            return;
+        }
         pattern.setVoice(group, model, field, VoicePatch.defaultFor(model, field));
         edited();
     }
@@ -874,13 +1006,10 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         lastDx = dx;
         lastDy = dy;
         lastWasHat = hat;
-        int x = Math.max(0, Math.min(Pattern.COLS - 1, cell % Pattern.COLS + dx));
-        int y = Math.max(0, Math.min(Pattern.ROWS - 1, cell / Pattern.COLS + dy));
+        int edge = pattern.gridSize() - 1;
+        int x = Math.max(0, Math.min(edge, cell % Pattern.COLS + dx));
+        int y = Math.max(0, Math.min(edge, cell / Pattern.COLS + dy));
         cell = y * Pattern.COLS + x;
-        if (zoom) {
-            zoomX = Math.min(x, Math.max(x - 7, zoomX));
-            zoomY = Math.min(y, Math.max(y - 7, zoomY));
-        }
         invalidateControls();
     }
 
@@ -940,16 +1069,16 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                 return true;
             case KeyEvent.KEYCODE_BUTTON_L1: stickHeld = down; nextValueEdit = 0; return true;
             case KeyEvent.KEYCODE_BUTTON_R1: auditionHeld = down; return true;
-            case KeyEvent.KEYCODE_BUTTON_THUMBR: if (first) toggleZoom(); return true;
+            case KeyEvent.KEYCODE_BUTTON_THUMBR: if (first) toggleGridSize(); return true;
             case KeyEvent.KEYCODE_BUTTON_R2:
-                if (first) { audio.jump(plane, group, cell); invalidateControls(); }
+                if (first && !editingLocks()) { audio.jump(plane, group, cell); invalidateControls(); }
                 return true;
             case KeyEvent.KEYCODE_BUTTON_L2:
-                if (first) { pattern.pin(plane, group, cell, Pattern.PPQN); edited(); }
+                if (first && !editingLocks()) { pattern.pin(plane, group, cell, Pattern.PPQN); edited(); }
                 return true;
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
-                if (first) {
+                if (first && !editingLocks()) {
                     if (page == TABLE && plane == 0) toggleHit();
                     else { pattern.pin(plane, group, cell, Pattern.PPQN); edited(); }
                 }

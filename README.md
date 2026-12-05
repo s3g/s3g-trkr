@@ -7,7 +7,7 @@ beside the upper grid.
 
 ## Four planes
 
-Each plane has a 16 × 16 table and four independent heads. Heads sharing
+Each plane uses the pattern's 8 × 8 or 16 × 16 table and four independent heads. Heads sharing
 an ABXY letter form a group. A visit by the first head can trigger the group
 and read its current Velocity, Chance, and FX values. A pinned trigger head
 repeats once per beat at 1× when its cell is a hit. A pinned modifier holds its
@@ -60,8 +60,11 @@ the stored pitch and **SPEED** displays its playback ratio. All three show
   On the pitch plane, touching cells while stopped auditions them during the
   gesture. Tap once to pin. Press **JUMP** on HEAD to make the next tap jump
   without replacing the path.
-- Tap **16 × 16** in the upper header or press the right stick for an 8 × 8
-  view around the cursor. The D-pad scrolls the zoomed view at its edges.
+- Tap the size in the upper header or press the right stick to switch between
+  8 × 8 and 16 × 16. In 8 × 8, heads skip stored visits outside A1–H8.
+  A head with no active visits temporarily pins to the nearest active cell.
+  Switch back to 16 × 16 to play the full stored paths. Each pattern saves its
+  grid size, including in song rows and archives.
 - Every drag captures the time between cell visits and the final release.
   **HEAD** shows the same path as two timelines. At **1×**, **STRAIGHT**
   advances one cell per sixteenth note on every moving head. A four-cell
@@ -80,7 +83,15 @@ Each group can play a synthesized kick, snare, hat, metal, tom or clap. **SAMPLE
 loads one WAV per group. **SLICE** reads 2–16 equal regions from that WAV,
 or up to 128 regions from WAV cue markers. Slices are addressed by note
 relative to 48. Its Pitch mode keeps slices at their original
-rate, and Speed mode applies the ratio in the cell. **LOAD WAV** accepts mono
+rate, and Speed mode applies the ratio in the cell. With the **SLICE** model
+selected, cycle **MODE** to **SLICE** for direct per-cell addressing. Hold a
+cell on the first plane, or select **TABLE → SET SLICE**, to choose `S01`
+through the last slice in the current map. File maps show WAV cue labels.
+Slice assignments are per head and stay stored under rests. FX, chance and
+velocity still follow their heads. A slice beyond a replacement WAV's map
+stays stored and is silent internally until a map includes it again. MIDI
+uses note 48 for `S01`, advancing one note per slice and wrapping after 127.
+**LOAD WAV** accepts mono
 or stereo 16-bit PCM WAV, 8–96 kHz, up to 30 seconds, through the Android file
 picker.
 
@@ -113,6 +124,19 @@ a parameter box sideways or up and down. The D-pad moves focus between
 boxes. Press **Select** to adjust the focused box with the D-pad. Left/right
 move one unit and up/down move ten. Press Select again to return to navigation.
 **RESET** restores the focused value's factory setting.
+
+### Trig locks
+
+Tap **LOCKS** on the upper screen, then hold or tap a cell and edit an **ENV**
+parameter below. The lock applies to the selected head when it triggers at
+that cell. Amp and filter envelopes, tuning and FM, RESON and TABLE HIT
+parameters can be locked. A Burst keeps the lock values it started with.
+The **ALL** selector switches between lock abbreviations and values for
+the focused parameter. **PLAY CELL** auditions the selected hit while
+stopped. **BYPASS** lets the underlying kit play and **RESTORE** re-enables
+the locks. **CLEAR** removes the focused override. **UNDO** restores the
+previous value after a clear or a parameter drag. The locks and bypass
+state are saved with the pattern.
 
 ### Wave markers
 
