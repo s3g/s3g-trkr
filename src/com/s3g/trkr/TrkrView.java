@@ -8,6 +8,7 @@ import android.graphics.Path;
 import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import java.util.Arrays;
 
 final class TrkrView extends View {
@@ -25,6 +26,8 @@ final class TrkrView extends View {
     private static final String[] STEP_LABELS = {"1/8 STEP", "1/16 STEP", "1/32 STEP"};
     private final TrkrActivity owner;
     private final boolean upper;
+    private final int touchSlopSquared;
+    private final Runnable cellHold = this::editHeldCell;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint cellInk = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int[] path = new int[Pattern.POINTS];
@@ -37,6 +40,9 @@ final class TrkrView extends View {
     private int lastPlane = -1, lastGroup = -1, lastEdit = -1;
     private Pattern lastPattern;
     private boolean captureJump, editOnTap;
+    private boolean holdingCell, holdConsumed;
+    private Pattern capturePattern;
+    private float downX, downY;
     private float scale, x0, y0, previousX, previousY;
     private long previousTime;
     private long lastPreview;
@@ -47,6 +53,8 @@ final class TrkrView extends View {
         super(context);
         this.owner = owner;
         this.upper = upper;
+        int touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        touchSlopSquared = touchSlop * touchSlop;
         paint.setTypeface(Typeface.create("monospace", Typeface.NORMAL));
         if (upper) {
             cellInk.setTypeface(Typeface.createFromAsset(context.getAssets(), "fonts/IBMPlexMono-Medium.ttf"));
@@ -138,9 +146,11 @@ final class TrkrView extends View {
         if (owner.song.active()) {
             int row = owner.song.activeRow();
             text(c, "SONG  " + (row >= 0 ? "ROW " + (row + 1) : ""), 624, 525, 14, HIT);
-        } else if (count > 0 && capturePointer != -1 && !captureJump)
+        } else if (count > 0 && capturePointer != -1 && !captureJump && !holdingCell)
             text(c, "REC  " + count + " CELLS", 624, 525, 14, HIT);
         else if (owner.jumpArmed) text(c, "JUMP · TAP CELL", 624, 525, 14, HIT);
+        else if (p == 3) text(c, owner.page == TrkrActivity.TABLE ? "TAP SELECT  ·  HOLD FX"
+            : "DRAG PATH  ·  HOLD BURST", 624, 525, 14, DIM);
         else if (owner.page == TrkrActivity.TABLE) text(c, p == 0 ? "TAP HIT / REST  ·  HOLD VALUE"
             : "TAP SELECT  ·  HOLD VALUE", 624, 525, 14, DIM);
         else text(c, "TAP PIN  ·  DRAG RECORD", 624, 525, 14, DIM);
@@ -169,7 +179,8 @@ final class TrkrView extends View {
         cellInk.setTextSize(owner.zoom ? 21 : 14);
         Arrays.fill(pathGroups, 0);
         for (int g = 0; g < Pattern.GROUPS; ++g) {
-            boolean capturing = capturePointer != -1 && capturePlane == p && captureGroup == g && !captureJump;
+            boolean capturing = capturePointer != -1 && capturePlane == p && captureGroup == g
+                && !captureJump && !holdingCell;
             int n = capturing ? count : pattern.length(p, g);
             for (int i = 0; i < n; ++i) {
                 int cell = capturing ? path[i] : pattern.pathCell(p, g, i);
@@ -260,17 +271,20 @@ final class TrkrView extends View {
                 button(c, "−", 24, 296, 83, 50, false);
                 centered(c, p.tempo() + " BPM", 113, 327, 182, 20, TEXT);
                 button(c, "+", 302, 296, 83, 50, false);
+                button(c, "BURST", 416, 296, 175, 50, false);
                 drawTiming(c, p, plane, g);
                 break;
             case TrkrActivity.TABLE:
                 if (plane == 0) { drawRhythm(c); break; }
                 text(c, Pattern.ROLES[plane] + "  " + coordinate(owner.cell), 24, 149, 22, COLORS[g]);
                 text(c, p.label(plane, owner.cell, g), 24, 208, 23, TEXT);
+                if (plane == 3) button(c, "BURST", 196, 172, 175, 54, true);
                 button(c, "LOCK CELL", 391, 172, 200, 54, p.locked(plane, owner.cell));
                 button(c, "FILL VALUES", 24, 244, 175, 52, false);
                 button(c, "SHUFFLE", 220, 244, 175, 52, false);
                 button(c, "EUCLID", 416, 244, 175, 52, false);
                 button(c, "PULSES " + p.pulses, 24, 313, 175, 51, false);
+                if (plane == 3) button(c, "CELL FX", 220, 313, 175, 51, false);
                 text(c, "UPPER GRID  ·  HOLD TO EDIT VALUE", 24, 448, 13, DIM);
                 break;
             case TrkrActivity.SOUND:
@@ -487,6 +501,7 @@ final class TrkrView extends View {
     }
 
     @Override protected void onDetachedFromWindow() {
+        cancelCellHold();
         finishMix();
         super.onDetachedFromWindow();
     }
@@ -591,7 +606,7 @@ final class TrkrView extends View {
         return text.length() <= length ? text : text.substring(0, length - 1) + "…";
     }
 
-    private static String coordinate(int cell) {
+    static String coordinate(int cell) {
         return "" + (char) ('A' + cell % Pattern.COLS) + (cell / Pattern.COLS + 1);
     }
 
@@ -618,6 +633,11 @@ final class TrkrView extends View {
     }
 
     private void follow(float screenX, float screenY, long now) {
+        if (holdingCell) {
+            float dx = screenX - downX, dy = screenY - downY;
+            if (dx * dx + dy * dy <= touchSlopSquared) return;
+            cancelCellHold();
+        }
         float x = (screenX - x0) / scale, y = (screenY - y0) / scale;
         int segments = Math.max(1, Math.min(256,
             (int) Math.ceil(Math.max(Math.abs(x - previousX), Math.abs(y - previousY)) / 7)));
@@ -631,33 +651,65 @@ final class TrkrView extends View {
         previousTime = now;
     }
 
+    private void cancelCellHold() {
+        if (holdingCell) removeCallbacks(cellHold);
+        holdingCell = false;
+    }
+
+    private void editHeldCell() {
+        if (!holdingCell || owner.song.active() || owner.pattern != capturePattern) return;
+        cancelCellHold();
+        holdConsumed = true;
+        capturePointer = -1;
+        count = 0;
+        if (capturePlane == 3 && !editOnTap) owner.openBurst(path[0]);
+        else owner.chooseCellValue(capturePlane, path[0], captureGroup);
+        invalidate();
+    }
+
     @Override public boolean performClick() { super.performClick(); return true; }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
         if (scale <= 0) return true;
         if (upper && owner.song.active()) {
+            cancelCellHold();
             count = 0;
             capturePointer = -1;
         }
+        if (capturePointer != -1 && capturePattern != owner.pattern) {
+            cancelCellHold();
+            count = 0;
+            capturePointer = -1;
+            holdConsumed = true;
+            invalidate();
+        }
         if (!upper && touchMixer(event)) return true;
         int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) holdConsumed = false;
+        if (holdConsumed) return true;
         if (action == MotionEvent.ACTION_DOWN) {
             float x = (event.getX() - x0) / scale, y = (event.getY() - y0) / scale;
             if (upper && !owner.song.active() && atGrid(x, y) >= 0) {
                 count = 0;
                 capturePointer = event.getPointerId(0);
+                capturePattern = owner.pattern;
                 capturePlane = owner.plane;
                 captureGroup = owner.group;
                 captureJump = owner.jumpArmed;
                 editOnTap = owner.page == TrkrActivity.TABLE;
+                holdingCell = !captureJump && (editOnTap || capturePlane == 3);
+                downX = event.getX();
+                downY = event.getY();
                 previousX = x;
                 previousY = y;
                 previousTime = event.getEventTime();
                 lastPreview = previousTime - 28;
                 addPoint(x, y, previousTime);
+                if (holdingCell) postDelayed(cellHold, ViewConfiguration.getLongPressTimeout());
                 invalidate();
             }
         } else if (action == MotionEvent.ACTION_CANCEL) {
+            cancelCellHold();
             capturePointer = -1;
             count = 0;
             invalidate();
@@ -672,6 +724,11 @@ final class TrkrView extends View {
             } else if (action == MotionEvent.ACTION_UP
                 || (action == MotionEvent.ACTION_POINTER_UP && event.getActionIndex() == pointer)) {
                 if (!captureJump) follow(event.getX(pointer), event.getY(pointer), event.getEventTime());
+                if (holdingCell && event.getEventTime() - time[0] >= ViewConfiguration.getLongPressTimeout()) {
+                    editHeldCell();
+                    if (holdConsumed) return true;
+                }
+                cancelCellHold();
                 capturePointer = -1;
                 if (captureJump) {
                     owner.jumpArmed = false;
@@ -679,9 +736,7 @@ final class TrkrView extends View {
                     if (capturePlane == 0 && !owner.audio.playing) owner.audio.playPad(captureGroup);
                     owner.invalidateControls();
                 } else if (editOnTap && count == 1) {
-                    if (event.getEventTime() - time[0] >= 460)
-                        owner.chooseCellValue(capturePlane, path[0], captureGroup);
-                    else if (capturePlane == 0) owner.toggleHit();
+                    if (capturePlane == 0) owner.toggleHit();
                     else owner.invalidateControls();
                 } else {
                     owner.pattern.record(capturePlane, captureGroup, path, time, count, event.getEventTime());
@@ -735,6 +790,7 @@ final class TrkrView extends View {
             } else if (y >= 296 && y < 346) {
                 if (x < 107) p.setTempo(p.tempo() - 1);
                 else if (x >= 302 && x < 385) p.setTempo(p.tempo() + 1);
+                else if (x >= 416) { owner.openBurst(owner.cell); return; }
                 else return;
             } else if (y >= 377 && y < 415) {
                 p.setStraight(plane, g, true);
@@ -745,6 +801,7 @@ final class TrkrView extends View {
             if (plane == 0) { tapRhythm(x, y); return; }
             if (y >= 172 && y < 226) {
                 if (x >= 391) p.toggleLock(plane, owner.cell);
+                else if (plane == 3 && x >= 196 && x < 371) { owner.openBurst(owner.cell); return; }
                 else return;
             } else if (y >= 244 && y < 296) {
                 if (x < 199) owner.fill(false, false);
@@ -754,6 +811,9 @@ final class TrkrView extends View {
             } else if (y >= 313 && y < 364) {
                 if (x < 199) {
                     owner.choosePulses();
+                    return;
+                } else if (plane == 3 && x >= 220 && x < 395) {
+                    owner.chooseCellFx(owner.cell);
                     return;
                 } else return;
             } else return;

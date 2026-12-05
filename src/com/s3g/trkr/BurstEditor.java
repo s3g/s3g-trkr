@@ -4,6 +4,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.view.MotionEvent;
 import android.view.View;
+import android.widget.AdapterView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -14,11 +15,14 @@ import java.util.function.IntConsumer;
 
 final class BurstEditor {
     private final TrkrActivity owner;
-    private final int address, slot;
-    private final int[] draft;
+    private final int address;
+    private final Pattern pattern;
+    private final int[][] drafts = new int[Burst.SLOTS][];
+    private int slot;
+    private int[] draft;
     private final LinearLayout panel;
     private final TextView timingLabel, pitchLabel, velocityLabel, eventLabel, countLabel;
-    private final SeekBar timing, pitch, velocity, event;
+    private final SeekBar timing, pitch, velocity, event, countBar;
     private final Ruler ruler;
     private int selected;
     private boolean updating;
@@ -30,17 +34,21 @@ final class BurstEditor {
     private BurstEditor(TrkrActivity owner, int address, int slot) {
         this.owner = owner;
         this.address = address;
+        pattern = owner.pattern;
         this.slot = slot;
-        int first = owner.pattern.burst(slot);
-        draft = Arrays.copyOfRange(owner.pattern.values, first, first + Burst.WORDS);
+        draft = draftFor(slot);
         panel = new LinearLayout(owner);
         int inset = Math.round(24 * owner.getResources().getDisplayMetrics().density);
         panel.setPadding(inset, 0, inset, 0);
         panel.setOrientation(LinearLayout.VERTICAL);
+        String[] names = new String[Burst.SLOTS];
+        for (int i = 0; i < names.length; ++i)
+            names[i] = i < 4 ? Pattern.FX[Burst.FIRST_FX + i] + " · " + Burst.NAMES[i] : Burst.NAMES[i];
+        android.widget.Spinner slots = owner.tableChoice(panel, "Burst slot", names, slot);
         ruler = new Ruler();
         panel.addView(ruler, new LinearLayout.LayoutParams(-1, inset * 2));
         countLabel = label("Events");
-        slider("Events", 1, Burst.EVENTS, draft[0], count -> {
+        countBar = slider("Events", 1, Burst.EVENTS, draft[0], count -> {
             if (updating) return;
             for (int i = draft[0]; i < count; ++i) {
                 int offset = 1 + i * 3;
@@ -62,16 +70,35 @@ final class BurstEditor {
         pitch = slider("Pitch offset", -48, 48, 0, value -> setField(1, value));
         velocityLabel = label("Velocity");
         velocity = slider("Velocity", 1, 200, 100, value -> setField(2, value));
+        slots.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (BurstEditor.this.slot == position) return;
+                BurstEditor.this.slot = position;
+                draft = draftFor(position);
+                selected = 0;
+                refresh();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
         refresh();
+    }
+
+    private int[] draftFor(int slot) {
+        if (drafts[slot] == null) {
+            int first = pattern.burst(slot);
+            drafts[slot] = Arrays.copyOfRange(pattern.values, first, first + Burst.WORDS);
+        }
+        return drafts[slot];
     }
 
     private void show() {
         ScrollView scroll = new ScrollView(owner);
         scroll.addView(panel);
-        owner.dialog().setTitle(Pattern.FX[Burst.FIRST_FX + slot] + " · " + Burst.NAMES[slot]).setView(scroll)
+        owner.dialog().setTitle("Burst · FX " + TrkrView.coordinate(address)).setView(scroll)
             .setPositiveButton("Apply", (d, w) -> {
-                System.arraycopy(draft, 0, owner.pattern.values, owner.pattern.burst(slot), Burst.WORDS);
-                owner.pattern.set(3, address, Burst.FIRST_FX + slot);
+                if (owner.pattern != pattern || owner.song.active()) return;
+                System.arraycopy(draft, 0, pattern.values, pattern.burst(slot), Burst.WORDS);
+                pattern.set(3, address, Burst.FIRST_FX + slot);
                 owner.edited();
             }).setNegativeButton("Cancel", null).show();
     }
@@ -110,6 +137,7 @@ final class BurstEditor {
         updating = true;
         int offset = 1 + 3 * selected;
         countLabel.setText("Events  " + draft[0]);
+        countBar.setProgress(draft[0]);
         eventLabel.setText("Event  " + (selected + 1));
         event.setMax(draft[0]);
         event.setProgress(selected + 1);

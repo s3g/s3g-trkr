@@ -157,8 +157,11 @@ slot IDs. The desktop Tracker `.s3gpack` Phrase/Burst format is separate.
 
 ### Bursts
 
-Hold a cell in the FX plane with TABLE open and choose a Burst from B01 to
-B08. The first four begin as double, flam, triple and roll. Edit up to eight
+Select a cell and tap **BURST** on **HEAD** to open its FX Burst editor.
+On the FX plane, **TABLE** also has **BURST** and **CELL FX** buttons.
+A steady hold on the upper FX grid opens the editor from HEAD or the FX
+choices from TABLE. Select a slot from B01 to B08 inside the Burst editor.
+The first four begin as double, flam, triple and roll. Edit up to eight
 events with the step ruler and the **When**, **Pitch offset** and **Velocity**
 controls. Cells referencing the same Burst slot share its timing and accents
 within the pattern. A Burst evaluates the parent hit's chance once, then

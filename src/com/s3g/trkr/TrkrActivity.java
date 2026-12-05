@@ -376,16 +376,8 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             return;
         }
         if (p == 3) {
-            String[] effects = Pattern.FX.clone();
-            for (int slot = 0; slot < Burst.SLOTS; ++slot) effects[Burst.FIRST_FX + slot] += " · " + Burst.NAMES[slot];
-            dialog().setTitle("Cell FX").setSingleChoiceItems(effects, pattern.value(p, address), (d, i) -> {
-                d.dismiss();
-                if (i >= Burst.FIRST_FX) BurstEditor.show(this, address, i - Burst.FIRST_FX);
-                else {
-                    pattern.set(p, address, i);
-                    edited();
-                }
-            }).setNegativeButton("Cancel", null).show();
+            if (pattern.value(3, address) >= Burst.FIRST_FX) openBurst(address);
+            else chooseCellFx(address);
             return;
         }
         String title = p == 0 ? "Cell MIDI value" : Pattern.ROLES[p] + " value";
@@ -393,6 +385,26 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             pattern.set(p, address, value);
             edited();
         });
+    }
+
+    void openBurst(int address) {
+        selectPlane(3);
+        int fx = pattern.value(3, address);
+        BurstEditor.show(this, address, Math.max(0, fx - Burst.FIRST_FX));
+    }
+
+    void chooseCellFx(int address) {
+        String[] effects = Arrays.copyOf(Pattern.FX, Burst.FIRST_FX + 1);
+        effects[Burst.FIRST_FX] = "BURST…";
+        int current = Math.min(pattern.value(3, address), Burst.FIRST_FX);
+        dialog().setTitle("Cell FX").setSingleChoiceItems(effects, current, (d, i) -> {
+            d.dismiss();
+            if (i == Burst.FIRST_FX) openBurst(address);
+            else {
+                pattern.set(3, address, i);
+                edited();
+            }
+        }).setNegativeButton("Cancel", null).show();
     }
 
     void choosePitchTable() {
