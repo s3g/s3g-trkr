@@ -36,6 +36,7 @@ import java.util.concurrent.Executors;
 
 public final class TrkrActivity extends Activity implements DisplayManager.DisplayListener {
     private static final int LOAD_WAV = 100;
+    static final int HEAD = 0, TABLE = 1, SOUND = 2, ENVELOPE = 3, MIXER = 4;
     private SharedPreferences store;
     private DisplayManager displays;
     private Presentation lower;
@@ -55,12 +56,17 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     Pattern pattern;
     TrkrAudio audio;
     int group, plane, cell, page, editVersion, zoomX, zoomY;
-    boolean jumpArmed, zoom;
+    boolean jumpArmed, zoom, filterPage;
 
     private final Runnable update = new Runnable() {
         @Override public void run() {
             if (!visible) return;
+            long visits = readout[Pattern.DISPLAY_HEADS + plane];
             audio.readDisplay(readout, scratch);
+            if (page == HEAD && visits != readout[Pattern.DISPLAY_HEADS + plane]) {
+                if (deck != null) deck.invalidate();
+                else fallback.invalidate();
+            }
             long now = SystemClock.uptimeMillis();
             if (stickHeld && now >= nextValueEdit) {
                 int delta = 0;
@@ -273,10 +279,69 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         });
     }
 
-    void chooseDrumNote() {
+    void chooseVoiceField(int field) {
         int g = group;
-        chooseNumber("MIDI drum note", 127, pattern.drumNote(g), value -> {
-            pattern.setDrumNote(g, value);
+        int model = pattern.group(g, 0);
+        String title = Pattern.MODELS[model] + "  ·  " + VoicePatch.LABELS[field];
+        boolean note = field == VoicePatch.NOTE;
+        boolean log = field == VoicePatch.CUTOFF;
+        int min = note ? 0 : VoicePatch.MIN[field];
+        int max = VoicePatch.MAX[field];
+        boolean fine = !log && max > 500;
+        int value = note ? pattern.drumNote(g) : pattern.voice(g, model, field);
+        int steps = fine || log ? 1000 : max - min;
+        java.util.function.IntUnaryOperator read = progress -> {
+            double t = (double) progress / steps;
+            if (log) return (int) Math.round(min * Math.pow((double) max / min, t));
+            return min + (int) Math.round((max - min) * (fine ? t * t * t : t));
+        };
+        double position = (double) (value - min) / (max - min);
+        if (log) position = Math.log((double) value / min) / Math.log((double) max / min);
+        else if (fine) position = Math.cbrt(position);
+        int initial = (int) Math.round(steps * position);
+        android.widget.SeekBar bar = new android.widget.SeekBar(this);
+        bar.setMax(steps);
+        bar.setProgress(initial);
+        bar.setContentDescription(title);
+        String defaultLabel = note ? "GM " + VoicePatch.GM[model] : "Default";
+        AlertDialog d = dialog().setTitle(title + "  " + VoicePatch.display(field, value))
+            .setView(bar)
+            .setPositiveButton("Apply", (choice, which) -> {
+                int progress = bar.getProgress();
+                pattern.setVoice(g, model, field, progress == initial && !note ? value : read.applyAsInt(progress));
+                edited();
+            })
+            .setNeutralButton(defaultLabel, (choice, which) -> {
+                pattern.setVoice(g, model, field, VoicePatch.DEFAULTS[model][field]);
+                edited();
+            })
+            .setNegativeButton("Cancel", null).create();
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar seekBar, int progress, boolean fromUser) {
+                d.setTitle(title + "  " + VoicePatch.display(field, read.applyAsInt(progress)));
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar seekBar) {}
+        });
+        d.show();
+    }
+
+    void chooseCellValue(int p, int address, int g) {
+        if (p == 0 && pattern.group(g, 4) == 2) {
+            if (g == group) chooseVoiceField(VoicePatch.NOTE);
+            return;
+        }
+        if (p == 3) {
+            dialog().setTitle("Cell FX").setSingleChoiceItems(Pattern.FX, pattern.value(p, address), (d, i) -> {
+                pattern.set(p, address, i);
+                edited();
+                d.dismiss();
+            }).setNegativeButton("Cancel", null).show();
+            return;
+        }
+        String title = p == 0 ? "Cell MIDI value" : Pattern.ROLES[p] + " value";
+        chooseNumber(title, p == 2 ? 100 : 127, pattern.value(p, address), value -> {
+            pattern.set(p, address, value);
             edited();
         });
     }
@@ -456,13 +521,9 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         });
     }
 
-    void chooseLevel() {
-        int g = group;
-        chooseNumber("Group " + Pattern.PADS[g] + " level", 100, pattern.group(g, 1), value -> {
-            pattern.setGroup(g, 1, value);
-            edited();
-        });
-    }
+    void mixChanged() { audio.change(pattern); }
+
+    void saveMix() { pattern.save(store); }
 
     private void chooseNumber(String title, int max, int value, java.util.function.IntConsumer apply) {
         android.widget.SeekBar bar = new android.widget.SeekBar(this);
@@ -551,7 +612,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
                 if (first) {
-                    if (page == 2 && plane == 0) toggleHit();
+                    if (page == TABLE && plane == 0) toggleHit();
                     else { pattern.pin(plane, group, cell, Pattern.PPQN); edited(); }
                 }
                 return true;

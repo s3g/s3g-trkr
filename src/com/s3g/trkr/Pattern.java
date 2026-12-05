@@ -11,9 +11,12 @@ final class Pattern {
     static final int PPQN = 96, POINTS = 256, GROUP_BASE = 2 + PLANES * CELLS;
     static final int GROUP_WORDS = 6, HEAD_BASE = GROUP_BASE + GROUPS * GROUP_WORDS;
     static final int HEAD_WORDS = 2 + POINTS * 2, GATE_BASE = HEAD_BASE + PLANES * GROUPS * HEAD_WORDS;
-    static final int DRUM_NOTE_BASE = GATE_BASE + CELLS, WORDS = DRUM_NOTE_BASE + GROUPS;
+    static final int DRUM_NOTE_BASE = GATE_BASE + CELLS, VOICE_BASE = DRUM_NOTE_BASE + GROUPS;
+    static final int PAN_BASE = VOICE_BASE + GROUPS * VoicePatch.ENGINES * VoicePatch.WORDS;
+    static final int STRAIGHT = PAN_BASE + GROUPS, WORDS = STRAIGHT + 1;
     static final int MASK_WORDS = CELLS / Long.SIZE, DISPLAY_STRIDE = MASK_WORDS + 2;
-    static final int DISPLAY_WORDS = 1 + PLANES * DISPLAY_STRIDE + GROUPS;
+    static final int DISPLAY_HEADS = 1 + PLANES * DISPLAY_STRIDE + GROUPS;
+    static final int DISPLAY_WORDS = DISPLAY_HEADS + PLANES;
     private static final int OLD_COLS = 6, OLD_CELLS = 30, OLD_HEAD_WORDS = 130;
     private static final int OLD_GROUP_BASE = 2 + PLANES * OLD_CELLS;
     private static final int OLD_HEAD_BASE = OLD_GROUP_BASE + GROUPS * GROUP_WORDS;
@@ -30,25 +33,30 @@ final class Pattern {
         {0, 2, 3, 5, 7, 10}, {0, 2, 4, 5, 7, 9}, {0, 3, 5, 7, 10}
     };
     private static final int[] MAX = {127, 127, 100, 4};
+    private static final int[] DEFAULT_PAN = {0, 8, 26, -24};
     final int[] values = new int[WORDS];
     final long[][] locks = new long[PLANES][MASK_WORDS];
     int bars = 1, pulses = 5, scale = 0, root = 0;
     int density = 50, bias = 0, rhythmPulses = 64;
-    boolean warp, noteNumbers, pathScope;
+    boolean noteNumbers, pathScope;
 
     Pattern(SharedPreferences store) {
         setTempo(124);
         values[1] = 1;
+        values[STRAIGHT] = 0xffff;
         Arrays.fill(values, GATE_BASE, DRUM_NOTE_BASE, 1);
-        int[] drumNotes = {36, 38, 42, 46};
         for (int g = 0; g < GROUPS; g++) {
             setGroup(g, 0, g);
             setGroup(g, 1, g < 2 ? 90 : 65);
             setGroup(g, 2, 1);
-            setGroup(g, 3, 9 + g);
+            setGroup(g, 3, 9);
             setGroup(g, 4, 2);
             setGroup(g, 5, 8);
-            values[DRUM_NOTE_BASE + g] = drumNotes[g];
+            setPan(g, DEFAULT_PAN[g]);
+            values[DRUM_NOTE_BASE + g] = VoicePatch.GM[g];
+            for (int engine = 0; engine < VoicePatch.ENGINES; ++engine)
+                System.arraycopy(VoicePatch.DEFAULTS[engine], 0, values,
+                    voiceIndex(g, engine, 0), VoicePatch.WORDS);
             for (int p = 0; p < PLANES; p++) pin(p, g, g, PPQN);
         }
         fill(0, 0, false, null);
@@ -65,7 +73,8 @@ final class Pattern {
         seedPath(1, 0, 18, 0, 1, 3, 4, 2, 5, 6);
         seedPath(1, 1, 48, 5, 4, 2);
         seedPath(2, 2, 72, 3, 0, 4, 6);
-        decode(store.getString("values.16.rhythm", store.getString("values.16", store.getString("values", ""))));
+        decode(store.getString("values.16.mix", store.getString("values.16.rhythm",
+            store.getString("values.16", store.getString("values", "")))));
         for (int p = 0; p < PLANES; p++) {
             for (int i = 0; i < MASK_WORDS; ++i) locks[p][i] = store.getLong("locks." + p + "." + i, 0L);
             if (!store.contains("locks." + p + ".0")) {
@@ -74,7 +83,6 @@ final class Pattern {
                     if ((old & (1 << c)) != 0) toggleLock(p, oldCell(c));
             }
         }
-        warp = store.getBoolean("warp", false);
         noteNumbers = store.getBoolean("noteNumbers", false);
         int storedBars = store.getInt("bars", 1);
         bars = storedBars == 2 || storedBars == 4 ? storedBars : 1;
@@ -95,19 +103,44 @@ final class Pattern {
     void set(int p, int c, int value) { values[2 + p * CELLS + c] = Math.max(0, Math.min(MAX[p], value)); }
     int group(int g, int field) { return values[GROUP_BASE + g * GROUP_WORDS + field]; }
     void setGroup(int g, int field, int value) { values[GROUP_BASE + g * GROUP_WORDS + field] = value; }
+    int level(int g) { return group(g, 1); }
+    int pan(int g) { return values[PAN_BASE + g]; }
+    void setPan(int g, int value) { values[PAN_BASE + g] = Math.max(-100, Math.min(100, value)); }
+    boolean internal(int g) { return (group(g, 2) & 1) != 0; }
     int head(int p, int g) { return HEAD_BASE + (p * GROUPS + g) * HEAD_WORDS; }
     int length(int p, int g) { return values[head(p, g)]; }
     int rate(int p, int g) { return values[head(p, g) + 1]; }
     void cycleRate(int p, int g) { values[head(p, g) + 1] = (rate(p, g) + 1) % 3; }
     int pathCell(int p, int g, int i) { return values[head(p, g) + 2 + i * 2]; }
+    int dwell(int p, int g, int i) { return values[head(p, g) + 3 + i * 2]; }
+    int cycleTicks(int p, int g) {
+        int ticks = 0, count = length(p, g);
+        for (int i = 0; i < count; ++i) ticks += dwell(p, g, i);
+        return ticks;
+    }
+    boolean straight(int p, int g) { return (values[STRAIGHT] & (1 << (p * GROUPS + g))) != 0; }
+    void setStraight(int p, int g, boolean straight) {
+        int bit = 1 << (p * GROUPS + g);
+        if (straight) values[STRAIGHT] |= bit;
+        else values[STRAIGHT] &= ~bit;
+    }
     private static int index(int column, int row) { return row * COLS + column; }
     private static int oldCell(int i) { return index(i % OLD_COLS, i / OLD_COLS); }
     boolean locked(int p, int c) { return (locks[p][c / 64] & (1L << (c % 64))) != 0; }
     void toggleLock(int p, int c) { locks[p][c / 64] ^= 1L << (c % 64); }
     boolean gate(int cell) { return values[GATE_BASE + cell] != 0; }
     void setGate(int cell, boolean open) { values[GATE_BASE + cell] = open ? 1 : 0; }
-    int drumNote(int group) { return values[DRUM_NOTE_BASE + group]; }
-    void setDrumNote(int group, int note) { values[DRUM_NOTE_BASE + group] = Math.max(0, Math.min(127, note)); }
+    private static int voiceIndex(int g, int engine, int field) {
+        return VOICE_BASE + (g * VoicePatch.ENGINES + engine) * VoicePatch.WORDS + field;
+    }
+    int voice(int g, int engine, int field) { return values[voiceIndex(g, engine, field)]; }
+    void setVoice(int g, int engine, int field, int value) {
+        values[voiceIndex(g, engine, field)] = Math.max(VoicePatch.MIN[field], Math.min(VoicePatch.MAX[field], value));
+    }
+    int drumNote(int group) {
+        int engine = group(group, 0), override = voice(group, engine, VoicePatch.NOTE);
+        return override < 0 ? VoicePatch.GM[engine] : override;
+    }
 
     String role(int plane, int group) {
         if (plane != 0) return ROLES[plane];
@@ -207,8 +240,7 @@ final class Pattern {
         for (int i = 0; i < count; ++i) {
             int end = duration;
             if (i + 1 < count) {
-                int requested = warp ? (int) Math.round((double) (time[i + 1] - time[0]) / elapsed * duration)
-                    : (i + 1) * duration / count;
+                int requested = (int) Math.round((double) (time[i + 1] - time[0]) / elapsed * duration);
                 end = Math.max(preceding + 1, Math.min(duration - count + i + 1, requested));
             }
             values[h + 2 + i * 2] = path[i];
@@ -252,7 +284,7 @@ final class Pattern {
     String label(int p, int c, int g) {
         if (p == 0) {
             if (!gate(c)) return "---";
-            if (group(g, 4) == 2) return "X";
+            if (group(g, 4) == 2) return Integer.toString(drumNote(g));
         }
         return valueLabel(p, c, g);
     }
@@ -275,9 +307,9 @@ final class Pattern {
     void save(SharedPreferences store) {
         ByteBuffer raw = ByteBuffer.allocate(WORDS * 4);
         for (int value : values) raw.putInt(value);
-        SharedPreferences.Editor e = store.edit().putString("values.16.rhythm", Base64.getEncoder().encodeToString(raw.array()))
+        SharedPreferences.Editor e = store.edit().putString("values.16.mix", Base64.getEncoder().encodeToString(raw.array()))
             .putInt("bars", bars).putInt("pulses", pulses).putInt("root", root).putInt("scale", scale)
-            .putBoolean("warp", warp).putBoolean("noteNumbers", noteNumbers).putBoolean("pathScope", pathScope)
+            .putBoolean("noteNumbers", noteNumbers).putBoolean("pathScope", pathScope)
             .putInt("density", density).putInt("beatBias", bias).putInt("rhythmPulses", rhythmPulses);
         for (int p = 0; p < PLANES; p++)
             for (int i = 0; i < MASK_WORDS; ++i) e.putLong("locks." + p + "." + i, locks[p][i]);
@@ -289,18 +321,43 @@ final class Pattern {
         try {
             ByteBuffer raw = ByteBuffer.wrap(Base64.getDecoder().decode(encoded));
             if (raw.remaining() != WORDS * 4 && raw.remaining() != GATE_BASE * 4
-                && raw.remaining() != OLD_WORDS * 4) return;
+                && raw.remaining() != VOICE_BASE * 4 && raw.remaining() != OLD_WORDS * 4) return;
             int[] saved = new int[raw.remaining() / 4];
             for (int i = 0; i < saved.length; i++) saved[i] = raw.getInt();
+            boolean legacyTiming = saved.length != WORDS;
             if (saved.length == OLD_WORDS) saved = migrate(saved);
-            else if (saved.length == GATE_BASE) {
+            else if (saved.length == GATE_BASE || saved.length == VOICE_BASE) {
                 int[] expanded = values.clone();
                 System.arraycopy(saved, 0, expanded, 0, saved.length);
+                // 0.2.2 kept one note per group. Carry explicit remaps only, on the active engine.
+                if (saved.length == VOICE_BASE) {
+                    int[] priorDefaults = {36, 38, 42, 46};
+                    for (int g = 0; g < GROUPS; ++g) {
+                        int engine = saved[GROUP_BASE + g * GROUP_WORDS];
+                        int note = saved[DRUM_NOTE_BASE + g];
+                        if (!in(engine, 0, VoicePatch.ENGINES - 1) || !in(note, 0, 127)) return;
+                        if (note != priorDefaults[g]) expanded[voiceIndex(g, engine, VoicePatch.NOTE)] = note;
+                    }
+                }
                 saved = expanded;
             }
             if (saved == null || !valid(saved)) return;
             System.arraycopy(saved, 0, values, 0, WORDS);
+            if (legacyTiming) restoreTimingModes();
         } catch (IllegalArgumentException ignored) {}
+    }
+
+    private void restoreTimingModes() {
+        for (int p = 0; p < PLANES; ++p) {
+            for (int g = 0; g < GROUPS; ++g) {
+                int count = length(p, g), ticks = cycleTicks(p, g);
+                for (int i = 0; i < count; ++i) {
+                    if (dwell(p, g, i) == (i + 1) * ticks / count - i * ticks / count) continue;
+                    setStraight(p, g, false);
+                    break;
+                }
+            }
+        }
     }
 
     private int[] migrate(int[] saved) {
@@ -329,7 +386,7 @@ final class Pattern {
     }
 
     private boolean valid(int[] saved) {
-        if (!in(saved[0], 40, 240) || !in(saved[1], 0, 15)) return false;
+        if (!in(saved[0], 40, 240) || !in(saved[1], 0, 15) || !in(saved[STRAIGHT], 0, 0xffff)) return false;
         for (int p = 0; p < PLANES; ++p) {
             for (int c = 0; c < CELLS; ++c)
                 if (!in(saved[2 + p * CELLS + c], 0, MAX[p])) return false;
@@ -346,9 +403,14 @@ final class Pattern {
             if (!in(saved[base], 0, 7) || !in(saved[base + 1], 0, 100)
                 || !in(saved[base + 2], 1, 3) || !in(saved[base + 3], 0, 15)
                 || !in(saved[base + 4], 0, 2) || !in(saved[base + 5], 2, 16)
-                || !in(saved[DRUM_NOTE_BASE + g], 0, 127)) return false;
+                || !in(saved[DRUM_NOTE_BASE + g], 0, 127) || !in(saved[PAN_BASE + g], -100, 100)) return false;
         }
         for (int c = 0; c < CELLS; ++c) if (!in(saved[GATE_BASE + c], 0, 1)) return false;
+        for (int g = 0; g < GROUPS; ++g)
+            for (int engine = 0; engine < VoicePatch.ENGINES; ++engine)
+                for (int field = 0; field < VoicePatch.WORDS; ++field)
+                    if (!in(saved[voiceIndex(g, engine, field)], VoicePatch.MIN[field], VoicePatch.MAX[field]))
+                        return false;
         return true;
     }
 

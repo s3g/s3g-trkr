@@ -69,6 +69,7 @@ final class TrkrAudio {
     void change(Pattern pattern) { pendingSettings = pattern.values.clone(); }
     void playPad(int lane) { pads.getAndUpdate(mask -> mask | (1 << lane)); }
     void preview(int group, int cell) { preview.set(1 + group * Pattern.CELLS + cell); }
+    void auditionEngine(int group) { preview.set(1 + Pattern.GROUPS * Pattern.CELLS + group); }
     void jump(int plane, int group, int cell) {
         jump.set(1 + (plane * Pattern.GROUPS + group) * Pattern.CELLS + cell);
     }

@@ -1,8 +1,9 @@
 # s3g TRKR
 
 A percussion-oriented value-grid sequencer for the AYN Thor. The upper display
-shows the active plane. The lower display has head, grid, table, and sound
-pages. On a single display, the controls sit beside the upper grid.
+shows the active plane and records touch paths. The lower display has HEAD,
+TABLE, SOUND, ENV, and MIX pages. On a single display, these controls sit
+beside the upper grid.
 
 ## Four planes
 
@@ -19,7 +20,8 @@ value while other heads move.
 | Chance | Probability 0–100% per sequenced hit |
 | FX | Blank, sample reverse, two or three strikes, or choke before the new hit |
 
-The recorded path fills its cells with the group's color. Shared path cells
+The recorded path fills its cells with the Thor Rainbow button colors:
+A red, B yellow, X blue, and Y green. Shared path cells
 split their background between the groups. Set each plane to **Bounce** or
 **Cross**. A new shared cell between moving heads inverts its path colors,
 labels, and markers for about 200 ms. Bounce reverses those heads on their
@@ -28,15 +30,15 @@ collisions and use the same playback clock.
 
 ## Hit mask and fills
 
-On the trigger plane's lower **TABLE** page, select **DRUM** for `X` hits and
-`---` rests. The group's internal engine plays at its reference tuning, and
-MIDI uses the fixed **DRUM NOTE** in SOUND. **NOTE** displays the stored pitch
-on hits, while **SPEED** displays its playback ratio. Both show `---` on rests.
-You can reveal a rest's value on the lower table controls and edit it there.
-All heads read the same hit mask.
+On **TABLE**, select **DRUM** to see each hit's resolved MIDI note for the
+selected group. The internal engine uses its own tuning. **NOTE** displays
+the stored pitch and **SPEED** displays its playback ratio. All three show
+`---` on rests and use the same hit mask.
 
-- Tap the upper grid with TABLE open to toggle hits and rests. Drag to record
-  a path in any page. On other pages, a single tap still pins the head.
+- Tap the upper grid with TABLE open to toggle hits and rests. Hold a cell to
+  edit its value. In DRUM mode, this opens the selected engine's MIDI note
+  override. Drag to record a path on any page. On other pages, a single tap
+  pins the head.
 - **RANDOM** fills to **DENS** where locks permit. **BIAS** raises the weight
   of every fourth cell above its neighbors without raising the hit count.
 - **EUCLID** spreads **PULSES** through the scope. **TABLE** reads left to
@@ -54,16 +56,20 @@ All heads read the same hit mask.
   **R2** jumps to the cursor. A jump to a stored path cell resumes from that
   cell. An off-path jump reads the cell for one dwell, then rejoins the path.
 - Drag directly on the upper value table to record up to 256 cell visits in
-  order. The lower **GRID** page is a second touch surface for the same table.
+  order.
   On the pitch plane, touching cells while stopped auditions them during the
   gesture. Tap once to pin. Press **JUMP** on HEAD to make the next tap jump
   without replacing the path.
 - Tap **16 × 16** in the upper header or press the right stick for an 8 × 8
   view around the cursor. The D-pad scrolls the zoomed view at its edges.
-- On **HEAD**, choose **SNAP** to space captured visits evenly, or **WARP** to
-  map their original timing and release into the selected 1, 2, or 4 bars.
-  Playback runs on a 96-tick-per-quarter-note grid. The selected head has a
-  half, normal, or double rate. **REWIND** restores the saved path starts.
+- Every drag captures the time between cell visits and the final release.
+  **HEAD** shows the same path as two timelines. **STRAIGHT** spreads visits
+  evenly and **WARP** preserves their relative timing. Tap either timeline
+  to switch the selected head while keeping its path and loop length. The
+  bright marker follows the current visit.
+- **REC** sets the next capture to 1, 2, or 4 bars. Playback runs on a
+  96-tick-per-quarter-note grid. Each head has a half, normal, or double
+  rate. **REWIND** restores the saved path starts.
 - On other **TABLE** planes, edit values or lock cells against fills. Euclidean
   fill distributes accents on Velocity, gates on Chance, or repeats on FX.
 
@@ -76,6 +82,23 @@ rate, and Speed mode applies the ratio in the cell. **LOAD WAV** accepts mono
 or stereo 16-bit PCM WAV, 8–96 kHz, up to 30 seconds, through the Android file
 picker.
 
+In DRUM mode, **SOUND** displays the instrument's General MIDI default:
+kick 36, snare 38, closed hat 42, ride 51, low tom 45, and clap 39. Sample
+and Slice start at 36. Tap **GM NOTE** or **MIDI NOTE** to assign a different
+note for the selected group's current engine. Use the GM button in the
+editor to restore its default. New groups start on MIDI channel 10.
+
+**ENV** has amp and filter ADSR, plus gate length, tuning, cutoff, resonance,
+and bipolar filter envelope amount. Each group remembers these controls and
+its MIDI note override separately for each engine. **AUDITION** plays the
+current engine through its configured output, even when the selected cell
+is a rest.
+
+**MIX** gives A, B, X, and Y their own live level fader and stereo pan.
+Drag the fader vertically and the pan control horizontally. The pan control
+snaps to center. Level zero silences that group's onboard sound while MIDI
+keeps sending its original note and velocity.
+
 Set each group's output to **INT**, **MIDI**, or **BOTH**. Choose a MIDI
 destination and channel on SOUND. MIDI notes carry the raw pitch and velocity
 from the same resolved strike used by the internal engine. A separate output
@@ -85,7 +108,9 @@ for timing when available. The MIDI port is selected per session.
 Patterns persist locally. The 6 × 5 tables from 0.2.0 open in the top-left of
 the 16 × 16 tables with existing paths, timing and locks mapped onto the same
 coordinates. Earlier versions' cells open as hits, preserving their pitch
-and playback mode. Rhythm edits use a separate data key. WAV references use
+and playback mode. Saved uneven paths keep their timing. Older levels and
+stereo placements carry forward. Custom drum remaps from 0.2.2 follow the
+engine assigned to that group at the time of upgrade. WAV references use
 Android's document permissions.
 
 ## Build and test
@@ -119,7 +144,7 @@ Platform 34's `android.jar`:
 
 ```sh
 javac -cp "$ANDROID_JAR" -d build/pattern-test \
-  src/com/s3g/trkr/Pattern.java tests/GridMigrationTest.java
+  src/com/s3g/trkr/Pattern.java src/com/s3g/trkr/VoicePatch.java tests/GridMigrationTest.java
 java -cp "build/pattern-test:$ANDROID_JAR" com.s3g.trkr.GridMigrationTest
 ```
 

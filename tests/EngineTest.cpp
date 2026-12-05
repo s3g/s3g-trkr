@@ -35,6 +35,15 @@ struct Fixture {
             group(g, 2) = 1;
             group(g, 3) = g;
             group(g, 5) = 8;
+            for (int model = 0; model < trkr::engineCount; ++model) {
+                patch(g, model, trkr::DrumNote) = -1;
+                patch(g, model, trkr::AmpAttack) = 1;
+                patch(g, model, trkr::AmpDecay) = 200;
+                patch(g, model, trkr::AmpSustain) = model >= 6 ? 100 : 0;
+                patch(g, model, trkr::AmpRelease) = 80;
+                patch(g, model, trkr::Gate) = 250;
+                patch(g, model, trkr::Cutoff) = 18000;
+            }
         }
         for (int c = 0; c < trkr::cells; ++c) {
             settings[trkr::gateOffset + c] = 1;
@@ -45,6 +54,9 @@ struct Fixture {
     }
     int& cell(int plane, int cell) { return settings[2 + plane * trkr::cells + cell]; }
     int& group(int g, int field) { return settings[trkr::groupOffset + g * trkr::groupWords + field]; }
+    int& patch(int g, int engine, int field) {
+        return settings[trkr::voiceOffset + (g * trkr::engineCount + engine) * trkr::voiceWords + field];
+    }
     void path(int p, int g, int ticks, std::initializer_list<int> cells) {
         int index = trkr::headOffset + (p * trkr::groups + g) * trkr::headWords;
         settings[index++] = int(cells.size());
@@ -55,9 +67,9 @@ struct Fixture {
         }
     }
     void apply() { engine.configure(settings.data()); }
-    void render(int frames, bool playing = true, int pads = 0, int jump = 0, bool rewind = false) {
+    void render(int frames, bool playing = true, int pads = 0, int jump = 0, bool rewind = false, int preview = 0) {
         pcm.resize(frames * 2);
-        engine.render(pcm.data(), frames, playing, pads, jump, rewind, display.data(), midi);
+        engine.render(pcm.data(), frames, playing, pads, jump, rewind, display.data(), midi, preview);
         if (playing) frame += frames;
     }
     void tick(int t) { render(t * tickFrames - frame + 1); }
@@ -127,24 +139,57 @@ int main() {
     rhythm.path(0, 0, 24, {0, 1, 2});
     rhythm.group(0, 2) = 3;
     rhythm.group(0, 4) = 2;
-    rhythm.settings[trkr::drumNoteOffset] = 36;
     rhythm.settings[trkr::gateOffset + 1] = 0;
     rhythm.cell(2, 1) = 0;
     rhythm.cell(0, 0) = 71;
     rhythm.apply();
     rhythm.tick(0);
     check(rhythm.midi.count == 1 && rhythm.midi.hits[0].note == 36,
-        "an X uses the group's fixed MIDI note in Drum mode");
+        "a hit uses the kick's General MIDI note in Drum mode");
     rhythm.tick(24);
     check(rhythm.position(0, 0) == 1 && rhythm.midi.count == 0,
         "a rest suppresses the event without stopping the head");
     rhythm.render(32, false, 1);
     check(rhythm.midi.count == 0, "a rest does not audition the previous or stored note");
+    rhythm.group(0, 0) = 5;
+    rhythm.apply();
+    rhythm.render(32, false, 0, 0, false, 1 + trkr::groups * trkr::cells);
+    check(rhythm.midi.count == 1 && rhythm.midi.hits[0].note == 39,
+        "engine audition uses the clap's General MIDI note even on a rest");
+    rhythm.patch(0, 5, trkr::DrumNote) = 62;
+    rhythm.apply();
+    rhythm.render(32, false, 0, 0, false, 1 + trkr::groups * trkr::cells);
+    check(rhythm.midi.count == 1 && rhythm.midi.hits[0].note == 62,
+        "the engine-specific override reaches MIDI");
     rhythm.group(0, 4) = 0;
     rhythm.apply();
     rhythm.tick(48);
     check(rhythm.midi.count == 1 && rhythm.midi.hits[0].note == 50,
         "switching back to Note mode reads the original pitch payload");
+
+    Fixture timing;
+    timing.path(0, 0, 12, {0, 1, 2});
+    int timingHead = trkr::headOffset;
+    timing.settings[timingHead + 5] = 60;
+    timing.settings[timingHead + 7] = 24;
+    timing.apply();
+    timing.tick(11);
+    check(timing.position(0, 0) == 0, "warp holds the first cell for its captured dwell");
+    timing.tick(24);
+    check(timing.position(0, 0) == 1 && (timing.display[trkr::displayHeads] & 255) == 1,
+        "warp advances after 12 ticks and publishes the visit index");
+    timing.settings[trkr::straightOffset] = 1;
+    timing.apply();
+    timing.tick(48);
+    check(timing.position(0, 0) == 1, "switching to straight preserves the current visit and its elapsed fraction");
+    timing.tick(49);
+    check(timing.position(0, 0) == 2, "the next visit starts after the scaled remainder");
+    timing.tick(81);
+    check(timing.position(0, 0) == 0, "straight mode advances every 32 ticks");
+    timing.settings[trkr::straightOffset] = 0;
+    timing.apply();
+    timing.tick(93);
+    check(timing.position(0, 0) == 1, "switching back restores the captured dwell");
 
     Fixture cross;
     cross.path(0, 0, 24, {12, 13, 14, 15, 16});
@@ -183,6 +228,53 @@ int main() {
     delete sample.engine.swapSample(0, nullptr);
     sample.render(32, false, 1);
     check(!sample.audible(), "replaced media cannot leave a dangling voice");
+
+    Fixture mixer;
+    mixer.group(0, 2) = 3;
+    mixer.settings[trkr::panOffset] = -100;
+    mixer.apply();
+    mixer.render(128, false, 1);
+    auto energy = [](const Fixture& f, int channel) {
+        int sum = 0;
+        for (size_t i = channel; i < f.pcm.size(); i += 2) sum += std::abs(int(f.pcm[i]));
+        return sum;
+    };
+    check(energy(mixer, 0) > 0 && energy(mixer, 1) == 0, "hard left routes the internal voice left");
+    mixer.settings[trkr::panOffset] = 100;
+    mixer.apply();
+    mixer.render(48, false);
+    check(energy(mixer, 0) > 0 && energy(mixer, 1) > 0, "live pan ramps an active voice");
+    mixer.render(128, false);
+    check(energy(mixer, 0) == 0 && energy(mixer, 1) > 0, "pan reaches hard right");
+    mixer.group(0, 1) = 0;
+    mixer.apply();
+    mixer.render(48, false);
+    mixer.render(128, false, 1);
+    check(!mixer.audible() && mixer.midi.count == 1 && mixer.midi.hits[0].velocity == 80,
+        "zero internal level leaves MIDI enabled and preserves its velocity");
+
+    Fixture held, shaped;
+    for (auto* f : {&held, &shaped}) {
+        f->group(0, 0) = 6;
+        f->patch(0, 6, trkr::AmpAttack) = 10;
+        f->patch(0, 6, trkr::AmpDecay) = 20;
+        f->patch(0, 6, trkr::AmpSustain) = 50;
+        f->patch(0, 6, trkr::AmpRelease) = 60;
+        f->patch(0, 6, trkr::Gate) = 40;
+        f->engine.swapSample(0, new trkr::Sample {Fixture::rate, std::vector<int16_t>(2400, 12000)});
+    }
+    shaped.patch(0, 6, trkr::Cutoff) = 100;
+    shaped.patch(0, 6, trkr::FilterAmount) = 100;
+    shaped.patch(0, 6, trkr::FilterAttack) = 30;
+    shaped.patch(0, 6, trkr::FilterRelease) = 40;
+    held.apply();
+    shaped.apply();
+    held.render(1000, false, 1);
+    shaped.render(1000, false, 1);
+    check(held.pcm[0] == 0 && held.pcm[96 * 2] > held.pcm[48 * 2], "attack ramps up to the peak");
+    check(std::abs(held.pcm[330 * 2] * 2 - held.pcm[96 * 2]) < 3, "decay reaches the sustain level");
+    check(held.pcm[670 * 2] > 0 && held.pcm[960 * 2] == 0, "release decays after the gate then ends");
+    check(energy(shaped, 0) > 0 && held.pcm != shaped.pcm, "filter ADSR shapes the onboard signal");
 
     Fixture whole, split;
     whole.settings[0] = split.settings[0] = 127;

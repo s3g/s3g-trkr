@@ -10,9 +10,17 @@ constexpr int groups = 4, planes = 4, cells = 256, maxPoints = 256, ppqn = 96;
 constexpr int groupOffset = 2 + planes * cells, groupWords = 6;
 constexpr int headOffset = groupOffset + groups * groupWords, headWords = 2 + 2 * maxPoints;
 constexpr int gateOffset = headOffset + planes * groups * headWords;
-constexpr int drumNoteOffset = gateOffset + cells, settingsSize = drumNoteOffset + groups;
+constexpr int drumNoteOffset = gateOffset + cells, voiceOffset = drumNoteOffset + groups;
+constexpr int engineCount = 8, voiceWords = 14;
+constexpr int panOffset = voiceOffset + groups * engineCount * voiceWords;
+constexpr int straightOffset = panOffset + groups, settingsSize = straightOffset + 1;
+enum VoiceField {
+    DrumNote, AmpAttack, AmpDecay, AmpSustain, AmpRelease, Gate, Tune, Cutoff,
+    Resonance, FilterAmount, FilterAttack, FilterDecay, FilterSustain, FilterRelease
+};
 constexpr int displayStride = 6;
-constexpr int displaySize = 1 + planes * displayStride + groups, blockFrames = 192, midiCapacity = 32;
+constexpr int displayHeads = 1 + planes * displayStride + groups;
+constexpr int displaySize = displayHeads + planes, blockFrames = 192, midiCapacity = 32;
 
 struct Sample {
     int rate;
@@ -43,19 +51,34 @@ public:
 private:
     struct Head {
         std::array<int, maxPoints> cell {}, time {};
-        int count = 1, rate = 1, index = 0, direction = 1, remaining = 0, jump = -1;
-        bool fresh = true;
+        int count = 1, rate = 1, index = 0, direction = 1, remaining = 0, jump = -1, cycle = 1;
+        bool fresh = true, straight = false;
         int position() const { return jump < 0 ? cell[index] : jump; }
         int duration() const;
         bool advance();
     };
+    struct Envelope {
+        int attack = 1, decay = 1, gate = 1, release = 1;
+        float sustain = 0, atRelease = 0;
+        float held(int frames) const;
+        float at(int frames) const;
+        bool finished(int frames) const;
+    };
     struct Group {
-        int model = 0, gain = 80, output = 1, channel = 9, mode = 0, slices = 8, drumNote = 36;
+        int model = 0, output = 1, channel = 9, mode = 0, slices = 8, drumNote = 36;
         Sample* sample = nullptr;
+        Envelope amplitude, filter;
+        float tune = 1, cutoff = 18000, damping = 2, amount = 0;
+        float left = 0, right = 0, targetLeft = 0, targetRight = 0, deltaLeft = 0, deltaRight = 0;
+        int mixFrames = 0;
     };
     struct Voice {
-        float level = 0, sweep = 1, step = 0, sine = 0, cosine = 1, ds = 0, dc = 1;
-        float noiseLow = 0, tone = 0;
+        Envelope amplitude, filter;
+        float level = 0, lastAmp = 0, sweep = 1, step = 0, sine = 0, cosine = 1, ds = 0, dc = 1;
+        float noiseLow = 0, tone = 0, tone2 = 0;
+        float cutoff = 0, damping = 2, amount = 0, a1 = 1, a2 = 0, a3 = 0;
+        std::array<float, 2> integrator1 {}, integrator2 {};
+        bool filtered = false;
         uint32_t noise = 1;
         int age = 0, model = 0;
         const Sample* sample = nullptr;
@@ -71,10 +94,14 @@ private:
     void hit(int group, int offset, MidiBlock& midi, bool manual, int previewCell = -1);
     void fire(int group, Strike strike, int offset, MidiBlock& midi);
     std::array<float, 2> sound(Voice& voice);
+    float drum(Voice& voice, int age);
+    void filter(Voice& voice, std::array<float, 2>& signal, int age) const;
+    Envelope envelope(const int* data, int start) const;
     void describe(int64_t* display, bool playing) const;
     static uint32_t random(uint32_t& seed);
 
     int rate_, bpm_ = 124, bounce_ = 1, phase_ = 0;
+    bool mixerReady_ = false;
     int64_t tick_ = -1, frame_ = 0;
     uint32_t seed_ = 0xf67c924bu;
     std::array<std::array<int, cells>, planes> table_ {};
@@ -87,7 +114,6 @@ private:
     std::array<std::array<int64_t, cells>, planes> flashes_ {};
     std::array<int64_t, groups> hits_ {};
     std::array<float, 128> ratios_ {};
-    std::array<float, 6> decay_ {}, pitchStep_ {};
-    float sweepDecay_ = 1;
+    std::array<float, 6> sweepDecay_ {}, pitchStep_ {};
 };
 }

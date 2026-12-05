@@ -68,6 +68,8 @@ public final class GridMigrationTest {
         check(migrated.pathCell(3, 3, 0) == 69 && migrated.pathCell(3, 3, 1) == 16
             && migrated.values[migrated.head(3, 3) + 5] == 34, "migrate positions, timing and order");
         check(migrated.rate(3, 3) == 2, "migrate individual head rate");
+        check(!migrated.straight(3, 3) && migrated.dwell(3, 3, 0) == 12,
+            "legacy uneven paths keep their original dwell and timing mode");
         migrated.set(0, 255, 127);
         migrated.toggleLock(0, 255);
         migrated.fill(0, 0, false, new java.util.Random(18));
@@ -102,8 +104,14 @@ public final class GridMigrationTest {
             check(rhythm.gate(loop[i]) == (i == 0 || i == 3 || i == 6), "3 hits across 8 cells");
         check(rhythm.gate(0) && rhythm.value(0, 255) == 127, "path fill preserves outside cells and pitch");
         rhythm.setGroup(0, 4, 2);
-        check(rhythm.label(0, 5, 0).equals("X") && rhythm.label(0, 63, 0).equals("---"),
-            "drum notation distinguishes hits from rests");
+        check(rhythm.label(0, 5, 0).equals("36") && rhythm.label(0, 63, 0).equals("---"),
+            "drum notation shows a General MIDI note on hits");
+        rhythm.setVoice(0, 0, VoicePatch.NOTE, 58);
+        rhythm.setVoice(0, 0, VoicePatch.RELEASE, 200);
+        rhythm.setGroup(0, 0, 4);
+        check(rhythm.label(0, 5, 0).equals("45"), "changing engine uses its General MIDI default");
+        rhythm.setGroup(0, 0, 0);
+        check(rhythm.label(0, 5, 0).equals("58"), "returning to an engine recalls its override");
         rhythm.setGroup(0, 4, 0);
         check(rhythm.label(0, 63, 0).equals("---") && !rhythm.valueLabel(0, 63, 0).equals("---"),
             "pitch stays editable behind a rest");
@@ -123,10 +131,38 @@ public final class GridMigrationTest {
             check(rhythm.gate(5) && !rhythm.gate(63), "weighted fill preserves locked hit and rest");
         }
         check(biased > plain * 2, "bias favors the fourth-cell anchors");
+        int[] three = {21, 24, 25};
+        long[] uneven = {100, 150, 450};
+        rhythm.setStraight(2, 3, true);
+        rhythm.record(2, 3, three, uneven, three.length, 500);
+        check(rhythm.dwell(2, 3, 0) == 48 && rhythm.dwell(2, 3, 1) == 288
+            && rhythm.cycleTicks(2, 3) == 384 && rhythm.straight(2, 3),
+            "straight-mode drag still captures dwell and release at the selected loop length");
+        rhythm.setStraight(2, 3, false);
+        rhythm.setPan(0, -81);
+        rhythm.setGroup(0, 1, 23);
         rhythm.save(store(recent));
         Pattern recalled = new Pattern(store(recent));
         check(recalled.gate(5) && !recalled.gate(63) && recalled.density == 25 && recalled.bias == 100,
             "hit mask and fill controls persist");
+        check(recalled.pan(0) == -81 && recalled.level(0) == 23, "mixer settings persist");
+        check(recalled.drumNote(0) == 58 && recalled.voice(0, 0, VoicePatch.RELEASE) == 200,
+            "engine edits persist");
+        check(!recalled.straight(2, 3) && recalled.dwell(2, 3, 1) == 288,
+            "per-head timing choice and raw capture persist");
+
+        Map<String, Object> oldRhythm = new HashMap<>();
+        ByteBuffer oldDrums = ByteBuffer.allocate(Pattern.VOICE_BASE * 4);
+        rhythm.setGroup(1, 0, 5);
+        rhythm.values[Pattern.DRUM_NOTE_BASE + 1] = 56;
+        rhythm.values[Pattern.DRUM_NOTE_BASE + 3] = 46;
+        for (int i = 0; i < Pattern.VOICE_BASE; ++i) oldDrums.putInt(rhythm.values[i]);
+        oldRhythm.put("values.16.rhythm", Base64.getEncoder().encodeToString(oldDrums.array()));
+        Pattern upgraded = new Pattern(store(oldRhythm));
+        check(upgraded.drumNote(1) == 56 && upgraded.drumNote(3) == 36,
+            "0.2.2 explicit note remaps follow the active engine and legacy defaults use the new GM map");
+        check(upgraded.pan(0) == 0 && upgraded.pan(2) == 26 && upgraded.level(0) == 23,
+            "older patterns retain their level and original stereo balance");
         System.out.println("TRKR grid migration, recall and rhythm fill checks passed");
     }
 }
