@@ -3,6 +3,7 @@ package com.s3g.trkr;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Typeface;
@@ -29,6 +30,9 @@ final class TrkrView extends View {
     private final Runnable cellHold = this::editHeldCell;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint cellInk = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path envelopeTrace = new Path();
+    private final DashPathEffect envelopeDashes = new DashPathEffect(new float[]{5, 4}, 0);
+    private final int[] baseEnvelope = new int[5], cellEnvelope = new int[5];
     private final int[] path = new int[Pattern.POINTS];
     private final long[] time = new long[Pattern.POINTS];
     private final int[] pathGroups = new int[Pattern.CELLS];
@@ -604,23 +608,26 @@ final class TrkrView extends View {
             drawEnvelopeHelp(c);
             return;
         }
-        int gate = owner.envelopeValue(VoicePatch.GATE);
-        int attack = owner.envelopeValue(start), decay = owner.envelopeValue(start + 1);
-        int sustain = owner.envelopeValue(start + 2), release = owner.envelopeValue(start + 3);
-        drawAdsrCurve(c, g, attack, decay, sustain, release, gate);
+        for (int i = 0; i < 4; ++i) {
+            baseEnvelope[i] = p.voice(g, model, start + i);
+            cellEnvelope[i] = owner.envelopeValue(start + i);
+        }
+        baseEnvelope[4] = p.voice(g, model, VoicePatch.GATE);
+        cellEnvelope[4] = owner.envelopeValue(VoicePatch.GATE);
+        drawAdsrCurves(c, g, filter, p.locksBypassed());
         String[] stages = {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"};
         for (int stage = 0; stage < stages.length; ++stage) {
             int left = 24 + stage * 145;
             text(c, stages[stage], left, 296, 13, DIM);
-            envelopeBox(c, VoicePatch.display(start + stage, owner.envelopeValue(start + stage)), left, 308, 137, 50, stage);
+            envelopeBox(c, start + stage, "", left, 308, 137, 50, stage);
         }
         if (filter) {
-            envelopeBox(c, "CUT " + owner.envelopeValue(VoicePatch.CUTOFF), 24, 397, 175, 51, 4);
-            envelopeBox(c, "RES " + owner.envelopeValue(VoicePatch.RESONANCE) + "%", 220, 397, 175, 51, 5);
-            envelopeBox(c, "ENV " + owner.envelopeValue(VoicePatch.AMOUNT) + "%", 416, 397, 175, 51, 6);
+            envelopeBox(c, VoicePatch.CUTOFF, "CUT ", 24, 397, 175, 51, 4);
+            envelopeBox(c, VoicePatch.RESONANCE, "RES ", 220, 397, 175, 51, 5);
+            envelopeBox(c, VoicePatch.AMOUNT, "ENV ", 416, 397, 175, 51, 6);
         } else {
-            envelopeBox(c, "GATE " + owner.envelopeValue(VoicePatch.GATE) + "ms", 24, 397, 175, 51, 4);
-            envelopeBox(c, "TUNE " + owner.envelopeValue(VoicePatch.TUNE) + "st", 220, 397, 175, 51, 5);
+            envelopeBox(c, VoicePatch.GATE, "GATE ", 24, 397, 175, 51, 4);
+            envelopeBox(c, VoicePatch.TUNE, "TUNE ", 220, 397, 175, 51, 5);
             text(c, Pattern.MODELS[model], 430, 426, 17, COLORS[g]);
         }
         drawEnvelopeHelp(c);
@@ -634,26 +641,38 @@ final class TrkrView extends View {
             int x = 24 + (i % 4) * 145, y = i < 4 ? 246 : 350;
             int field = fields[i];
             text(c, VoicePatch.HIT_LABELS[synth][i], x, y, 13, DIM);
-            envelopeBox(c, VoicePatch.display(field, owner.envelopeValue(field)), x, y + 12, 137, 54, i);
+            envelopeBox(c, field, "", x, y + 12, 137, 54, i);
         }
     }
 
-    private void envelopeBox(Canvas c, String value, int x, int y, int w, int h, int index) {
-        int[] fields = owner.envelopeFields();
-        int count = fields.length;
-        boolean focused = index == Math.min(owner.envelopeFocus, count - 1);
-        button(c, value, x, y, w, h, focused && owner.envelopeEditing);
-        if (focused && !owner.envelopeEditing) box(c, x, y, w, h, HIT, 1.5f);
-        if (owner.editingLocks() && owner.pattern.voiceLock(owner.group, owner.cell, fields[index]) != Pattern.NO_LOCK)
-            fill(c, x + 8, y + h - 5, w - 16, 2, owner.pattern.locksBypassed() ? DIM : COLORS[owner.group]);
+    private void envelopeBox(Canvas c, int field, String prefix, int x, int y, int w, int h, int index) {
+        Pattern pattern = owner.pattern;
+        int g = owner.group;
+        int base = pattern.voice(g, pattern.group(g, 0), field);
+        int locked = owner.editingLocks() ? pattern.voiceLock(g, owner.cell, field) : Pattern.NO_LOCK;
+        boolean focused = index == Math.min(owner.envelopeFocus, owner.envelopeFields().length - 1);
+        boolean adjusting = focused && owner.envelopeEditing;
+        if (locked == Pattern.NO_LOCK) {
+            button(c, prefix + VoicePatch.display(field, base), x, y, w, h, adjusting);
+            if (focused && !adjusting) box(c, x, y, w, h, HIT, 1.5f);
+            return;
+        }
+        boolean bypassed = pattern.locksBypassed();
+        int primary = bypassed ? base : locked;
+        String reference = bypassed ? "LOCK " + VoicePatch.display(field, locked)
+            : "BASE " + VoicePatch.display(field, base);
+        fill(c, x, y, w, h, adjusting ? HIT : PANEL);
+        if (!adjusting) box(c, x, y, w, h, focused ? HIT : bypassed ? LINE : COLORS[g], focused ? 1.5f : 1);
+        centered(c, prefix + VoicePatch.display(field, primary), x, y + 21, w, 17,
+            adjusting ? BACK : bypassed ? TEXT : COLORS[g]);
+        centered(c, reference, x, y + 38, w, 12, adjusting ? BACK : DIM);
     }
 
     private void drawEnvelopeHelp(Canvas c) {
         if (owner.editingLocks()) {
             int field = owner.focusedEnvelopeField();
             text(c, "LOCK " + Pattern.PADS[owner.group] + " " + coordinate(owner.cell)
-                + "  ·  BASE " + VoicePatch.lockValue(field, owner.pattern.voice(owner.group,
-                    owner.pattern.group(owner.group, 0), field)), 24, 467, 13, COLORS[owner.group]);
+                + "  ·  " + VoicePatch.LOCK_LABELS[field], 24, 467, 13, COLORS[owner.group]);
             if (owner.canUndoLock()) button(c, "UNDO", 282, 451, 91, 21, false);
             button(c, owner.pattern.locksBypassed() ? "RESTORE" : "BYPASS", 381, 451, 102, 21,
                 owner.pattern.locksBypassed());
@@ -745,38 +764,68 @@ final class TrkrView extends View {
         envelopeDirty = false;
     }
 
-    private void drawAdsrCurve(Canvas c, int group, int attack, int decay, int sustain, int release, int gate) {
-        float x = 25, y = 267, height = 52;
-        int attackTime = Math.min(attack, gate);
-        int decayTime = Math.min(decay, gate - attackTime);
-        // Give short stages space on the graph while compressing long gates.
-        float a = (float) Math.sqrt(attackTime), d = (float) Math.sqrt(decayTime);
-        float s = (float) Math.sqrt(gate - attackTime - decayTime), r = (float) Math.sqrt(release);
-        float scale = 564 / (a + d + s + r);
-        float afterAttack = x + a * scale, afterDecay = afterAttack + d * scale;
-        float gateX = afterDecay + s * scale;
-        float peak = attack == 0 ? 1 : attackTime / (float) attack;
-        float drop = decay == 0 ? 0 : 1 - decayTime / (float) decay;
-        float held = sustain / 100f;
-        float tail = gate <= attack ? peak : held + (1 - held) * drop * drop;
-        float peakY = y - height * peak, tailY = y - height * tail;
+    private void drawAdsrCurves(Canvas c, int group, boolean filter, boolean bypassed) {
+        boolean compare = !Arrays.equals(baseEnvelope, cellEnvelope);
+        int[] active = bypassed ? baseEnvelope : cellEnvelope;
+        int[] reference = bypassed ? cellEnvelope : baseEnvelope;
+        // Both traces use the same compressed elapsed-time axis.
+        int end = Math.max(baseEnvelope[4] + baseEnvelope[3], cellEnvelope[4] + cellEnvelope[3]);
+        float timeScale = 564f / (float) Math.sqrt(end);
         fill(c, 24, 187, 567, 85, PANEL);
-        fill(c, gateX, 191, 1, 76, LINE);
-        text(c, owner.envelopePage == 1 ? "FILTER ENVELOPE" : "AMP ENVELOPE", 34, 203, 12, DIM);
-        Path curve = new Path();
-        curve.moveTo(x, y);
-        curve.lineTo(afterAttack, peakY);
-        if (decayTime > 0)
-            curve.quadTo((afterAttack + afterDecay) / 2, y - height * (held + (1 - held) * drop),
-                afterDecay, tailY);
-        else curve.lineTo(afterDecay, tailY);
-        curve.lineTo(gateX, tailY);
-        curve.quadTo((gateX + 589) / 2, y, 589, y);
+        fill(c, envelopeX(active[4], timeScale), 209, 1, 58, LINE);
+        text(c, filter ? "FILTER ENVELOPE" : "AMP ENVELOPE", 34, 203, 12, DIM);
+        if (compare) {
+            drawAdsrTrace(c, reference, timeScale, DIM, true);
+            text(c, bypassed ? "BASE" : "LOCK", 406, 203, 12, COLORS[group]);
+            text(c, bypassed ? "LOCK BYPASSED" : "BASE REFERENCE", 466, 203, 12, DIM);
+        }
+        drawAdsrTrace(c, active, timeScale, COLORS[group], false);
+    }
+
+    private void drawAdsrTrace(Canvas c, int[] values, float timeScale, int color, boolean reference) {
+        int attack = values[0], decay = values[1], release = values[3], gate = values[4];
+        float sustain = values[2] / 100f;
+        int attackEnd = Math.min(attack, gate), decayEnd = Math.min(attack + decay, gate);
+        float peak = attack == 0 ? 1 : attackEnd / (float) attack;
+        envelopeTrace.rewind();
+        envelopeTrace.moveTo(25, 267);
+        for (int i = 1; i <= 12; ++i) {
+            float fraction = i / 12f;
+            envelopePoint(attackEnd * fraction, peak * fraction, timeScale);
+        }
+        if (gate >= attack) {
+            if (decay == 0) {
+                envelopePoint(attackEnd, sustain, timeScale);
+            } else {
+                for (int i = 1; i <= 12; ++i) {
+                    float elapsed = (decayEnd - attackEnd) * (i / 12f);
+                    float remaining = 1 - elapsed / decay;
+                    envelopePoint(attackEnd + elapsed, sustain + (1 - sustain) * remaining * remaining, timeScale);
+                }
+            }
+        }
+        float remaining = decay == 0 ? 0 : Math.max(0, 1 - (gate - attack) / (float) decay);
+        float tail = gate < attack ? peak : sustain + (1 - sustain) * remaining * remaining;
+        envelopePoint(gate, tail, timeScale);
+        for (int i = 1; i <= 12; ++i) {
+            float fraction = i / 12f, decayFraction = 1 - fraction;
+            envelopePoint(gate + release * fraction, tail * decayFraction * decayFraction, timeScale);
+        }
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(2.4f);
-        paint.setColor(COLORS[group]);
-        c.drawPath(curve, paint);
+        paint.setStrokeWidth(reference ? 1.5f : 2.4f);
+        paint.setPathEffect(reference ? envelopeDashes : null);
+        paint.setColor(color);
+        c.drawPath(envelopeTrace, paint);
+        paint.setPathEffect(null);
         paint.setStyle(Paint.Style.FILL);
+    }
+
+    private static float envelopeX(float ms, float timeScale) {
+        return 25 + (float) Math.sqrt(ms) * timeScale;
+    }
+
+    private void envelopePoint(float ms, float level, float timeScale) {
+        envelopeTrace.lineTo(envelopeX(ms, timeScale), 267 - 52 * level);
     }
 
     private static String crop(String text, int length) {

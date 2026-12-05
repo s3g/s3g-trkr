@@ -133,10 +133,13 @@ that cell. Amp and filter envelopes, tuning and FM, RESON and TABLE HIT
 parameters can be locked. A Burst keeps the lock values it started with.
 The **ALL** selector switches between lock abbreviations and values for
 the focused parameter. **PLAY CELL** auditions the selected hit while
-stopped. **BYPASS** lets the underlying kit play and **RESTORE** re-enables
-the locks. **CLEAR** removes the focused override. **UNDO** restores the
-previous value after a clear or a parameter drag. The locks and bypass
-state are saved with the pattern.
+stopped. In **ENV**, a locked parameter shows its active value and the
+base value beneath it. **AMP ADSR** and **FILTER ADSR** overlay the active
+and reference curves on a shared time scale when a lock changes the shape.
+**BYPASS** shows and plays the kit values with the saved lock values as
+references. **RESTORE** re-enables the locks. **CLEAR** removes the focused
+override. **UNDO** restores the previous value after a clear or a parameter
+drag. The locks and bypass state are saved with the pattern.
 
 ### Wave markers
 
