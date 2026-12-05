@@ -7,6 +7,7 @@
 
 namespace trkr {
 constexpr int groups = 4, planes = 4, cells = 256, maxPoints = 256, ppqn = 96;
+constexpr int stepTicks = ppqn / 4;
 constexpr int groupOffset = 2 + planes * cells, groupWords = 6;
 constexpr int headOffset = groupOffset + groups * groupWords, headWords = 2 + 2 * maxPoints;
 constexpr int gateOffset = headOffset + planes * groups * headWords;
@@ -50,11 +51,12 @@ public:
 
 private:
     struct Head {
-        std::array<int, maxPoints> cell {}, time {};
-        int count = 1, rate = 1, index = 0, direction = 1, remaining = 0, jump = -1, cycle = 1;
+        std::array<int, maxPoints> cell {}, time {}, warped {};
+        int count = 1, rate = 1, index = 0, direction = 1, remaining = 0, jump = -1;
         bool fresh = true, straight = false;
         int position() const { return jump < 0 ? cell[index] : jump; }
         int duration() const;
+        void setWarpDurations(int recordedTicks);
         bool advance();
     };
     struct Envelope {

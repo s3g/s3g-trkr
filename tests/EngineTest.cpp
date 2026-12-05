@@ -54,6 +54,10 @@ struct Fixture {
     }
     int& cell(int plane, int cell) { return settings[2 + plane * trkr::cells + cell]; }
     int& group(int g, int field) { return settings[trkr::groupOffset + g * trkr::groupWords + field]; }
+    int& pathRate(int p, int g) { return settings[trkr::headOffset + (p * trkr::groups + g) * trkr::headWords + 1]; }
+    int& dwell(int p, int g, int i) {
+        return settings[trkr::headOffset + (p * trkr::groups + g) * trkr::headWords + 3 + 2 * i];
+    }
     int& patch(int g, int engine, int field) {
         return settings[trkr::voiceOffset + (g * trkr::engineCount + engine) * trkr::voiceWords + field];
     }
@@ -90,6 +94,8 @@ int main() {
     dual.path(0, 0, 24, {12, 13, 14, 15, 16, 17});
     dual.path(0, 1, 36, {3, 9, 15, 21, 27});
     dual.path(1, 0, 19, {6, 7, 8});
+    dual.dwell(0, 1, 3) = dual.dwell(0, 1, 4) = 6;
+    dual.dwell(1, 0, 2) = 34;
     dual.group(0, 2) = 3;
     dual.group(1, 2) = 2;
     dual.apply();
@@ -167,11 +173,35 @@ int main() {
     check(rhythm.midi.count == 1 && rhythm.midi.hits[0].note == 50,
         "switching back to Note mode reads the original pitch payload");
 
+    Fixture clock;
+    clock.path(0, 0, 100, {10, 11, 12});
+    clock.path(0, 1, 2, {20, 21, 22, 23, 24, 25, 26});
+    clock.path(0, 2, 24, {40, 41, 42, 43});
+    clock.path(0, 3, 24, {60, 61});
+    clock.pathRate(0, 2) = 2;
+    clock.pathRate(0, 3) = 0;
+    clock.settings[trkr::straightOffset] = 15;
+    clock.apply();
+    clock.tick(12);
+    check(clock.position(0, 0) == 10 && clock.position(0, 1) == 20
+        && clock.position(0, 2) == 41 && clock.position(0, 3) == 60,
+        "only the double-rate head moves on the first half-step");
+    clock.tick(24);
+    check(clock.position(0, 0) == 11 && clock.position(0, 1) == 21 && clock.position(0, 3) == 60,
+        "short and long paths use the same 1x step clock");
+    clock.tick(48);
+    check(clock.position(0, 0) == 12 && clock.position(0, 1) == 22 && clock.position(0, 3) == 61,
+        "half rate takes two clock steps per visit");
+    clock.tick(72);
+    check(clock.position(0, 0) == 10 && clock.position(0, 1) == 23,
+        "a three-cell path wraps after three steps while the longer path continues");
+    clock.tick(168);
+    check(clock.position(0, 1) == 20, "a seven-cell path wraps after seven steps");
+
     Fixture timing;
     timing.path(0, 0, 12, {0, 1, 2});
-    int timingHead = trkr::headOffset;
-    timing.settings[timingHead + 5] = 60;
-    timing.settings[timingHead + 7] = 24;
+    timing.dwell(0, 0, 1) = 36;
+    timing.dwell(0, 0, 2) = 24;
     timing.apply();
     timing.tick(11);
     check(timing.position(0, 0) == 0, "warp holds the first cell for its captured dwell");
@@ -180,20 +210,34 @@ int main() {
         "warp advances after 12 ticks and publishes the visit index");
     timing.settings[trkr::straightOffset] = 1;
     timing.apply();
-    timing.tick(48);
+    timing.tick(39);
     check(timing.position(0, 0) == 1, "switching to straight preserves the current visit and its elapsed fraction");
-    timing.tick(49);
+    timing.tick(40);
     check(timing.position(0, 0) == 2, "the next visit starts after the scaled remainder");
-    timing.tick(81);
-    check(timing.position(0, 0) == 0, "straight mode advances every 32 ticks");
+    timing.tick(64);
+    check(timing.position(0, 0) == 0, "straight mode advances every 24 ticks");
     timing.settings[trkr::straightOffset] = 0;
     timing.apply();
-    timing.tick(93);
+    timing.tick(76);
     check(timing.position(0, 0) == 1, "switching back restores the captured dwell");
+
+    Fixture warped;
+    warped.path(0, 0, 1, {70, 71, 72});
+    warped.pathRate(0, 0) = 2;
+    warped.dwell(0, 0, 1) = 1000;
+    warped.dwell(0, 0, 2) = 1000;
+    warped.apply();
+    warped.tick(1);
+    check(warped.position(0, 0) == 71, "a fast warped visit lasts at least one tick");
+    warped.tick(35);
+    check(warped.position(0, 0) == 72, "the captured timing stays uneven");
+    warped.tick(36);
+    check(warped.position(0, 0) == 70, "warp keeps the exact three-step loop at double rate");
 
     Fixture cross;
     cross.path(0, 0, 24, {12, 13, 14, 15, 16});
     cross.path(0, 1, 36, {3, 9, 15, 21});
+    cross.dwell(0, 1, 2) = cross.dwell(0, 1, 3) = 12;
     cross.settings[1] = 0;
     cross.apply();
     cross.tick(72);

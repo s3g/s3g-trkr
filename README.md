@@ -63,13 +63,14 @@ the stored pitch and **SPEED** displays its playback ratio. All three show
 - Tap **16 × 16** in the upper header or press the right stick for an 8 × 8
   view around the cursor. The D-pad scrolls the zoomed view at its edges.
 - Every drag captures the time between cell visits and the final release.
-  **HEAD** shows the same path as two timelines. **STRAIGHT** spreads visits
-  evenly and **WARP** preserves their relative timing. Tap either timeline
-  to switch the selected head while keeping its path and loop length. The
-  bright marker follows the current visit.
-- **REC** sets the next capture to 1, 2, or 4 bars. Playback runs on a
-  96-tick-per-quarter-note grid. Each head has a half, normal, or double
-  rate. **REWIND** restores the saved path starts.
+  **HEAD** shows the same path as two timelines. At **1×**, **STRAIGHT**
+  advances one cell per sixteenth note on every moving head. A four-cell
+  path takes one beat and an eight-cell path takes two. **WARP** fits the
+  finger's relative timing to that path's own loop length. Tap either
+  timeline to switch timing. The bright marker follows the current visit.
+- Each head's **RATE** changes its step length to an eighth, sixteenth, or
+  thirty-second note. Playback runs on a 96-tick-per-quarter-note grid.
+  **REWIND** restores the saved path starts.
 - On other **TABLE** planes, edit values or lock cells against fills. Euclidean
   fill distributes accents on Velocity, gates on Chance, or repeats on FX.
 
@@ -108,10 +109,13 @@ for timing when available. The MIDI port is selected per session.
 Patterns persist locally. The 6 × 5 tables from 0.2.0 open in the top-left of
 the 16 × 16 tables with existing paths, timing and locks mapped onto the same
 coordinates. Earlier versions' cells open as hits, preserving their pitch
-and playback mode. Saved uneven paths keep their timing. Older levels and
+and playback mode. Saved uneven paths keep their relative timing. Older levels and
 stereo placements carry forward. Custom drum remaps from 0.2.2 follow the
 engine assigned to that group at the time of upgrade. WAV references use
 Android's document permissions.
+
+Grid values use IBM Plex Mono Medium, also used in s3g Tracker. The font
+ships with its [SIL Open Font License](assets/fonts/OFL.txt).
 
 ## Build and test
 

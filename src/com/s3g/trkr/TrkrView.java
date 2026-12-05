@@ -19,9 +19,11 @@ final class TrkrView extends View {
     private static final int MIX_WIDTH = 132, MIX_STRIDE = 145;
     private static final int LEVEL_TOP = 199, LEVEL_BOTTOM = 344, PAN_TOP = 369, PAN_BOTTOM = 454;
     private static final String[] RATES = {"½×", "1×", "2×"};
+    private static final String[] STEP_LABELS = {"1/8 STEP", "1/16 STEP", "1/32 STEP"};
     private final TrkrActivity owner;
     private final boolean upper;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint cellInk = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int[] path = new int[Pattern.POINTS];
     private final long[] time = new long[Pattern.POINTS];
     private final int[] pathGroups = new int[Pattern.CELLS];
@@ -42,6 +44,10 @@ final class TrkrView extends View {
         this.owner = owner;
         this.upper = upper;
         paint.setTypeface(Typeface.create("monospace", Typeface.NORMAL));
+        if (upper) {
+            cellInk.setTypeface(Typeface.createFromAsset(context.getAssets(), "fonts/IBMPlexMono-Medium.ttf"));
+            cellInk.setTextAlign(Paint.Align.CENTER);
+        }
         setBackgroundColor(BACK);
         setContentDescription(upper ? "TRKR sixteen by sixteen value table. Drag to record a path."
             : "TRKR head, table, sound, envelope and mixer controls");
@@ -152,6 +158,7 @@ final class TrkrView extends View {
         int columns = owner.zoom ? 8 : Pattern.COLS, rows = owner.zoom ? 8 : Pattern.ROWS;
         int startCol = owner.zoom ? owner.zoomX : 0, startRow = owner.zoom ? owner.zoomY : 0;
         float cw = width / (float) columns, ch = height / (float) rows;
+        cellInk.setTextSize(owner.zoom ? 21 : 14);
         Arrays.fill(pathGroups, 0);
         for (int g = 0; g < Pattern.GROUPS; ++g) {
             boolean capturing = capturePointer != -1 && capturePlane == p && captureGroup == g && !captureJump;
@@ -179,9 +186,9 @@ final class TrkrView extends View {
                             invertIf(pathShade(g, g == selected), collision));
                     }
                 }
-                float size = owner.zoom ? 20 : 13;
                 int ink = p == 0 && !pattern.gate(cell) && !collision ? DIM : TEXT;
-                centered(c, labels[cell], left, top + ch * .78f, cw, size, invertIf(ink, collision));
+                cellInk.setColor(invertIf(ink, collision));
+                c.drawText(labels[cell], left + cw / 2, top + ch * .82f, cellInk);
                 if (cell == owner.cell)
                     box(c, left + 1, top + 1, cw - 3, ch - 3, invertIf(TEXT, collision), 1.3f);
                 if (pattern.locked(p, cell)) fill(c, left + cw - 5, top + 2, 2, 4, invertIf(DIM, collision));
@@ -234,8 +241,9 @@ final class TrkrView extends View {
                 text(c, Pattern.PADS[g] + "  /  " + p.role(plane, g), 24, 153, 24, COLORS[g]);
                 int size = p.length(plane, g);
                 text(c, size == 1 ? "PINNED" : size + " CELLS", 425, 152, 17, DIM);
-                button(c, "REC " + p.bars + (p.bars == 1 ? " BAR" : " BARS"), 24, 172, 175, 50, false);
-                button(c, "RATE " + RATES[p.rate(plane, g)], 220, 172, 175, 50, false);
+                int rate = p.rate(plane, g);
+                if (size > 1) centered(c, STEP_LABELS[rate], 24, 203, 175, 17, DIM);
+                button(c, "RATE " + RATES[rate], 220, 172, 175, 50, false);
                 button(c, p.bounce(plane) ? "BOUNCE" : "CROSS", 416, 172, 175, 50, p.bounce(plane));
                 button(c, "JUMP", 24, 234, 175, 50, owner.jumpArmed);
                 button(c, "PLAY HIT", 220, 234, 175, 50, false);
@@ -283,7 +291,7 @@ final class TrkrView extends View {
     }
 
     private void drawTiming(Canvas c, Pattern p, int plane, int g) {
-        int total = p.cycleTicks(plane, g), count = p.length(plane, g);
+        int total = p.loopTicks(plane, g), count = p.length(plane, g), recorded = p.recordedTicks(plane, g);
         boolean straight = p.straight(plane, g);
         int playingVisit = (int) (owner.readout[Pattern.DISPLAY_HEADS + plane] >>> (8 * g)) & 255;
         text(c, "PATH TIMING", 24, 369, 13, DIM);
@@ -294,14 +302,16 @@ final class TrkrView extends View {
             int x = 160, width = 430;
             fill(c, x, y, width, 38, PANEL);
             fill(c, x, y + 29, width, 1, LINE);
-            int tick = 0;
+            int tick = 0, captured = 0;
             for (int i = 0; i < count; ++i) {
                 int start = mode == 0 ? i * total / count : tick;
                 float marker = x + (width - 2) * start / (float) total;
                 fill(c, marker, y + 10, 1, 19, active ? COLORS[g] : DIM);
                 if (active && i == playingVisit && p.pathCell(plane, g, i) == position(plane, g))
                     fill(c, marker, y + 5, 3, 26, TEXT);
-                tick += p.dwell(plane, g, i);
+                captured += p.dwell(plane, g, i);
+                int boundary = (int) (((long) captured * total + recorded / 2) / recorded);
+                tick = Math.max(tick + 1, Math.min(total - (count - i - 1), boundary));
             }
         }
     }
@@ -613,8 +623,7 @@ final class TrkrView extends View {
         int plane = owner.plane, g = owner.group;
         if (owner.page == TrkrActivity.HEAD) {
             if (y >= 172 && y < 222) {
-                if (x < 199) p.bars = p.bars == 4 ? 1 : p.bars * 2;
-                else if (x >= 220 && x < 395) p.cycleRate(plane, g);
+                if (x >= 220 && x < 395) p.cycleRate(plane, g);
                 else if (x >= 416) p.toggleBounce(plane);
                 else return;
             } else if (y >= 234 && y < 284) {

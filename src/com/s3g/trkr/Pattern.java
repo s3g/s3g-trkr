@@ -9,6 +9,7 @@ import java.util.Random;
 final class Pattern {
     static final int COLS = 16, ROWS = 16, CELLS = COLS * ROWS, GROUPS = 4, PLANES = 4;
     static final int PPQN = 96, POINTS = 256, GROUP_BASE = 2 + PLANES * CELLS;
+    private static final int STEP_TICKS = PPQN / 4, CAPTURE_TICKS = PPQN * 16;
     static final int GROUP_WORDS = 6, HEAD_BASE = GROUP_BASE + GROUPS * GROUP_WORDS;
     static final int HEAD_WORDS = 2 + POINTS * 2, GATE_BASE = HEAD_BASE + PLANES * GROUPS * HEAD_WORDS;
     static final int DRUM_NOTE_BASE = GATE_BASE + CELLS, VOICE_BASE = DRUM_NOTE_BASE + GROUPS;
@@ -36,7 +37,7 @@ final class Pattern {
     private static final int[] DEFAULT_PAN = {0, 8, 26, -24};
     final int[] values = new int[WORDS];
     final long[][] locks = new long[PLANES][MASK_WORDS];
-    int bars = 1, pulses = 5, scale = 0, root = 0;
+    int pulses = 5, scale = 0, root = 0;
     int density = 50, bias = 0, rhythmPulses = 64;
     boolean noteNumbers, pathScope;
 
@@ -84,8 +85,6 @@ final class Pattern {
             }
         }
         noteNumbers = store.getBoolean("noteNumbers", false);
-        int storedBars = store.getInt("bars", 1);
-        bars = storedBars == 2 || storedBars == 4 ? storedBars : 1;
         root = Math.max(0, Math.min(11, store.getInt("root", 0)));
         scale = Math.max(0, Math.min(SCALES.length - 1, store.getInt("scale", 0)));
         pulses = Math.max(0, Math.min(CELLS, store.getInt("pulses", 5)));
@@ -113,10 +112,15 @@ final class Pattern {
     void cycleRate(int p, int g) { values[head(p, g) + 1] = (rate(p, g) + 1) % 3; }
     int pathCell(int p, int g, int i) { return values[head(p, g) + 2 + i * 2]; }
     int dwell(int p, int g, int i) { return values[head(p, g) + 3 + i * 2]; }
-    int cycleTicks(int p, int g) {
+    int recordedTicks(int p, int g) {
         int ticks = 0, count = length(p, g);
         for (int i = 0; i < count; ++i) ticks += dwell(p, g, i);
         return ticks;
+    }
+    int loopTicks(int p, int g) {
+        int count = length(p, g), rate = rate(p, g);
+        int ticks = count == 1 ? dwell(p, g, 0) : count * STEP_TICKS;
+        return Math.max(1, ticks * (rate == 0 ? 2 : 1) / (rate == 2 ? 2 : 1));
     }
     boolean straight(int p, int g) { return (values[STRAIGHT] & (1 << (p * GROUPS + g))) != 0; }
     void setStraight(int p, int g, boolean straight) {
@@ -234,7 +238,8 @@ final class Pattern {
         }
         int h = head(p, g);
         values[h] = count;
-        int duration = bars * 4 * PPQN;
+        // Store relative touch timing at a fixed resolution for existing pattern files.
+        int duration = CAPTURE_TICKS;
         long elapsed = Math.max(1L, release - time[0]);
         int preceding = 0;
         for (int i = 0; i < count; ++i) {
@@ -308,7 +313,7 @@ final class Pattern {
         ByteBuffer raw = ByteBuffer.allocate(WORDS * 4);
         for (int value : values) raw.putInt(value);
         SharedPreferences.Editor e = store.edit().putString("values.16.mix", Base64.getEncoder().encodeToString(raw.array()))
-            .putInt("bars", bars).putInt("pulses", pulses).putInt("root", root).putInt("scale", scale)
+            .putInt("pulses", pulses).putInt("root", root).putInt("scale", scale)
             .putBoolean("noteNumbers", noteNumbers).putBoolean("pathScope", pathScope)
             .putInt("density", density).putInt("beatBias", bias).putInt("rhythmPulses", rhythmPulses);
         for (int p = 0; p < PLANES; p++)
@@ -350,7 +355,7 @@ final class Pattern {
     private void restoreTimingModes() {
         for (int p = 0; p < PLANES; ++p) {
             for (int g = 0; g < GROUPS; ++g) {
-                int count = length(p, g), ticks = cycleTicks(p, g);
+                int count = length(p, g), ticks = recordedTicks(p, g);
                 for (int i = 0; i < count; ++i) {
                     if (dwell(p, g, i) == (i + 1) * ticks / count - i * ticks / count) continue;
                     setStraight(p, g, false);

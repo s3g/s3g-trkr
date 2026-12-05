@@ -10,6 +10,10 @@ constexpr std::array<float, 6> frequency {48, 177, 4180, 490, 97, 790};
 constexpr std::array<float, 6> sweepTime {.024f, .037f, .017f, .041f, .046f, .025f};
 constexpr std::array<int, engineCount> gmNotes {36, 38, 42, 51, 45, 39, 36, 36};
 constexpr std::array<int, planes> limits {127, 127, 100, 4};
+
+int scaledTicks(int ticks, int rate) {
+    return std::max(1, ticks * (rate == 0 ? 2 : 1) / (rate == 2 ? 2 : 1));
+}
 }
 
 Engine::Engine(int rate) : rate_(rate) {
@@ -75,8 +79,21 @@ Sample* Engine::swapSample(int group, Sample* next) {
 }
 
 int Engine::Head::duration() const {
-    int ticks = straight ? (index + 1) * cycle / count - index * cycle / count : time[index];
-    return std::max(1, ticks * (rate == 0 ? 2 : 1) / (rate == 2 ? 2 : 1));
+    if (count == 1) return scaledTicks(time[0], rate);
+    return straight ? scaledTicks(stepTicks, rate) : warped[index];
+}
+
+void Engine::Head::setWarpDurations(int recordedTicks) {
+    int loopTicks = count * scaledTicks(stepTicks, rate);
+    int captured = 0, start = 0;
+    for (int i = 0; i < count; ++i) {
+        captured += time[i];
+        // Quantize positions cumulatively so the last visit ends on the loop boundary.
+        int boundary = int((int64_t(captured) * loopTicks + recordedTicks / 2) / recordedTicks);
+        int end = std::clamp(boundary, start + 1, loopTicks - (count - i - 1));
+        warped[i] = end - start;
+        start = end;
+    }
 }
 
 bool Engine::Head::advance() {
@@ -104,21 +121,22 @@ void Engine::configure(const int* words) {
             int rate = std::clamp(data[1], 0, 2);
             int previousDuration = head.duration();
             bool changed = count != head.count;
-            int cycle = 0;
+            int recordedTicks = 0;
             for (int i = 0; i < count; ++i) {
                 int c = std::clamp(data[2 + 2 * i], 0, cells - 1);
                 int t = std::clamp(data[3 + 2 * i], 1, ppqn * 16);
                 changed |= c != head.cell[i] || t != head.time[i];
                 head.cell[i] = c;
                 head.time[i] = t;
-                cycle += t;
+                recordedTicks += t;
             }
             bool straight = (words[straightOffset] & (1 << (p * groups + g))) != 0;
             bool speedChanged = rate != head.rate || straight != head.straight;
             head.rate = rate;
             head.count = count;
-            head.cycle = cycle;
             head.straight = straight;
+            if (!straight && count > 1 && (changed || speedChanged))
+                head.setWarpDurations(recordedTicks);
             if (changed) {
                 head.index = 0;
                 head.direction = 1;

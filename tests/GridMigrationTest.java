@@ -134,10 +134,15 @@ public final class GridMigrationTest {
         int[] three = {21, 24, 25};
         long[] uneven = {100, 150, 450};
         rhythm.setStraight(2, 3, true);
+        rhythm.values[rhythm.head(2, 3) + 1] = 1;
         rhythm.record(2, 3, three, uneven, three.length, 500);
-        check(rhythm.dwell(2, 3, 0) == 48 && rhythm.dwell(2, 3, 1) == 288
-            && rhythm.cycleTicks(2, 3) == 384 && rhythm.straight(2, 3),
-            "straight-mode drag still captures dwell and release at the selected loop length");
+        check(rhythm.dwell(2, 3, 0) == 192 && rhythm.dwell(2, 3, 1) == 1152
+            && rhythm.recordedTicks(2, 3) == 1536 && rhythm.straight(2, 3),
+            "straight-mode drag still captures relative dwell and release");
+        check(rhythm.loopTicks(2, 3) == 72 && rhythm.loopTicks(0, 1) == 3072,
+            "each loop takes 24 ticks per visit regardless of capture duration");
+        rhythm.cycleRate(2, 3);
+        check(rhythm.loopTicks(2, 3) == 36, "the timeline follows the head rate");
         rhythm.setStraight(2, 3, false);
         rhythm.setPan(0, -81);
         rhythm.setGroup(0, 1, 23);
@@ -148,7 +153,8 @@ public final class GridMigrationTest {
         check(recalled.pan(0) == -81 && recalled.level(0) == 23, "mixer settings persist");
         check(recalled.drumNote(0) == 58 && recalled.voice(0, 0, VoicePatch.RELEASE) == 200,
             "engine edits persist");
-        check(!recalled.straight(2, 3) && recalled.dwell(2, 3, 1) == 288,
+        check(!recalled.straight(2, 3) && recalled.dwell(2, 3, 1) == 1152
+            && recalled.loopTicks(2, 3) == 36,
             "per-head timing choice and raw capture persist");
 
         Map<String, Object> oldRhythm = new HashMap<>();
