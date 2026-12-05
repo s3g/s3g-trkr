@@ -185,6 +185,17 @@ public final class GridMigrationTest {
         Pattern archived = Pattern.fromSnapshot(reopened, rhythm.snapshot());
         check(archived.value(3, 31) == Burst.FIRST_FX + 1 && archived.values[archived.burst(1) + 4] == 327
             && archived.locked(0, 63) && archived.rate(2, 3) == 2, "pattern snapshot includes Burst data, locks and rates");
+        check(upgraded.mutedGroups() == 0 && upgraded.soloedGroups() == 0, "old patterns start with an open mixer");
+        rhythm.toggleMute(0);
+        rhythm.toggleSolo(0);
+        rhythm.toggleSolo(1);
+        check(!rhythm.heardInMix(0) && rhythm.soloed(1) && !rhythm.heardInMix(2),
+            "a solo group set still honors individual mutes");
+        archived.useKit(rhythm);
+        check(archived.muted(0) && archived.soloedGroups() == 3, "loading a pattern carries the active kit mix");
+        rhythm.save(store(recent));
+        Pattern savedMix = new Pattern(store(recent));
+        check(savedMix.muted(0) && savedMix.soloedGroups() == 0, "mutes persist and solos are cleared on reopen");
         System.out.println("TRKR grid migration, recall and rhythm fill checks passed");
     }
 }

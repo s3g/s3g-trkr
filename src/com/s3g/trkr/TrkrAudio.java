@@ -27,6 +27,7 @@ final class TrkrAudio {
     private static native void destroy(long handle);
     private static native void reopen(long handle, int rate);
     private static native void configure(long handle, int[] settings);
+    private static native void setMixer(long handle, int muted, int soloed);
     static native long prepareSample(int rate, short[] pcm);
     private static native long swapSample(long handle, int group, long sample);
     private static native void freeSample(long sample);
@@ -50,6 +51,7 @@ final class TrkrAudio {
     private final AtomicLongArray retired = new AtomicLongArray(Pattern.GROUPS);
     final MidiOut midi = new MidiOut();
     private volatile int[] pendingSettings;
+    private volatile int pendingMixer;
     private volatile boolean active, closed;
     volatile boolean playing;
     volatile int rate, bufferFrames, underruns, p99Micros, deadlineMisses;
@@ -73,7 +75,13 @@ final class TrkrAudio {
         return BLOCK;
     }
 
-    void change(Pattern pattern) { pendingSettings = pattern.values.clone(); }
+    void change(Pattern pattern) {
+        pendingSettings = pattern.values.clone();
+        changeMixer(pattern);
+    }
+    void changeMixer(Pattern pattern) {
+        pendingMixer = (pattern.soloedGroups() << Pattern.GROUPS) | pattern.mutedGroups();
+    }
     void playPad(int lane) { pads.getAndUpdate(mask -> mask | (1 << lane)); }
     boolean startSong(int[][] patterns, int[] rows, int token, boolean loop) {
         long prepared = prepareSong(patterns, rows, token, loop);
@@ -224,6 +232,7 @@ final class TrkrAudio {
         int blocks = 0;
         int routeId = Integer.MIN_VALUE;
         int[] applied = null;
+        int appliedMixer = -1;
         int[] histogram = new int[81];
         int measured = 0;
         long window = System.nanoTime();
@@ -241,6 +250,11 @@ final class TrkrAudio {
                 renderingSong = song != -1;
                 setSong(handle, renderingSong ? song : 0);
                 applied = null;
+            }
+            int mixer = pendingMixer;
+            if (appliedMixer != mixer) {
+                setMixer(handle, mixer & ((1 << Pattern.GROUPS) - 1), mixer >>> Pattern.GROUPS);
+                appliedMixer = mixer;
             }
             int[] settings = pendingSettings;
             if (!renderingSong && settings != applied) {

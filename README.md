@@ -102,8 +102,10 @@ next hit. The amp and filter envelopes shape the result.
 
 **MIX** gives A, B, X, and Y their own live level fader and stereo pan.
 Drag the fader vertically and the pan control horizontally. The pan control
-snaps to center. Level zero silences that group's onboard sound while MIDI
-keeps sending its original note and velocity.
+snaps to center. **MUTE** silences a group's onboard sound. **SOLO** lets you
+hear only the soloed groups, and several solos can be active together. A
+muted group stays silent even if soloed. Mutes save with the kit, and solos
+clear when you reopen the app. The mixer leaves MIDI playback running.
 
 Set each group's output to **INT**, **MIDI**, or **BOTH**. Choose a MIDI
 destination and channel on SOUND. MIDI notes carry the raw pitch and velocity

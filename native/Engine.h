@@ -56,6 +56,7 @@ public:
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
     void configure(const int* words);
+    void setMixer(int muted, int soloed);
     void render(int16_t* stereo, int frames, bool playing, int pads, int jump, bool rewind,
                 int64_t* display, MidiBlock& midi, int preview = 0, int queue = 0);
     void reopen(int rate);
@@ -89,6 +90,7 @@ private:
         Envelope amplitude, filter;
         DrumPatch drum;
         float tune = 1, cutoff = 18000, damping = 2, amount = 0;
+        float gain = 0, pan = .5f;
         float left = 0, right = 0, targetLeft = 0, targetRight = 0, deltaLeft = 0, deltaRight = 0;
         int mixFrames = 0;
     };
@@ -110,6 +112,7 @@ private:
     struct Repeat { Strike strike {}; int64_t frame = 0; };
 
     void reset();
+    void updateMixTargets();
     void resetHeads();
     bool advanceSong();
     void jumpTo(int encoded);
@@ -126,6 +129,7 @@ private:
 
     int rate_, bpm_ = 124, bounce_ = 1, phase_ = 0;
     bool mixerReady_ = false;
+    int mutedGroups_ = 0, soloedGroups_ = 0;
     int64_t tick_ = -1, frame_ = 0;
     uint32_t seed_ = 0xf67c924bu;
     std::array<std::array<int, cells>, planes> table_ {};

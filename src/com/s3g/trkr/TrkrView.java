@@ -21,7 +21,8 @@ final class TrkrView extends View {
     private static final String[] HIT_FIELDS = {"BEND", "SWEEP", "FM RATIO", "FM INDEX",
         "FM DECAY", "IMPACT", "NOISE", "NOISE DECAY"};
     private static final int MIX_WIDTH = 132, MIX_STRIDE = 145;
-    private static final int LEVEL_TOP = 199, LEVEL_BOTTOM = 344, PAN_TOP = 369, PAN_BOTTOM = 454;
+    private static final int LEVEL_TOP = 199, LEVEL_BOTTOM = 311, PAN_TOP = 326, PAN_BOTTOM = 405;
+    private static final int MIX_BUTTON_TOP = 416, MIX_BUTTON_HEIGHT = 36;
     private static final String[] RATES = {"½×", "1×", "2×"};
     private static final String[] STEP_LABELS = {"1/8 STEP", "1/16 STEP", "1/32 STEP"};
     private final TrkrActivity owner;
@@ -413,7 +414,7 @@ final class TrkrView extends View {
         for (int g = 0; g < Pattern.GROUPS; ++g) {
             int x = 24 + g * MIX_STRIDE;
             boolean active = p.internal(g);
-            int color = active ? COLORS[g] : DIM;
+            int color = p.heardInMix(g) ? COLORS[g] : DIM;
             int level = p.level(g), pan = p.pan(g);
             fill(c, x, 129, MIX_WIDTH, 328, PANEL);
             centered(c, Pattern.MODELS[p.group(g, 0)], x, 150, MIX_WIDTH, 16, color);
@@ -421,17 +422,35 @@ final class TrkrView extends View {
             fill(c, x + 52, LEVEL_TOP, 28, LEVEL_BOTTOM - LEVEL_TOP, BACK);
             if (active) {
                 int y = LEVEL_BOTTOM - Math.round(level * (LEVEL_BOTTOM - LEVEL_TOP) / 100f);
-                fill(c, x + 52, y, 28, LEVEL_BOTTOM - y, pathShade(g, true));
+                fill(c, x + 52, y, 28, LEVEL_BOTTOM - y, p.heardInMix(g) ? pathShade(g, true) : LINE);
                 fill(c, x + 40, y - 3, 52, 6, color);
             }
             String balance = pan < 0 ? -pan + "L" : pan > 0 ? pan + "R" : "C";
-            centered(c, "PAN " + balance, x, 389, MIX_WIDTH, 14, color);
-            fill(c, x + 16, 412, 100, 3, LINE);
-            fill(c, x + 65, 408, 2, 11, DIM);
-            if (active) fill(c, x + 62 + pan / 2f, 403, 8, 21, color);
-            text(c, "L", x + 13, 445, 12, DIM);
-            text(c, "R", x + 111, 445, 12, DIM);
+            centered(c, "PAN " + balance, x, 348, MIX_WIDTH, 14, color);
+            fill(c, x + 16, 369, 100, 3, LINE);
+            fill(c, x + 65, 365, 2, 11, DIM);
+            if (active) fill(c, x + 62 + pan / 2f, 360, 8, 21, color);
+            text(c, "L", x + 13, 402, 12, DIM);
+            text(c, "R", x + 111, 402, 12, DIM);
+            if (active) {
+                button(c, "MUTE", x + 4, MIX_BUTTON_TOP, 60, MIX_BUTTON_HEIGHT, p.muted(g));
+                button(c, "SOLO", x + 68, MIX_BUTTON_TOP, 60, MIX_BUTTON_HEIGHT, p.soloed(g));
+            }
         }
+    }
+
+    private int mixerStripAt(float x) {
+        int strip = (int) ((x - 24) / MIX_STRIDE);
+        return x < 24 || strip >= Pattern.GROUPS || x >= 24 + strip * MIX_STRIDE + MIX_WIDTH ? -1 : strip;
+    }
+
+    private void tapMixer(float x, float y) {
+        if (y < MIX_BUTTON_TOP || y >= MIX_BUTTON_TOP + MIX_BUTTON_HEIGHT) return;
+        int strip = mixerStripAt(x);
+        if (strip < 0 || !owner.pattern.internal(strip)) return;
+        float local = x - 24 - strip * MIX_STRIDE;
+        if (local >= 4 && local < 64) owner.toggleMixerButton(strip, false);
+        else if (local >= 68 && local < 128) owner.toggleMixerButton(strip, true);
     }
 
     private boolean touchMixer(MotionEvent event) {
@@ -439,9 +458,8 @@ final class TrkrView extends View {
             case MotionEvent.ACTION_DOWN:
                 if (owner.page != TrkrActivity.MIXER) return false;
                 float x = (event.getX() - x0) / scale, y = (event.getY() - y0) / scale;
-                int g = (int) ((x - 24) / MIX_STRIDE);
-                if (x < 24 || g >= Pattern.GROUPS || x >= 24 + g * MIX_STRIDE + MIX_WIDTH
-                    || !owner.pattern.internal(g)) return false;
+                int g = mixerStripAt(x);
+                if (g < 0 || !owner.pattern.internal(g)) return false;
                 if ((y < LEVEL_TOP - 10 || y >= LEVEL_BOTTOM + 13) && (y < PAN_TOP || y >= PAN_BOTTOM))
                     return false;
                 mixGroup = g;
@@ -775,6 +793,7 @@ final class TrkrView extends View {
             return;
         }
         if (y >= 475 && y < 523) { owner.togglePlay(); return; }
+        if (owner.page == TrkrActivity.MIXER) { tapMixer(x, y); return; }
         Pattern p = owner.pattern;
         int plane = owner.plane, g = owner.group;
         if (owner.page == TrkrActivity.HEAD) {

@@ -591,6 +591,14 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     void saveMix() { pattern.save(store); }
 
+    void toggleMixerButton(int strip, boolean solo) {
+        if (solo) pattern.toggleSolo(strip);
+        else pattern.toggleMute(strip);
+        audio.changeMixer(pattern);
+        if (!solo) saveMix();
+        invalidateControls();
+    }
+
     private void chooseNumber(String title, int max, int value, java.util.function.IntConsumer apply) {
         android.widget.SeekBar bar = new android.widget.SeekBar(this);
         bar.setMax(max);

@@ -180,9 +180,29 @@ void Engine::configure(const int* words) {
                 .01f * std::clamp(tone[3], 0, 600) / tau, decay(tone[4], 1500),
                 .01f * std::clamp(tone[5], 0, 100), .01f * std::clamp(tone[6], 0, 100), decay(tone[7], 2000)};
         }
-        float gain = (group.output & 1) ? std::clamp(data[1], 0, 100) / 100.f : 0.f;
-        float pan = (std::clamp(words[panOffset + g], -100, 100) + 100) / 200.f;
-        float left = gain * (1.f - pan), right = gain * pan;
+        group.gain = std::clamp(data[1], 0, 100) / 100.f;
+        group.pan = (std::clamp(words[panOffset + g], -100, 100) + 100) / 200.f;
+    }
+    updateMixTargets();
+    mixerReady_ = true;
+}
+
+void Engine::setMixer(int muted, int soloed) {
+    mutedGroups_ = muted & ((1 << groups) - 1);
+    soloedGroups_ = soloed & ((1 << groups) - 1);
+    if (mixerReady_) updateMixTargets();
+}
+
+void Engine::updateMixTargets() {
+    int internal = 0;
+    for (int g = 0; g < groups; ++g)
+        if (group_[g].output & 1) internal |= 1 << g;
+    int solos = soloedGroups_ & internal;
+    int audible = (solos ? solos : internal) & ~mutedGroups_;
+    for (int g = 0; g < groups; ++g) {
+        auto& group = group_[g];
+        float gain = audible & (1 << g) ? group.gain : 0.f;
+        float left = gain * (1.f - group.pan), right = gain * group.pan;
         if (!mixerReady_) {
             group.left = left;
             group.right = right;
@@ -195,7 +215,6 @@ void Engine::configure(const int* words) {
         group.targetLeft = left;
         group.targetRight = right;
     }
-    mixerReady_ = true;
 }
 
 void Engine::reset() {

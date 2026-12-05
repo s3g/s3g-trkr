@@ -352,6 +352,36 @@ int main() {
     check(!mixer.audible() && mixer.midi.count == 1 && mixer.midi.hits[0].velocity == 80,
         "zero internal level leaves MIDI enabled and preserves its velocity");
 
+    Fixture mixes;
+    mixes.group(0, 2) = mixes.group(1, 2) = 3;
+    mixes.settings[trkr::panOffset] = -100;
+    mixes.settings[trkr::panOffset + 1] = 100;
+    mixes.engine.setMixer(1, 0);
+    mixes.apply();
+    mixes.render(128, false, 3);
+    check(energy(mixes, 0) == 0 && energy(mixes, 1) > 0 && mixes.midi.count == 2
+        && mixes.midi.hits[0].velocity == 80, "a recalled mute is silent immediately and keeps both MIDI routes");
+
+    mixes.engine.setMixer(1, 3);
+    mixes.render(128, false, 3);
+    check(energy(mixes, 0) == 0 && energy(mixes, 1) > 0, "mute takes precedence with multiple solos");
+    mixes.engine.setMixer(0, 3);
+    mixes.render(48, false);
+    mixes.render(128, false, 3);
+    check(energy(mixes, 0) > 0 && energy(mixes, 1) > 0, "multiple soloed strips can play together");
+    mixes.engine.setMixer(0, 1);
+    mixes.render(48, false);
+    mixes.render(128, false, 3);
+    check(energy(mixes, 0) > 0 && energy(mixes, 1) == 0 && mixes.midi.count == 2,
+        "solo silences the other onboard strip with its MIDI still present");
+
+    mixes.group(0, 2) = 2;
+    mixes.apply();
+    mixes.render(48, false);
+    mixes.render(128, false, 3);
+    check(energy(mixes, 0) == 0 && energy(mixes, 1) > 0 && mixes.midi.count == 2,
+        "a solo on a MIDI-only strip cannot silence the onboard mix");
+
     Fixture held, shaped;
     for (auto* f : {&held, &shaped}) {
         f->group(0, 0) = 6;

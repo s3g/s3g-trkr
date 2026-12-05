@@ -353,7 +353,7 @@ final class SongDesk {
     private void export(boolean backup, boolean[] include, boolean kit, boolean wav) {
         try {
             JSONObject manifest = library.encode(backup, include).put("kind", backup ? "song" : "pack");
-            if (kit) manifest.put("kit", owner.pattern.snapshot());
+            if (kit) manifest.put("kit", owner.pattern.snapshot()).put("mutes", owner.pattern.mutedGroups());
             if (backup) manifest.put("draft", owner.pattern.snapshot());
             String[] media = new String[Pattern.GROUPS];
             for (int g = 0; g < media.length; ++g) media[g] = store.getString("wav." + g, "");
@@ -399,6 +399,7 @@ final class SongDesk {
                 if (!kind.equals("song") && !kind.equals("pack")) throw new IOException("Unknown archive type");
                 Pattern kit = archive.manifest.has("kit")
                     ? Pattern.fromSnapshot(template, archive.manifest.getString("kit")) : null;
+                if (kit != null) kit.setMutes(archive.manifest.optInt("mutes", 0));
                 Pattern draft = kind.equals("song")
                     ? Pattern.fromSnapshot(template, archive.manifest.getString("draft")) : null;
                 if (draft != null && kit == null) throw new IOException("Song kit is missing");

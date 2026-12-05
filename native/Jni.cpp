@@ -30,6 +30,11 @@ extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_configure(
     if (!env->ExceptionCheck()) reinterpret_cast<Engine*>(handle)->configure(words.data());
 }
 
+extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setMixer(
+        JNIEnv*, jclass, jlong handle, jint muted, jint soloed) {
+    reinterpret_cast<Engine*>(handle)->setMixer(muted, soloed);
+}
+
 extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_prepareSample(
         JNIEnv* env, jclass, jint rate, jshortArray pcm) {
     auto count = env->GetArrayLength(pcm);

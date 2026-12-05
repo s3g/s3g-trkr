@@ -44,6 +44,7 @@ final class Pattern {
     int pulses = 5, scale = 0, root = 0;
     int density = 50, bias = 0, rhythmPulses = 64;
     boolean noteNumbers, pathScope;
+    private int mutes, solos;
 
     Pattern(SharedPreferences store) {
         setTempo(124);
@@ -90,6 +91,7 @@ final class Pattern {
             }
         }
         noteNumbers = store.getBoolean("noteNumbers", false);
+        setMutes(store.getInt("mix.mutes", 0));
         root = Math.max(0, Math.min(11, store.getInt("root", 0)));
         scale = Math.max(0, Math.min(SCALES.length - 1, store.getInt("scale", 0)));
         pulses = Math.max(0, Math.min(CELLS, store.getInt("pulses", 5)));
@@ -106,11 +108,22 @@ final class Pattern {
     int value(int p, int c) { return values[2 + p * CELLS + c]; }
     void set(int p, int c, int value) { values[2 + p * CELLS + c] = Math.max(0, Math.min(MAX[p], value)); }
     int group(int g, int field) { return values[GROUP_BASE + g * GROUP_WORDS + field]; }
-    void setGroup(int g, int field, int value) { values[GROUP_BASE + g * GROUP_WORDS + field] = value; }
+    void setGroup(int g, int field, int value) {
+        values[GROUP_BASE + g * GROUP_WORDS + field] = value;
+        if (field == 2 && !internal(g)) solos &= ~(1 << g);
+    }
     int level(int g) { return group(g, 1); }
     int pan(int g) { return values[PAN_BASE + g]; }
     void setPan(int g, int value) { values[PAN_BASE + g] = Math.max(-100, Math.min(100, value)); }
     boolean internal(int g) { return (group(g, 2) & 1) != 0; }
+    int mutedGroups() { return mutes; }
+    void setMutes(int mask) { mutes = mask & ((1 << GROUPS) - 1); }
+    int soloedGroups() { return solos; }
+    boolean muted(int g) { return (mutes & (1 << g)) != 0; }
+    boolean soloed(int g) { return (solos & (1 << g)) != 0; }
+    void toggleMute(int g) { mutes ^= 1 << g; }
+    void toggleSolo(int g) { solos ^= 1 << g; }
+    boolean heardInMix(int g) { return internal(g) && !muted(g) && (solos == 0 || soloed(g)); }
     int head(int p, int g) { return HEAD_BASE + (p * GROUPS + g) * HEAD_WORDS; }
     int length(int p, int g) { return values[head(p, g)]; }
     int rate(int p, int g) { return values[head(p, g) + 1]; }
@@ -165,6 +178,8 @@ final class Pattern {
         rhythmPulses = source.rhythmPulses;
         noteNumbers = source.noteNumbers;
         pathScope = source.pathScope;
+        mutes = source.mutes;
+        solos = source.solos;
     }
 
     void useKit(Pattern kit) {
@@ -176,6 +191,8 @@ final class Pattern {
         }
         System.arraycopy(kit.values, VOICE_BASE, values, VOICE_BASE, STRAIGHT - VOICE_BASE);
         System.arraycopy(kit.values, DRUM_BASE, values, DRUM_BASE, BURST_BASE - DRUM_BASE);
+        mutes = kit.mutes;
+        solos = kit.solos;
     }
 
     String snapshot() {
@@ -192,6 +209,8 @@ final class Pattern {
         int expected = (WORDS + 8) * 4 + PLANES * MASK_WORDS * Long.BYTES;
         if (raw.remaining() != expected) throw new IllegalArgumentException("Unsupported pattern size");
         Pattern copy = new Pattern(template);
+        copy.mutes = 0;
+        copy.solos = 0;
         for (int i = 0; i < WORDS; ++i) copy.values[i] = raw.getInt();
         if (!copy.valid(copy.values)) throw new IllegalArgumentException("Invalid pattern");
         for (long[] plane : copy.locks) for (int i = 0; i < plane.length; ++i) plane[i] = raw.getLong();
@@ -384,7 +403,8 @@ final class Pattern {
         e.putString("values.16.synth", Base64.getEncoder().encodeToString(raw.array()))
             .putInt("pulses", pulses).putInt("root", root).putInt("scale", scale)
             .putBoolean("noteNumbers", noteNumbers).putBoolean("pathScope", pathScope)
-            .putInt("density", density).putInt("beatBias", bias).putInt("rhythmPulses", rhythmPulses);
+            .putInt("density", density).putInt("beatBias", bias).putInt("rhythmPulses", rhythmPulses)
+            .putInt("mix.mutes", mutes);
         for (int p = 0; p < PLANES; p++)
             for (int i = 0; i < MASK_WORDS; ++i) e.putLong("locks." + p + "." + i, locks[p][i]);
     }
