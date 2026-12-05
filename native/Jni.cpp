@@ -1,10 +1,12 @@
 #include "Engine.h"
 
 #include <jni.h>
+#include <memory>
 #include <new>
 
 using trkr::Engine;
 using trkr::Sample;
+using trkr::Song;
 
 extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_create(
         JNIEnv*, jclass, jint rate) {
@@ -54,14 +56,52 @@ extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_freeSample(
     delete reinterpret_cast<Sample*>(sample);
 }
 
+extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_prepareSong(
+        JNIEnv* env, jclass, jobjectArray patterns, jintArray rows, jint token, jboolean loop) {
+    int count = env->GetArrayLength(patterns), size = env->GetArrayLength(rows);
+    if (count < 1 || count > 32 || size < 2 || size > 128 || size % 2 != 0 || token <= 0) return 0;
+    try {
+        auto song = std::make_unique<Song>();
+        song->token = token;
+        song->loop = loop;
+        song->patterns.resize(count);
+        for (int i = 0; i < count; ++i) {
+            auto pattern = static_cast<jintArray>(env->GetObjectArrayElement(patterns, i));
+            if (!pattern || env->GetArrayLength(pattern) != trkr::settingsSize) return 0;
+            env->GetIntArrayRegion(pattern, 0, trkr::settingsSize, song->patterns[i].data());
+            env->DeleteLocalRef(pattern);
+            if (env->ExceptionCheck()) return 0;
+        }
+        std::array<jint, 128> packed {};
+        env->GetIntArrayRegion(rows, 0, size, packed.data());
+        if (env->ExceptionCheck()) return 0;
+        for (int i = 0; i < size; i += 2) {
+            int pattern = packed[i], ticks = packed[i + 1];
+            if (pattern < 0 || pattern >= count || ticks < 1 || ticks > 4 * trkr::ppqn * 16 * 16) return 0;
+            song->rows.push_back({pattern, ticks});
+        }
+        return reinterpret_cast<jlong>(song.release());
+    } catch (const std::bad_alloc&) { return 0; }
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_freeSong(
+        JNIEnv*, jclass, jlong song) {
+    delete reinterpret_cast<Song*>(song);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setSong(
+        JNIEnv*, jclass, jlong handle, jlong song) {
+    delete reinterpret_cast<Engine*>(handle)->swapSong(reinterpret_cast<Song*>(song));
+}
+
 extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_render(
         JNIEnv* env, jclass, jlong handle, jshortArray pcm, jboolean playing,
-        jint pads, jint jump, jboolean rewind, jint preview, jlongArray snapshot, jintArray events) {
+        jint pads, jint jump, jboolean rewind, jint preview, jint queue, jlongArray snapshot, jintArray events) {
     std::array<jshort, trkr::blockFrames * 2> samples;
     std::array<int64_t, trkr::displaySize> display;
     trkr::MidiBlock midi;
     reinterpret_cast<Engine*>(handle)->render(samples.data(), trkr::blockFrames,
-        playing, pads, jump, rewind, display.data(), midi, preview);
+        playing, pads, jump, rewind, display.data(), midi, preview, queue);
     std::array<jlong, trkr::displaySize> encoded;
     for (size_t i = 0; i < display.size(); ++i) encoded[i] = display[i];
     std::array<jint, 1 + 4 * trkr::midiCapacity> packed;

@@ -15,7 +15,10 @@ final class TrkrView extends View {
     private static final int PANEL = 0xff1d231e, LINE = 0xff3a453b, DIM = 0xffa4b1a5;
     private static final int TEXT = 0xffeaf0e5, HIT = 0xffd8f1a6;
     private static final int[] COLORS = {0xffef6d66, 0xffffd166, 0xff76a9fa, 0xff70cf8e};
-    private static final String[] PAGES = {"HEAD", "TABLE", "SOUND", "ENV", "MIX"};
+    private static final String[] PAGES = {"HEAD", "TABLE", "SOUND", "ENV", "MIX", "SONG"};
+    private static final int TAB_WIDTH = 88, TAB_STRIDE = 96;
+    private static final String[] HIT_FIELDS = {"BEND", "SWEEP", "FM RATIO", "FM INDEX",
+        "FM DECAY", "IMPACT", "NOISE", "NOISE DECAY"};
     private static final int MIX_WIDTH = 132, MIX_STRIDE = 145;
     private static final int LEVEL_TOP = 199, LEVEL_BOTTOM = 344, PAN_TOP = 369, PAN_BOTTOM = 454;
     private static final String[] RATES = {"½×", "1×", "2×"};
@@ -32,6 +35,7 @@ final class TrkrView extends View {
     private int mixPointer = -1, mixGroup;
     private boolean mixPan, mixDirty;
     private int lastPlane = -1, lastGroup = -1, lastEdit = -1;
+    private Pattern lastPattern;
     private boolean captureJump, editOnTap;
     private float scale, x0, y0, previousX, previousY;
     private long previousTime;
@@ -98,7 +102,7 @@ final class TrkrView extends View {
 
     private void drawUpper(Canvas c) {
         int p = owner.plane;
-        Pattern pattern = owner.pattern;
+        Pattern pattern = owner.song.shownPattern();
         TrkrAudio audio = owner.audio;
         text(c, "s3g TRKR", 24, 41, 32, TEXT);
         int beat = (int) ((owner.readout[0] & 0xffffffffL) + Pattern.PPQN - 1) / Pattern.PPQN;
@@ -131,7 +135,10 @@ final class TrkrView extends View {
         }
         text(c, audio.error.isEmpty() ? meter : audio.error, 56, 525, 13,
             audio.error.isEmpty() && lastXruns == 0 ? DIM : COLORS[1]);
-        if (count > 0 && capturePointer != -1 && !captureJump)
+        if (owner.song.active()) {
+            int row = owner.song.activeRow();
+            text(c, "SONG  " + (row >= 0 ? "ROW " + (row + 1) : ""), 624, 525, 14, HIT);
+        } else if (count > 0 && capturePointer != -1 && !captureJump)
             text(c, "REC  " + count + " CELLS", 624, 525, 14, HIT);
         else if (owner.jumpArmed) text(c, "JUMP · TAP CELL", 624, 525, 14, HIT);
         else if (owner.page == TrkrActivity.TABLE) text(c, p == 0 ? "TAP HIT / REST  ·  HOLD VALUE"
@@ -140,14 +147,15 @@ final class TrkrView extends View {
     }
 
     private int position(int p, int g) {
-        return owner.readout[0] == 0 ? owner.pattern.pathCell(p, g, 0)
+        return owner.readout[0] == 0 ? owner.song.shownPattern().pathCell(p, g, 0)
             : (int) (owner.readout[1 + Pattern.DISPLAY_STRIDE * p] >>> (g * 8)) & 255;
     }
 
     private void drawGrid(Canvas c, int x, int y, int width, int height) {
         int p = owner.plane, selected = owner.group;
-        Pattern pattern = owner.pattern;
-        if (lastPlane != p || lastGroup != selected || lastEdit != owner.editVersion) {
+        Pattern pattern = owner.song.shownPattern();
+        if (lastPlane != p || lastGroup != selected || lastEdit != owner.editVersion || lastPattern != pattern) {
+            lastPattern = pattern;
             lastPlane = p;
             lastGroup = selected;
             lastEdit = owner.editVersion;
@@ -225,8 +233,9 @@ final class TrkrView extends View {
 
     private void drawLower(Canvas c) {
         for (int i = 0; i < PAGES.length; ++i) {
-            button(c, PAGES[i], 24 + i * 115, 16, 107, 44, owner.page == i);
+            button(c, PAGES[i], 24 + i * TAB_STRIDE, 16, TAB_WIDTH, 44, owner.page == i);
         }
+        if (owner.page == TrkrActivity.SONG) { drawSong(c); return; }
         for (int i = 0; i < Pattern.GROUPS; ++i) {
             int x = 24 + i * 145;
             boolean selected = owner.group == i;
@@ -288,6 +297,76 @@ final class TrkrView extends View {
                 break;
         }
         button(c, owner.audio.playing ? "PAUSE" : "PLAY", 24, 475, 567, 48, true);
+    }
+
+    private void drawSong(Canvas c) {
+        SongDesk desk = owner.song;
+        ProjectLibrary library = desk.library;
+        if (!desk.active()) {
+            button(c, "BANK", 24, 66, 137, 48, false);
+            button(c, "SAVE NEW", 169, 66, 137, 48, false);
+            button(c, "UPDATE", 314, 66, 137, 48, false);
+            button(c, "FILES", 459, 66, 132, 48, false);
+            text(c, crop(desk.selectedLabel(), 31), 24, 140, 17, TEXT);
+            button(c, "+ ROW", 24, 149, 130, 38, false);
+            button(c, "MOVE ↑", 170, 149, 130, 38, false);
+            button(c, "MOVE ↓", 316, 149, 130, 38, false);
+            button(c, "LOOP", 462, 149, 129, 38, library.loop);
+        } else {
+            int row = desk.activeRow(), queued = desk.queuedRow();
+            String label = row < 0 ? "STARTING SONG" : library.label(library.index(library.song.get(row).pattern));
+            text(c, crop(label, 31), 24, 101, 23, HIT);
+            if (queued >= 0) text(c, "QUEUED ROW " + (queued + 1) + "  ·  NEXT BAR", 24, 164, 15, COLORS[1]);
+            else text(c, desk.ended() ? "SONG COMPLETE" : "TAP A ROW TO QUEUE THE NEXT BAR", 24, 164, 15, DIM);
+        }
+        if (library.song.isEmpty()) {
+            text(c, "Add saved patterns in playing order.", 24, 249, 16, DIM);
+        }
+        for (int i = 0; i < SongDesk.VISIBLE_ROWS && i + desk.scroll < library.song.size(); ++i) {
+            int index = i + desk.scroll, y = 201 + i * 43;
+            ProjectLibrary.Row row = library.song.get(index);
+            boolean playing = index == desk.activeRow(), queued = index == desk.queuedRow();
+            int ink = playing ? BACK : queued ? COLORS[1] : TEXT;
+            fill(c, 24, y, 567, 38, playing ? HIT : PANEL);
+            if (queued || index == desk.cursor) box(c, 24, y, 567, 38, queued ? COLORS[1] : DIM, 1);
+            text(c, Integer.toString(index + 1), 37, y + 25, 16, ink);
+            text(c, crop(library.label(library.index(row.pattern)), 26), 82, y + 25, 16, ink);
+            text(c, row.bars + (row.bars == 1 ? " BAR" : " BARS"), 398, y + 25, 16, ink);
+            text(c, "×" + row.repeats, 531, y + 25, 16, ink);
+        }
+        if (library.song.size() > SongDesk.VISIBLE_ROWS) {
+            button(c, "PREV", 24, 423, 130, 38, false);
+            button(c, "NEXT", 462, 423, 129, 38, false);
+        }
+        if (desk.active()) {
+            button(c, owner.audio.playing ? "PAUSE SONG" : "PLAY SONG", 24, 475, 367, 48, true);
+            button(c, "EXIT SONG", 410, 475, 181, 48, false);
+        } else button(c, "PLAY SONG", 24, 475, 567, 48, true);
+    }
+
+    private void tapSong(float x, float y) {
+        SongDesk desk = owner.song;
+        if (y >= 475 && y < 523) {
+            if (desk.active() && x >= 410) desk.exit();
+            else if (!desk.active() || x < 391) desk.togglePlay();
+        } else if (y >= 66 && y < 114 && !desk.active()) {
+            int column = (int) (x - 24) / 145;
+            if (column == 0) desk.bank();
+            else if (column == 1) desk.saveNew();
+            else if (column == 2) desk.update();
+            else desk.filesMenu();
+        } else if (y >= 149 && y < 187 && !desk.active()) {
+            int column = (int) (x - 24) / 146;
+            if (column == 0) desk.addRow();
+            else if (column == 1) desk.moveRow(-1);
+            else if (column == 2) desk.moveRow(1);
+            else desk.toggleLoop();
+        } else if (y >= 201 && y < 411) {
+            desk.chooseRow(desk.scroll + (int) (y - 201) / 43);
+        } else if (y >= 423 && y < 461 && desk.library.song.size() > SongDesk.VISIBLE_ROWS) {
+            if (x < 154) desk.moveCursor(desk.scroll - 1);
+            else if (x >= 462) desk.moveCursor(desk.scroll + SongDesk.VISIBLE_ROWS);
+        }
     }
 
     private void drawTiming(Canvas c, Pattern p, int plane, int g) {
@@ -432,10 +511,17 @@ final class TrkrView extends View {
 
     private void drawEnvelope(Canvas c, Pattern p, int g) {
         int model = p.group(g, 0);
-        int start = owner.filterPage ? VoicePatch.F_ATTACK : VoicePatch.ATTACK;
-        button(c, "AMP ADSR", 24, 130, 175, 42, !owner.filterPage);
-        button(c, "FILTER ADSR", 220, 130, 175, 42, owner.filterPage);
-        button(c, "AUDITION", 416, 130, 175, 42, false);
+        boolean synth = model < VoicePatch.SYNTHS;
+        boolean filter = owner.envelopePage == 1;
+        int start = filter ? VoicePatch.F_ATTACK : VoicePatch.ATTACK;
+        button(c, "AMP ADSR", 24, 130, 137, 42, !filter && (!synth || owner.envelopePage == 0));
+        button(c, "FILTER ADSR", 169, 130, 137, 42, filter);
+        if (synth) button(c, "HIT", 314, 130, 137, 42, owner.envelopePage == 2);
+        button(c, "AUDITION", 459, 130, 132, 42, false);
+        if (synth && owner.envelopePage == 2) {
+            drawHitControls(c, p, g, model);
+            return;
+        }
         int gate = p.voice(g, model, VoicePatch.GATE);
         int attack = p.voice(g, model, start), decay = p.voice(g, model, start + 1);
         int sustain = p.voice(g, model, start + 2), release = p.voice(g, model, start + 3);
@@ -446,7 +532,7 @@ final class TrkrView extends View {
             text(c, stages[stage], left, 296, 13, DIM);
             button(c, VoicePatch.display(start + stage, p.voice(g, model, start + stage)), left, 308, 137, 50, false);
         }
-        if (owner.filterPage) {
+        if (filter) {
             button(c, "CUT " + p.voice(g, model, VoicePatch.CUTOFF), 24, 397, 175, 51, false);
             button(c, "RES " + p.voice(g, model, VoicePatch.RESONANCE) + "%", 220, 397, 175, 51, false);
             button(c, "ENV " + p.voice(g, model, VoicePatch.AMOUNT) + "%", 416, 397, 175, 51, false);
@@ -454,6 +540,16 @@ final class TrkrView extends View {
             button(c, "GATE " + p.voice(g, model, VoicePatch.GATE) + "ms", 24, 397, 175, 51, false);
             button(c, "TUNE " + p.voice(g, model, VoicePatch.TUNE) + "st", 220, 397, 175, 51, false);
             text(c, Pattern.MODELS[model], 430, 426, 17, COLORS[g]);
+        }
+    }
+
+    private void drawHitControls(Canvas c, Pattern p, int g, int model) {
+        text(c, Pattern.MODELS[model], 24, 211, 23, COLORS[g]);
+        for (int i = 0; i < HIT_FIELDS.length; ++i) {
+            int x = 24 + (i % 4) * 145, y = i < 4 ? 246 : 350;
+            int field = VoicePatch.BEND + i;
+            text(c, HIT_FIELDS[i], x, y, 13, DIM);
+            button(c, VoicePatch.display(field, p.voice(g, model, field)), x, y + 12, 137, 54, false);
         }
     }
 
@@ -474,7 +570,7 @@ final class TrkrView extends View {
         float peakY = y - height * peak, tailY = y - height * tail;
         fill(c, 24, 187, 567, 85, PANEL);
         fill(c, gateX, 191, 1, 76, LINE);
-        text(c, owner.filterPage ? "FILTER ENVELOPE" : "AMP ENVELOPE", 34, 203, 12, DIM);
+        text(c, owner.envelopePage == 1 ? "FILTER ENVELOPE" : "AMP ENVELOPE", 34, 203, 12, DIM);
         Path curve = new Path();
         curve.moveTo(x, y);
         curve.lineTo(afterAttack, peakY);
@@ -539,11 +635,15 @@ final class TrkrView extends View {
 
     @Override public boolean onTouchEvent(MotionEvent event) {
         if (scale <= 0) return true;
+        if (upper && owner.song.active()) {
+            count = 0;
+            capturePointer = -1;
+        }
         if (!upper && touchMixer(event)) return true;
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             float x = (event.getX() - x0) / scale, y = (event.getY() - y0) / scale;
-            if (upper && atGrid(x, y) >= 0) {
+            if (upper && !owner.song.active() && atGrid(x, y) >= 0) {
                 count = 0;
                 capturePointer = event.getPointerId(0);
                 capturePlane = owner.plane;
@@ -607,12 +707,13 @@ final class TrkrView extends View {
     private void tapLower(float x, float y) {
         if (x < 24 || x >= 591) return;
         if (y >= 16 && y < 60) {
-            int tab = (int) (x - 24) / 115;
-            if (x - 24 - tab * 115 >= 107) return;
+            int tab = (int) (x - 24) / TAB_STRIDE;
+            if (owner.song.active() || x - 24 - tab * TAB_STRIDE >= TAB_WIDTH) return;
             owner.page = tab;
             owner.invalidateControls();
             return;
         }
+        if (owner.page == TrkrActivity.SONG) { tapSong(x, y); return; }
         if (y >= 66 && y < 114) {
             owner.group = (int) (x - 24) / 145;
             owner.invalidateControls();
@@ -704,20 +805,28 @@ final class TrkrView extends View {
     }
 
     private void tapEnvelope(float x, float y) {
+        boolean synth = owner.pattern.group(owner.group, 0) < VoicePatch.SYNTHS;
+        boolean filter = owner.envelopePage == 1;
         if (y >= 130 && y < 172) {
-            if (x < 199) owner.filterPage = false;
-            else if (x >= 220 && x < 395) owner.filterPage = true;
-            else if (x >= 416) owner.audio.auditionEngine(owner.group);
+            if (x < 161) owner.envelopePage = 0;
+            else if (x >= 169 && x < 306) owner.envelopePage = 1;
+            else if (x >= 314 && x < 451 && synth) owner.envelopePage = 2;
+            else if (x >= 459) owner.audio.auditionEngine(owner.group);
             owner.invalidateControls();
+        } else if (synth && owner.envelopePage == 2) {
+            int col = (int) (x - 24) / 145;
+            if (x - 24 - col * 145 >= 137) return;
+            if (y >= 258 && y < 312) owner.chooseVoiceField(VoicePatch.BEND + col);
+            else if (y >= 362 && y < 416) owner.chooseVoiceField(VoicePatch.FM_DECAY + col);
         } else if (y >= 308 && y < 358) {
             int stage = (int) (x - 24) / 145;
             if (x - 24 - stage * 145 < 137)
-                owner.chooseVoiceField((owner.filterPage ? VoicePatch.F_ATTACK : VoicePatch.ATTACK) + stage);
+                owner.chooseVoiceField((filter ? VoicePatch.F_ATTACK : VoicePatch.ATTACK) + stage);
         } else if (y >= 397 && y < 448) {
-            if (x < 199) owner.chooseVoiceField(owner.filterPage ? VoicePatch.CUTOFF : VoicePatch.GATE);
+            if (x < 199) owner.chooseVoiceField(filter ? VoicePatch.CUTOFF : VoicePatch.GATE);
             else if (x >= 220 && x < 395)
-                owner.chooseVoiceField(owner.filterPage ? VoicePatch.RESONANCE : VoicePatch.TUNE);
-            else if (x >= 416 && owner.filterPage) owner.chooseVoiceField(VoicePatch.AMOUNT);
+                owner.chooseVoiceField(filter ? VoicePatch.RESONANCE : VoicePatch.TUNE);
+            else if (x >= 416 && filter) owner.chooseVoiceField(VoicePatch.AMOUNT);
         }
     }
 }

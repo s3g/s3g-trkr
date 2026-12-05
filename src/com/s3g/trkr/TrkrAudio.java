@@ -13,6 +13,7 @@ import android.util.Log;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.locks.LockSupport;
 
@@ -29,9 +30,12 @@ final class TrkrAudio {
     static native long prepareSample(int rate, short[] pcm);
     private static native long swapSample(long handle, int group, long sample);
     private static native void freeSample(long sample);
+    private static native long prepareSong(int[][] patterns, int[] rows, int token, boolean loop);
+    private static native void setSong(long handle, long song);
+    private static native void freeSong(long song);
     static void discardSample(long sample) { freeSample(sample); }
     private static native void render(long handle, short[] pcm, boolean playing,
-                                      int pads, int jump, boolean rewind, int preview, long[] display, int[] midi);
+                                      int pads, int jump, boolean rewind, int preview, int queue, long[] display, int[] midi);
 
     private final Thread worker;
     private final int systemBurst;
@@ -39,6 +43,9 @@ final class TrkrAudio {
     private final AtomicInteger jump = new AtomicInteger();
     private final AtomicInteger preview = new AtomicInteger();
     private final AtomicBoolean rewind = new AtomicBoolean();
+    private final AtomicLong songIncoming = new AtomicLong();
+    private final AtomicInteger songQueue = new AtomicInteger();
+    private boolean renderingSong;
     private final AtomicLongArray incoming = new AtomicLongArray(Pattern.GROUPS);
     private final AtomicLongArray retired = new AtomicLongArray(Pattern.GROUPS);
     final MidiOut midi = new MidiOut();
@@ -68,6 +75,23 @@ final class TrkrAudio {
 
     void change(Pattern pattern) { pendingSettings = pattern.values.clone(); }
     void playPad(int lane) { pads.getAndUpdate(mask -> mask | (1 << lane)); }
+    boolean startSong(int[][] patterns, int[] rows, int token, boolean loop) {
+        long prepared = prepareSong(patterns, rows, token, loop);
+        if (prepared == 0) return false;
+        songQueue.set(0);
+        rewind.set(false);
+        releaseSong(songIncoming.getAndSet(prepared));
+        playing = true;
+        return true;
+    }
+    void queueSongRow(int row) { songQueue.set(row + 1); }
+    void leaveSong() {
+        playing = false;
+        songQueue.set(0);
+        releaseSong(songIncoming.getAndSet(-1));
+        midi.silence();
+    }
+    private static void releaseSong(long song) { if (song != 0 && song != -1) freeSong(song); }
     void preview(int group, int cell) { preview.set(1 + group * Pattern.CELLS + cell); }
     void auditionEngine(int group) { preview.set(1 + Pattern.GROUPS * Pattern.CELLS + group); }
     void jump(int plane, int group, int cell) {
@@ -75,9 +99,10 @@ final class TrkrAudio {
     }
     void rewind() { rewind.set(true); midi.silence(); }
     void setSample(int group, long sample) {
-        freeSample(incoming.getAndSet(group, sample));
-        if (closed) freeSample(incoming.getAndSet(group, 0));
+        discardPendingSample(incoming.getAndSet(group, sample == 0 ? -1 : sample));
+        if (closed) discardPendingSample(incoming.getAndSet(group, 0));
     }
+    private static void discardPendingSample(long sample) { if (sample != 0 && sample != -1) freeSample(sample); }
     void reclaimSamples() {
         for (int g = 0; g < Pattern.GROUPS; ++g) freeSample(retired.getAndSet(g, 0));
     }
@@ -140,8 +165,9 @@ final class TrkrAudio {
                 }
             }
         } finally {
+            releaseSong(songIncoming.getAndSet(0));
             reclaimSamples();
-            for (int g = 0; g < Pattern.GROUPS; ++g) freeSample(incoming.getAndSet(g, 0));
+            for (int g = 0; g < Pattern.GROUPS; ++g) discardPendingSample(incoming.getAndSet(g, 0));
             destroy(handle);
         }
     }
@@ -204,26 +230,32 @@ final class TrkrAudio {
         int lastTunedUnderruns = 0;
         long playbackEpoch = 0, previousHead = 0;
         long peakNs = 0;
-        int[] events = new int[129];
+        int[] events = new int[1 + 4 * 64];
         AudioTimestamp stamp = new AudioTimestamp();
         boolean timed = false;
         Log.i(TAG, "Started rate=" + rate + " burstHint=" + systemBurst + " buffer="
             + bufferFrames + " capacity=" + capacity + " prime=" + primed + " fast=" + fast);
         while (active && !closed) {
+            long song = songIncoming.getAndSet(0);
+            if (song != 0) {
+                renderingSong = song != -1;
+                setSong(handle, renderingSong ? song : 0);
+                applied = null;
+            }
             int[] settings = pendingSettings;
-            if (settings != applied) {
+            if (!renderingSong && settings != applied) {
                 configure(handle, settings);
                 applied = settings;
             }
             for (int g = 0; g < Pattern.GROUPS; ++g) {
                 if (retired.get(g) != 0 || incoming.get(g) == 0) continue;
                 long sample = incoming.getAndSet(g, 0);
-                if (sample != 0) retired.set(g, swapSample(handle, g, sample));
+                if (sample != 0) retired.set(g, swapSample(handle, g, sample == -1 ? 0 : sample));
             }
             long[] display = history[blocks % HISTORY];
             long then = System.nanoTime();
             render(handle, pcm, playing, pads.getAndSet(0), jump.getAndSet(0), rewind.getAndSet(false),
-                preview.getAndSet(0), display, events);
+                preview.getAndSet(0), songQueue.getAndSet(0), display, events);
             long elapsed = System.nanoTime() - then;
             peakNs = Math.max(peakNs, elapsed);
             histogram[(int) Math.min(histogram.length - 1, elapsed / 50_000)]++;

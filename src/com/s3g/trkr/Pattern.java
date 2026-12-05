@@ -14,10 +14,13 @@ final class Pattern {
     static final int HEAD_WORDS = 2 + POINTS * 2, GATE_BASE = HEAD_BASE + PLANES * GROUPS * HEAD_WORDS;
     static final int DRUM_NOTE_BASE = GATE_BASE + CELLS, VOICE_BASE = DRUM_NOTE_BASE + GROUPS;
     static final int PAN_BASE = VOICE_BASE + GROUPS * VoicePatch.ENGINES * VoicePatch.WORDS;
-    static final int STRAIGHT = PAN_BASE + GROUPS, WORDS = STRAIGHT + 1;
+    static final int STRAIGHT = PAN_BASE + GROUPS, DRUM_BASE = STRAIGHT + 1;
+    static final int BURST_BASE = DRUM_BASE + GROUPS * VoicePatch.SYNTHS * VoicePatch.DRUM_WORDS;
+    static final int WORDS = BURST_BASE + Burst.SLOTS * Burst.WORDS;
     static final int MASK_WORDS = CELLS / Long.SIZE, DISPLAY_STRIDE = MASK_WORDS + 2;
     static final int DISPLAY_HEADS = 1 + PLANES * DISPLAY_STRIDE + GROUPS;
-    static final int DISPLAY_WORDS = DISPLAY_HEADS + PLANES;
+    static final int DISPLAY_SONG = DISPLAY_HEADS + PLANES;
+    static final int DISPLAY_WORDS = DISPLAY_SONG + 1;
     private static final int OLD_COLS = 6, OLD_CELLS = 30, OLD_HEAD_WORDS = 130;
     private static final int OLD_GROUP_BASE = 2 + PLANES * OLD_CELLS;
     private static final int OLD_HEAD_BASE = OLD_GROUP_BASE + GROUPS * GROUP_WORDS;
@@ -27,13 +30,14 @@ final class Pattern {
     static final String[] ROLES = {"PITCH", "VELOCITY", "CHANCE", "FX"};
     static final String[] OUTPUTS = {"INT", "MIDI", "BOTH"};
     static final String[] MODES = {"NOTE", "SPEED", "DRUM"};
-    static final String[] FX = {"—", "REV", "RPT2", "RPT3", "CUT"};
+    static final String[] FX = {"—", "REV", "RPT2", "RPT3", "CUT", "B01", "B02", "B03", "B04",
+        "B05", "B06", "B07", "B08"};
     static final String[] NOTES = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
     static final String[] SCALES = {"MINOR", "MAJOR", "PENTA"};
     private static final int[][] SCALE = {
         {0, 2, 3, 5, 7, 10}, {0, 2, 4, 5, 7, 9}, {0, 3, 5, 7, 10}
     };
-    private static final int[] MAX = {127, 127, 100, 4};
+    private static final int[] MAX = {127, 127, 100, FX.length - 1};
     private static final int[] DEFAULT_PAN = {0, 8, 26, -24};
     final int[] values = new int[WORDS];
     final long[][] locks = new long[PLANES][MASK_WORDS];
@@ -45,6 +49,7 @@ final class Pattern {
         setTempo(124);
         values[1] = 1;
         values[STRAIGHT] = 0xffff;
+        Burst.defaults(values, BURST_BASE);
         Arrays.fill(values, GATE_BASE, DRUM_NOTE_BASE, 1);
         for (int g = 0; g < GROUPS; g++) {
             setGroup(g, 0, g);
@@ -56,8 +61,8 @@ final class Pattern {
             setPan(g, DEFAULT_PAN[g]);
             values[DRUM_NOTE_BASE + g] = VoicePatch.GM[g];
             for (int engine = 0; engine < VoicePatch.ENGINES; ++engine)
-                System.arraycopy(VoicePatch.DEFAULTS[engine], 0, values,
-                    voiceIndex(g, engine, 0), VoicePatch.WORDS);
+                for (int field = 0; field < VoicePatch.DEFAULTS[engine].length; ++field)
+                    setVoice(g, engine, field, VoicePatch.DEFAULTS[engine][field]);
             for (int p = 0; p < PLANES; p++) pin(p, g, g, PPQN);
         }
         fill(0, 0, false, null);
@@ -74,8 +79,8 @@ final class Pattern {
         seedPath(1, 0, 18, 0, 1, 3, 4, 2, 5, 6);
         seedPath(1, 1, 48, 5, 4, 2);
         seedPath(2, 2, 72, 3, 0, 4, 6);
-        decode(store.getString("values.16.mix", store.getString("values.16.rhythm",
-            store.getString("values.16", store.getString("values", "")))));
+        decode(store.getString("values.16.synth", store.getString("values.16.mix",
+            store.getString("values.16.rhythm", store.getString("values.16", store.getString("values", ""))))));
         for (int p = 0; p < PLANES; p++) {
             for (int i = 0; i < MASK_WORDS; ++i) locks[p][i] = store.getLong("locks." + p + "." + i, 0L);
             if (!store.contains("locks." + p + ".0")) {
@@ -135,6 +140,8 @@ final class Pattern {
     boolean gate(int cell) { return values[GATE_BASE + cell] != 0; }
     void setGate(int cell, boolean open) { values[GATE_BASE + cell] = open ? 1 : 0; }
     private static int voiceIndex(int g, int engine, int field) {
+        if (field >= VoicePatch.WORDS)
+            return DRUM_BASE + (g * VoicePatch.SYNTHS + engine) * VoicePatch.DRUM_WORDS + field - VoicePatch.WORDS;
         return VOICE_BASE + (g * VoicePatch.ENGINES + engine) * VoicePatch.WORDS + field;
     }
     int voice(int g, int engine, int field) { return values[voiceIndex(g, engine, field)]; }
@@ -144,6 +151,62 @@ final class Pattern {
     int drumNote(int group) {
         int engine = group(group, 0), override = voice(group, engine, VoicePatch.NOTE);
         return override < 0 ? VoicePatch.GM[engine] : override;
+    }
+    int burst(int slot) { return BURST_BASE + slot * Burst.WORDS; }
+
+    Pattern(Pattern source) {
+        System.arraycopy(source.values, 0, values, 0, WORDS);
+        for (int p = 0; p < PLANES; ++p) System.arraycopy(source.locks[p], 0, locks[p], 0, MASK_WORDS);
+        pulses = source.pulses;
+        scale = source.scale;
+        root = source.root;
+        density = source.density;
+        bias = source.bias;
+        rhythmPulses = source.rhythmPulses;
+        noteNumbers = source.noteNumbers;
+        pathScope = source.pathScope;
+    }
+
+    void useKit(Pattern kit) {
+        for (int g = 0; g < GROUPS; ++g) {
+            int mode = group(g, 4);
+            System.arraycopy(kit.values, GROUP_BASE + g * GROUP_WORDS, values,
+                GROUP_BASE + g * GROUP_WORDS, GROUP_WORDS);
+            setGroup(g, 4, mode);
+        }
+        System.arraycopy(kit.values, VOICE_BASE, values, VOICE_BASE, STRAIGHT - VOICE_BASE);
+        System.arraycopy(kit.values, DRUM_BASE, values, DRUM_BASE, BURST_BASE - DRUM_BASE);
+    }
+
+    String snapshot() {
+        ByteBuffer raw = ByteBuffer.allocate((WORDS + 8) * 4 + PLANES * MASK_WORDS * Long.BYTES);
+        for (int value : values) raw.putInt(value);
+        for (long[] plane : locks) for (long mask : plane) raw.putLong(mask);
+        raw.putInt(pulses).putInt(scale).putInt(root).putInt(density).putInt(bias).putInt(rhythmPulses)
+            .putInt(noteNumbers ? 1 : 0).putInt(pathScope ? 1 : 0);
+        return Base64.getEncoder().encodeToString(raw.array());
+    }
+
+    static Pattern fromSnapshot(Pattern template, String data) {
+        ByteBuffer raw = ByteBuffer.wrap(Base64.getDecoder().decode(data));
+        int expected = (WORDS + 8) * 4 + PLANES * MASK_WORDS * Long.BYTES;
+        if (raw.remaining() != expected) throw new IllegalArgumentException("Unsupported pattern size");
+        Pattern copy = new Pattern(template);
+        for (int i = 0; i < WORDS; ++i) copy.values[i] = raw.getInt();
+        if (!copy.valid(copy.values)) throw new IllegalArgumentException("Invalid pattern");
+        for (long[] plane : copy.locks) for (int i = 0; i < plane.length; ++i) plane[i] = raw.getLong();
+        copy.pulses = raw.getInt();
+        copy.scale = raw.getInt();
+        copy.root = raw.getInt();
+        copy.density = raw.getInt();
+        copy.bias = raw.getInt();
+        copy.rhythmPulses = raw.getInt();
+        copy.noteNumbers = raw.getInt() != 0;
+        copy.pathScope = raw.getInt() != 0;
+        if (!in(copy.pulses, 0, CELLS) || !in(copy.scale, 0, SCALES.length - 1)
+            || !in(copy.root, 0, 11) || !in(copy.density, 0, 100) || !in(copy.bias, 0, 100)
+            || !in(copy.rhythmPulses, 0, CELLS)) throw new IllegalArgumentException("Invalid fill settings");
+        return copy;
     }
 
     String role(int plane, int group) {
@@ -289,7 +352,7 @@ final class Pattern {
     String label(int p, int c, int g) {
         if (p == 0) {
             if (!gate(c)) return "---";
-            if (group(g, 4) == 2) return Integer.toString(drumNote(g));
+            if (group(g, 4) == 2) return "X";
         }
         return valueLabel(p, c, g);
     }
@@ -310,28 +373,34 @@ final class Pattern {
     }
 
     void save(SharedPreferences store) {
+        SharedPreferences.Editor editor = store.edit();
+        writePreferences(editor);
+        editor.apply();
+    }
+
+    void writePreferences(SharedPreferences.Editor e) {
         ByteBuffer raw = ByteBuffer.allocate(WORDS * 4);
         for (int value : values) raw.putInt(value);
-        SharedPreferences.Editor e = store.edit().putString("values.16.mix", Base64.getEncoder().encodeToString(raw.array()))
+        e.putString("values.16.synth", Base64.getEncoder().encodeToString(raw.array()))
             .putInt("pulses", pulses).putInt("root", root).putInt("scale", scale)
             .putBoolean("noteNumbers", noteNumbers).putBoolean("pathScope", pathScope)
             .putInt("density", density).putInt("beatBias", bias).putInt("rhythmPulses", rhythmPulses);
         for (int p = 0; p < PLANES; p++)
             for (int i = 0; i < MASK_WORDS; ++i) e.putLong("locks." + p + "." + i, locks[p][i]);
-        e.apply();
     }
 
     private void decode(String encoded) {
         if (encoded.isEmpty()) return;
         try {
             ByteBuffer raw = ByteBuffer.wrap(Base64.getDecoder().decode(encoded));
-            if (raw.remaining() != WORDS * 4 && raw.remaining() != GATE_BASE * 4
+            if (raw.remaining() != WORDS * 4 && raw.remaining() != BURST_BASE * 4
+                && raw.remaining() != DRUM_BASE * 4 && raw.remaining() != GATE_BASE * 4
                 && raw.remaining() != VOICE_BASE * 4 && raw.remaining() != OLD_WORDS * 4) return;
             int[] saved = new int[raw.remaining() / 4];
             for (int i = 0; i < saved.length; i++) saved[i] = raw.getInt();
-            boolean legacyTiming = saved.length != WORDS;
+            boolean legacyTiming = saved.length < DRUM_BASE;
             if (saved.length == OLD_WORDS) saved = migrate(saved);
-            else if (saved.length == GATE_BASE || saved.length == VOICE_BASE) {
+            else if (saved.length != WORDS) {
                 int[] expanded = values.clone();
                 System.arraycopy(saved, 0, expanded, 0, saved.length);
                 // 0.2.2 kept one note per group. Carry explicit remaps only, on the active engine.
@@ -413,9 +482,20 @@ final class Pattern {
         for (int c = 0; c < CELLS; ++c) if (!in(saved[GATE_BASE + c], 0, 1)) return false;
         for (int g = 0; g < GROUPS; ++g)
             for (int engine = 0; engine < VoicePatch.ENGINES; ++engine)
-                for (int field = 0; field < VoicePatch.WORDS; ++field)
+                for (int field = 0; field < VoicePatch.DEFAULTS[engine].length; ++field)
                     if (!in(saved[voiceIndex(g, engine, field)], VoicePatch.MIN[field], VoicePatch.MAX[field]))
                         return false;
+        for (int slot = 0; slot < Burst.SLOTS; ++slot) {
+            int start = burst(slot);
+            if (!in(saved[start], 1, Burst.EVENTS)) return false;
+            int previous = 0;
+            for (int i = 0; i < Burst.EVENTS; ++i) {
+                int event = start + 1 + i * 3, time = saved[event];
+                if (!in(time, i < saved[start] ? previous : 0, 999)
+                    || !in(saved[event + 1], -48, 48) || !in(saved[event + 2], 1, 200)) return false;
+                previous = time;
+            }
+        }
         return true;
     }
 

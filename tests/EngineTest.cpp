@@ -71,9 +71,10 @@ struct Fixture {
         }
     }
     void apply() { engine.configure(settings.data()); }
-    void render(int frames, bool playing = true, int pads = 0, int jump = 0, bool rewind = false, int preview = 0) {
+    void render(int frames, bool playing = true, int pads = 0, int jump = 0, bool rewind = false, int preview = 0,
+                int queue = 0) {
         pcm.resize(frames * 2);
-        engine.render(pcm.data(), frames, playing, pads, jump, rewind, display.data(), midi, preview);
+        engine.render(pcm.data(), frames, playing, pads, jump, rewind, display.data(), midi, preview, queue);
         if (playing) frame += frames;
     }
     void tick(int t) { render(t * tickFrames - frame + 1); }
@@ -234,6 +235,60 @@ int main() {
     warped.tick(36);
     check(warped.position(0, 0) == 70, "warp keeps the exact three-step loop at double rate");
 
+    Fixture burst;
+    burst.path(0, 0, 24, {0, 1});
+    burst.cell(3, 0) = trkr::firstBurst;
+    burst.group(0, 2) = 3;
+    burst.group(0, 4) = 2;
+    burst.settings[trkr::straightOffset] = 1;
+    burst.settings[trkr::gateOffset + 1] = 0;
+    int* child = burst.settings.data() + trkr::burstOffset;
+    child[0] = 2;
+    child[3] = 100;
+    child[4] = 500;
+    child[5] = 2;
+    child[6] = 50;
+    burst.apply();
+    burst.tick(0);
+    check(burst.midi.count == 1 && burst.midi.hits[0].note == 36, "burst starts from the resolved drum note");
+    burst.tick(11);
+    check(burst.midi.count == 0, "a later burst event waits for its within-visit position");
+    burst.tick(12);
+    check(burst.midi.count == 1 && burst.midi.hits[0].note == 38 && burst.midi.hits[0].velocity == 40,
+        "burst child applies its pitch and velocity independently");
+    burst.tick(35);
+    check(burst.position(0, 0) == 1 && burst.midi.count == 0, "a rest suppresses the whole burst without changing dwell");
+
+    Fixture song;
+    song.path(0, 0, 24, {0, 1, 2});
+    song.settings[trkr::straightOffset] = 1;
+    auto* score = new trkr::Song {{song.settings}, {{0, 768}, {0, 384}}, 1, false};
+    song.engine.swapSong(score);
+    song.tick(384);
+    check(song.position(0, 0) == 1 && (song.display[trkr::displaySong] & 255) == 1,
+        "song repeats continue head phase");
+    song.tick(768);
+    check(song.position(0, 0) == 0 && (song.display[trkr::displaySong] & 255) == 2,
+        "a separate row relaunches even when it uses the same pattern");
+    song.tick(1152);
+    check((song.display[trkr::displaySong] & (1 << 16)) != 0 && (song.display[0] & (int64_t(1) << 48)) == 0,
+        "a non-looping song ends at the exact final bar");
+
+    Fixture queued;
+    queued.path(0, 0, 24, {0, 1, 2});
+    auto firstPattern = queued.settings;
+    queued.path(0, 0, 24, {70, 71, 72});
+    queued.engine.swapSong(new trkr::Song {{firstPattern, queued.settings}, {{0, 768}, {1, 384}}, 2, true});
+    queued.tick(1);
+    queued.render(1, true, 0, 0, false, 0, 2);
+    queued.tick(383);
+    check((queued.display[trkr::displaySong] & 255) == 1, "queued rows wait for the bar boundary");
+    queued.tick(384);
+    check(queued.position(0, 0) == 70 && (queued.display[trkr::displaySong] & 255) == 2,
+        "queued pattern and heads switch together at the next bar");
+    queued.tick(768);
+    check(queued.position(0, 0) == 0 && (queued.display[trkr::displaySong] & 255) == 1, "loop returns to row one");
+
     Fixture cross;
     cross.path(0, 0, 24, {12, 13, 14, 15, 16});
     cross.path(0, 1, 36, {3, 9, 15, 21});
@@ -319,6 +374,26 @@ int main() {
     check(std::abs(held.pcm[330 * 2] * 2 - held.pcm[96 * 2]) < 3, "decay reaches the sustain level");
     check(held.pcm[670 * 2] > 0 && held.pcm[960 * 2] == 0, "release decays after the gate then ends");
     check(energy(shaped, 0) > 0 && held.pcm != shaped.pcm, "filter ADSR shapes the onboard signal");
+
+    for (int model = 0; model < trkr::drumModels; ++model) {
+        Fixture clean, hit;
+        for (auto* f : {&clean, &hit}) {
+            f->group(0, 0) = model;
+            f->group(0, 2) = 3;
+            f->group(0, 4) = 2;
+            f->patch(0, model, trkr::DrumNote) = 38;
+        }
+        int* tone = hit.settings.data() + trkr::drumOffset + model * trkr::drumWords;
+        const int excited[] = {19, 60, 177, 250, 120, 48, 72, 150};
+        std::copy_n(excited, trkr::drumWords, tone);
+        clean.apply();
+        hit.apply();
+        clean.render(1024, false, 1);
+        hit.render(1024, false, 1);
+        check(hit.audible() && clean.pcm != hit.pcm, "all drum engines respond to synthesis edits");
+        check(hit.midi.count == 1 && hit.midi.hits[0].note == 38,
+            "the MIDI note override is independent of drum tuning and synthesis");
+    }
 
     Fixture whole, split;
     whole.settings[0] = split.settings[0] = 127;

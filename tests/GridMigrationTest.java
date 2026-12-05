@@ -8,7 +8,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 public final class GridMigrationTest {
-    private static SharedPreferences store(Map<String, Object> data) {
+    static SharedPreferences store(Map<String, Object> data) {
         SharedPreferences.Editor editor = (SharedPreferences.Editor) Proxy.newProxyInstance(
             GridMigrationTest.class.getClassLoader(), new Class<?>[]{SharedPreferences.Editor.class},
             (self, method, args) -> {
@@ -104,14 +104,15 @@ public final class GridMigrationTest {
             check(rhythm.gate(loop[i]) == (i == 0 || i == 3 || i == 6), "3 hits across 8 cells");
         check(rhythm.gate(0) && rhythm.value(0, 255) == 127, "path fill preserves outside cells and pitch");
         rhythm.setGroup(0, 4, 2);
-        check(rhythm.label(0, 5, 0).equals("36") && rhythm.label(0, 63, 0).equals("---"),
-            "drum notation shows a General MIDI note on hits");
+        check(rhythm.label(0, 5, 0).equals("X") && rhythm.label(0, 63, 0).equals("---")
+            && rhythm.drumNote(0) == 36, "drum notation shows hit and rest while the editor resolves the note");
         rhythm.setVoice(0, 0, VoicePatch.NOTE, 58);
         rhythm.setVoice(0, 0, VoicePatch.RELEASE, 200);
         rhythm.setGroup(0, 0, 4);
-        check(rhythm.label(0, 5, 0).equals("45"), "changing engine uses its General MIDI default");
+        check(rhythm.drumNote(0) == 45, "changing engine uses its General MIDI default");
         rhythm.setGroup(0, 0, 0);
-        check(rhythm.label(0, 5, 0).equals("58"), "returning to an engine recalls its override");
+        check(rhythm.label(0, 5, 0).equals("X") && rhythm.drumNote(0) == 58,
+            "returning to an engine recalls its override without changing its hit symbol");
         rhythm.setGroup(0, 4, 0);
         check(rhythm.label(0, 63, 0).equals("---") && !rhythm.valueLabel(0, 63, 0).equals("---"),
             "pitch stays editable behind a rest");
@@ -145,6 +146,7 @@ public final class GridMigrationTest {
         check(rhythm.loopTicks(2, 3) == 36, "the timeline follows the head rate");
         rhythm.setStraight(2, 3, false);
         rhythm.setPan(0, -81);
+        rhythm.setVoice(0, 0, VoicePatch.SWEEP, 139);
         rhythm.setGroup(0, 1, 23);
         rhythm.save(store(recent));
         Pattern recalled = new Pattern(store(recent));
@@ -153,6 +155,7 @@ public final class GridMigrationTest {
         check(recalled.pan(0) == -81 && recalled.level(0) == 23, "mixer settings persist");
         check(recalled.drumNote(0) == 58 && recalled.voice(0, 0, VoicePatch.RELEASE) == 200,
             "engine edits persist");
+        check(recalled.voice(0, 0, VoicePatch.SWEEP) == 139, "drum synthesis edits persist");
         check(!recalled.straight(2, 3) && recalled.dwell(2, 3, 1) == 1152
             && recalled.loopTicks(2, 3) == 36,
             "per-head timing choice and raw capture persist");
@@ -169,6 +172,19 @@ public final class GridMigrationTest {
             "0.2.2 explicit note remaps follow the active engine and legacy defaults use the new GM map");
         check(upgraded.pan(0) == 0 && upgraded.pan(2) == 26 && upgraded.level(0) == 23,
             "older patterns retain their level and original stereo balance");
+        Map<String, Object> oldMix = new HashMap<>();
+        ByteBuffer mix = ByteBuffer.allocate(Pattern.DRUM_BASE * 4);
+        for (int i = 0; i < Pattern.DRUM_BASE; ++i) mix.putInt(rhythm.values[i]);
+        oldMix.put("values.16.mix", Base64.getEncoder().encodeToString(mix.array()));
+        Pattern from031 = new Pattern(store(oldMix));
+        check(from031.drumNote(0) == 58 && from031.pan(0) == -81 && !from031.straight(2, 3)
+            && from031.voice(0, 0, VoicePatch.SWEEP) == VoicePatch.DEFAULTS[0][VoicePatch.SWEEP],
+            "0.3.1 patches and per-head modes survive new synthesis defaults");
+        rhythm.set(3, 31, Burst.FIRST_FX + 1);
+        rhythm.values[rhythm.burst(1) + 4] = 327;
+        Pattern archived = Pattern.fromSnapshot(reopened, rhythm.snapshot());
+        check(archived.value(3, 31) == Burst.FIRST_FX + 1 && archived.values[archived.burst(1) + 4] == 327
+            && archived.locked(0, 63) && archived.rate(2, 3) == 2, "pattern snapshot includes Burst data, locks and rates");
         System.out.println("TRKR grid migration, recall and rhythm fill checks passed");
     }
 }

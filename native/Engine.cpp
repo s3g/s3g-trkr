@@ -6,10 +6,9 @@
 namespace trkr {
 namespace {
 constexpr float tau = 6.2831853f;
-constexpr std::array<float, 6> frequency {48, 177, 4180, 490, 97, 790};
-constexpr std::array<float, 6> sweepTime {.024f, .037f, .017f, .041f, .046f, .025f};
+constexpr std::array<float, drumModels> frequency {51, 176, 3011, 813, 98, 637};
 constexpr std::array<int, engineCount> gmNotes {36, 38, 42, 51, 45, 39, 36, 36};
-constexpr std::array<int, planes> limits {127, 127, 100, 4};
+constexpr std::array<int, planes> limits {127, 127, 100, firstBurst + burstSlots - 1};
 
 int scaledTicks(int ticks, int rate) {
     return std::max(1, ticks * (rate == 0 ? 2 : 1) / (rate == 2 ? 2 : 1));
@@ -18,11 +17,13 @@ int scaledTicks(int ticks, int rate) {
 
 Engine::Engine(int rate) : rate_(rate) {
     for (int i = 0; i < 128; ++i) ratios_[i] = std::exp2((i - 48) / 12.f);
+    for (int i = 0; i < sineSize; ++i) sine_[i] = std::sin(tau * i / sineSize);
     reopen(rate);
 }
 
 Engine::~Engine() {
     for (auto& g : group_) delete g.sample;
+    delete song_;
 }
 
 void Engine::reopen(int rate) {
@@ -32,10 +33,16 @@ void Engine::reopen(int rate) {
     voices_ = {};
     repeat_ = {};
     flashes_ = {};
-    for (int m = 0; m < 6; ++m) {
-        sweepDecay_[m] = std::exp(-1.f / (sweepTime[m] * rate_));
-        pitchStep_[m] = tau * frequency[m] / rate_;
-    }
+    for (int m = 0; m < drumModels; ++m) pitchStep_[m] = frequency[m] / rate_;
+    noiseSmoothing_ = 1.f - std::exp(-tau * 1900.f / rate_);
+    if (song_ && songRow_ >= 0) configure(song_->patterns[song_->rows[songRow_].pattern].data());
+}
+
+Song* Engine::swapSong(Song* next) {
+    Song* old = song_;
+    song_ = next;
+    reset();
+    return old;
 }
 
 float Engine::Envelope::held(int frames) const {
@@ -111,6 +118,8 @@ void Engine::configure(const int* words) {
     bpm_ = std::clamp(words[0], 40, 240);
     bounce_ = words[1] & 15;
     for (int c = 0; c < cells; ++c) hitsEnabled_.set(c, words[gateOffset + c] != 0);
+    for (int slot = 0; slot < burstSlots; ++slot)
+        std::copy_n(words + burstOffset + slot * burstWords, burstWords, bursts_[slot].begin());
     for (int p = 0; p < planes; ++p) {
         for (int c = 0; c < cells; ++c)
             table_[p][c] = std::clamp(words[2 + p * cells + c], 0, limits[p]);
@@ -163,6 +172,14 @@ void Engine::configure(const int* words) {
         group.cutoff = float(std::clamp(patch[Cutoff], 40, 18000));
         group.damping = 2.f - .017f * std::clamp(patch[Resonance], 0, 100);
         group.amount = .04f * std::clamp(patch[FilterAmount], -100, 100);
+        if (group.model < drumModels) {
+            const auto* tone = words + drumOffset + (g * drumModels + group.model) * drumWords;
+            auto decay = [&](int ms, int max) { return std::exp(-4605.17f / (rate_ * std::clamp(ms, 1, max))); };
+            group.drum = {ratios_[48 + std::clamp(tone[0], -48, 48)] - 1.f,
+                decay(tone[1], 1000), .01f * std::clamp(tone[2], 25, 1600),
+                .01f * std::clamp(tone[3], 0, 600) / tau, decay(tone[4], 1500),
+                .01f * std::clamp(tone[5], 0, 100), .01f * std::clamp(tone[6], 0, 100), decay(tone[7], 2000)};
+        }
         float gain = (group.output & 1) ? std::clamp(data[1], 0, 100) / 100.f : 0.f;
         float pan = (std::clamp(words[panOffset + g], -100, 100) + 100) / 200.f;
         float left = gain * (1.f - pan), right = gain * pan;
@@ -185,6 +202,13 @@ void Engine::reset() {
     tick_ = -1;
     phase_ = 0;
     seed_ = 0xf67c924bu;
+    songRow_ = queuedRow_ = -1;
+    songFinished_ = false;
+    rowEnd_ = 0;
+    resetHeads();
+}
+
+void Engine::resetHeads() {
     contacts_ = {};
     flashes_ = {};
     repeat_ = {};
@@ -195,6 +219,32 @@ void Engine::reset() {
             head.jump = -1;
             head.fresh = true;
         }
+}
+
+bool Engine::advanceSong() {
+    if (songFinished_) return false;
+    auto nextTick = tick_ + 1;
+    int next = songRow_ + 1;
+    if (queuedRow_ >= 0 && nextTick >= queueAt_) {
+        next = queuedRow_;
+        queuedRow_ = -1;
+    } else if (nextTick < rowEnd_) {
+        return true;
+    }
+    if (next >= int(song_->rows.size())) {
+        if (!song_->loop) {
+            repeat_ = {};
+            songFinished_ = true;
+            return false;
+        }
+        next = 0;
+    }
+    songRow_ = next;
+    const auto& row = song_->rows[next];
+    rowEnd_ = nextTick + row.ticks;
+    configure(song_->patterns[row.pattern].data());
+    resetHeads();
+    return true;
 }
 
 void Engine::jumpTo(int encoded) {
@@ -255,6 +305,20 @@ void Engine::hit(int g, int offset, MidiBlock& midi, bool manual, int previewCel
     if (!manual && (!strike.velocity || int(random(seed_) % 100) >= read(2))) return;
     if (!strike.velocity) strike.velocity = 100;
     repeat_[g] = {};
+    if (strike.fx >= firstBurst) {
+        const auto& burst = bursts_[strike.fx - firstBurst];
+        int count = std::clamp(burst[0], 1, burstEvents);
+        int64_t dwell = manual && previewCell >= 0 ? stepTicks : heads_[0][g].duration();
+        for (int i = 0; i < count; ++i) {
+            const auto* event = burst.data() + 1 + i * 3;
+            Strike child {strike.note, std::clamp(strike.velocity * event[2] / 100, 1, 127),
+                0, std::clamp(event[1], -48, 48)};
+            int64_t shift = dwell * rate_ * 60 * std::clamp(event[0], 0, 999) / (1000 * bpm_ * ppqn);
+            if (shift == 0) fire(g, child, offset, midi);
+            else repeat_[g][i] = {child, frame_ + shift};
+        }
+        return;
+    }
     if (strike.fx == 4)
         for (auto& voice : voices_[g]) voice.level *= .02f;
     fire(g, strike, offset, midi);
@@ -269,9 +333,10 @@ void Engine::fire(int g, Strike strike, int offset, MidiBlock& midi) {
     auto& config = group_[g];
     hits_[g] = frame_ + rate_ / 9;
     bool drum = config.mode == 2;
+    int note = std::clamp((drum ? config.drumNote : strike.note) + strike.transpose, 0, 127);
     if ((config.output & 2) && midi.count < midiCapacity)
-        midi.hits[midi.count++] = {offset, config.channel, drum ? config.drumNote : strike.note, strike.velocity};
-    if (!(config.output & 1) || (config.model >= 6 && !config.sample)) return;
+        midi.hits[midi.count++] = {offset, config.channel, note, strike.velocity};
+    if (!(config.output & 1) || (config.model >= drumModels && !config.sample)) return;
     auto& pair = voices_[g];
     auto& voice = pair[pair[0].lastAmp <= pair[1].lastAmp ? 0 : 1];
     voice = {};
@@ -284,16 +349,17 @@ void Engine::fire(int g, Strike strike, int offset, MidiBlock& midi) {
     voice.amount = config.amount;
     voice.filtered = config.cutoff < 18000.f || config.damping < 2.f || config.amount != 0.f;
     voice.noise = (uint32_t(frame_) ^ (0x9e3779b9u + g)) | 1u;
-    voice.tone2 = float((voice.noise >> 12) & 255u) * (tau / 256.f);
-    float ratio = drum ? 1.f : std::clamp(ratios_[strike.note], .0625f, 8.f);
-    if (config.model < 6) {
+    voice.modPhase = float((voice.noise >> 12) & 255u) / 256.f;
+    float ratio = std::clamp(ratios_[drum ? 48 + strike.transpose : note], .0625f, 8.f);
+    if (config.model < drumModels) {
+        voice.drum = config.drum;
         voice.step = pitchStep_[config.model] * ratio * config.tune;
         return;
     }
     voice.sample = config.sample;
     int length = int(voice.sample->stereo.size() / 2);
     int count = config.model == 7 ? std::min(config.slices, length) : 1;
-    int slice = drum ? 0 : (strike.note - 48 + 64 * count) % count;
+    int slice = drum ? 0 : (note - 48 + 64 * count) % count;
     voice.start = length * slice / count;
     voice.end = length * (slice + 1) / count;
     if (config.model == 7 && config.mode == 0) ratio = 1.f;
@@ -348,71 +414,80 @@ void Engine::filter(Voice& v, std::array<float, 2>& signal, int age) const {
     }
 }
 
+float Engine::sine(float phase) const {
+    // A one-cycle offset also covers the negative phase excursion from FM.
+    float position = (phase + 1.f) * sineSize;
+    int index = int(position);
+    float first = sine_[index & (sineSize - 1)];
+    return first + (position - index) * (sine_[(index + 1) & (sineSize - 1)] - first);
+}
+
 float Engine::drum(Voice& v, int age) {
-    float noise = float(random(v.noise) >> 8) * (2.f / 16777216.f) - 1.f;
-    v.noiseLow += .19f * (noise - v.noiseLow);
-    float high = noise - v.noiseLow;
-    float click = std::max(0.f, 1.f - 360.f * age / rate_) * high;
-    int model = v.model;
-    if ((age & 31) == 0) {
-        float bend = model == 0 ? 3.8f : model == 4 ? 1.8f : .46f;
-        float step = std::min(2.8f, v.step * (1.f + v.sweep * bend));
-        v.ds = std::sin(step);
-        v.dc = std::cos(step);
-    }
-    float sine = v.sine;
-    v.sine = sine * v.dc + v.cosine * v.ds;
-    v.cosine = v.cosine * v.dc - sine * v.ds;
-    v.tone += std::min(2.8f, v.step * .712f);
-    if (v.tone >= tau) v.tone -= tau;
-    v.tone2 += std::min(2.8f, v.step * 1.341f);
-    if (v.tone2 >= tau) v.tone2 -= tau;
-    float square = v.tone < tau * .5f ? 1.f : -1.f;
-    float ring = v.tone2 < tau * .38f ? 1.f : -1.f;
-    float signal;
-    switch (model) {
-        case 0: {
-            float thump = sine * (1.27f - .27f * sine * sine);
-            signal = .96f * thump + .28f * click + .10f * sine * v.cosine * v.sweep;
-            break;
+    const auto& drum = v.drum;
+    float carrierStep = std::min(.44f, v.step * (1.f + drum.bend * v.pitchEnvelope));
+    float modStep = std::min(.44f, carrierStep * drum.ratio);
+    float nearLimit = std::clamp((.47f - carrierStep - modStep) / (.01f + modStep), 0.f, 1.f);
+    float mod = sine(v.modPhase);
+    float tone = sine(v.phase + mod * drum.index * v.fmEnvelope * nearLimit);
+    v.phase += carrierStep;
+    v.modPhase += modStep;
+    if (v.phase >= 1.f) v.phase -= 1.f;
+    if (v.modPhase >= 1.f) v.modPhase -= 1.f;
+
+    float white = float(random(v.noise) >> 8) * (2.f / 16777216.f) - 1.f;
+    v.noiseLow += noiseSmoothing_ * (white - v.noiseLow);
+    float bright = white - v.noiseLow;
+    float impact = drum.impact * std::max(0.f, 1.f - 150.f * age / rate_);
+    float noise = drum.noise * v.noiseEnvelope;
+    v.pitchEnvelope = std::max(1.e-9f, v.pitchEnvelope * drum.bendFall);
+    v.fmEnvelope = std::max(1.e-9f, v.fmEnvelope * drum.indexFall);
+    v.noiseEnvelope = std::max(1.e-9f, v.noiseEnvelope * drum.noiseFall);
+
+    switch (v.model) {
+        case 0: return .86f * tone * (1.23f - .23f * tone * tone) + impact * bright + noise * v.noiseLow;
+        case 1: return .45f * tone * (.45f + .55f * v.fmEnvelope)
+            + noise * (bright + .44f * v.noiseLow) + impact * bright;
+        case 2: return .25f * tone * (.66f + .34f * mod * nearLimit) + (impact + noise) * bright;
+        case 3: return .62f * tone * (.55f + .45f * mod * nearLimit) + (impact + noise) * bright;
+        case 4: return .78f * tone + .12f * mod * v.fmEnvelope * nearLimit + impact * bright + noise * v.noiseLow;
+        default: {
+            int period = std::max(1, rate_ / 126);
+            float cluster = .33f;
+            if (age < 3 * period) {
+                float rise = std::max(0.f, 1.f - 1.4f * (age % period) / period);
+                cluster += .67f * rise * rise;
+            }
+            return noise * cluster * (bright + .6f * v.noiseLow) + impact * bright + .15f * tone * v.fmEnvelope;
         }
-        case 1: signal = (.60f * sine + .18f * sine * v.cosine) * v.sweep
-            + .78f * high + .27f * v.noiseLow; break;
-        case 2: signal = .69f * high + .18f * square * ring + .15f * sine * square; break;
-        case 3: signal = .48f * sine * square + .30f * square * ring + .24f * high; break;
-        case 4: signal = .87f * sine + .24f * sine * v.cosine * v.sweep + .17f * click; break;
-        case 5: {
-            int period = std::max(1, rate_ / 112);
-            float spread = age < 3 * period ? 1.f - .73f * (age % period) / period : .37f;
-            signal = spread * (.85f * high + .43f * v.noiseLow);
-            break;
-        }
-        default: signal = 0; break;
     }
-    v.sweep *= sweepDecay_[model];
-    return signal;
 }
 
 void Engine::render(int16_t* stereo, int frames, bool playing, int pads, int jump, bool rewind,
-                    int64_t* display, MidiBlock& midi, int preview) {
+                    int64_t* display, MidiBlock& midi, int preview, int queue) {
     midi.count = 0;
     if (rewind) reset();
+    if (song_ && queue > 0 && queue <= int(song_->rows.size())) {
+        queuedRow_ = queue - 1;
+        queueAt_ = tick_ < 0 ? 0 : (tick_ / (4 * ppqn) + 1) * (4 * ppqn);
+    }
+    playing = playing && !songFinished_;
     if (jump > 0 && jump <= planes * groups * cells) jumpTo(jump);
     if (!playing && preview > 0 && preview <= groups * cells)
         hit((preview - 1) / cells, 0, midi, true, (preview - 1) % cells);
     if (preview > groups * cells && preview <= groups * (cells + 1))
         fire(preview - groups * cells - 1, {48, 112, 0}, 0, midi);
-    int threshold = rate_ * 60, increment = bpm_ * ppqn;
+    int threshold = rate_ * 60;
     for (int i = 0; i < frames; ++i, ++frame_) {
         if (playing && (tick_ < 0 || phase_ >= threshold)) {
             if (tick_ >= 0) phase_ -= threshold;
-            step(pads, i, midi);
+            if (!song_ || advanceSong()) step(pads, i, midi);
+            else playing = false;
         } else if (pads) {
             for (int g = 0; g < groups; ++g)
                 if (pads & (1 << g)) hit(g, i, midi, true);
         }
         pads = 0;
-        if (playing) phase_ += increment;
+        if (playing) phase_ += bpm_ * ppqn;
         float left = 0, right = 0;
         for (int g = 0; g < groups; ++g) {
             for (auto& repeat : repeat_[g]) {
@@ -460,5 +535,7 @@ void Engine::describe(int64_t* display, bool playing) const {
     }
     for (int g = 0; g < groups; ++g)
         display[1 + displayStride * planes + g] = hits_[g] > frame_;
+    display[displaySong] = song_ ? (int64_t(song_->token) << 24) | (int(songFinished_) << 16)
+        | ((queuedRow_ + 1) << 8) | (songRow_ + 1) : 0;
 }
 }

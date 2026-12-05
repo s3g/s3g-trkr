@@ -2,7 +2,7 @@
 
 A percussion-oriented value-grid sequencer for the AYN Thor. The upper display
 shows the active plane and records touch paths. The lower display has HEAD,
-TABLE, SOUND, ENV, and MIX pages. On a single display, these controls sit
+TABLE, SOUND, ENV, MIX, and SONG pages. On a single display, these controls sit
 beside the upper grid.
 
 ## Four planes
@@ -18,7 +18,7 @@ value while other heads move.
 | Pitch / Speed / Rhythm | Shared hit mask with a stored pitch behind each cell. |
 | Velocity | Strike strength 0–127. Zero makes a rest. |
 | Chance | Probability 0–100% per sequenced hit |
-| FX | Blank, sample reverse, two or three strikes, or choke before the new hit |
+| FX | Blank, sample reverse, two or three strikes, choke, or an editable Burst |
 
 The recorded path fills its cells with the Thor Rainbow button colors:
 A red, B yellow, X blue, and Y green. Shared path cells
@@ -30,14 +30,14 @@ collisions and use the same playback clock.
 
 ## Hit mask and fills
 
-On **TABLE**, select **DRUM** to see each hit's resolved MIDI note for the
-selected group. The internal engine uses its own tuning. **NOTE** displays
+On **TABLE**, **DRUM** shows `X` on hits and `---` on rests. Choose the
+assigned MIDI note in **SOUND**. The internal engine uses its own tuning. **NOTE** displays
 the stored pitch and **SPEED** displays its playback ratio. All three show
 `---` on rests and use the same hit mask.
 
 - Tap the upper grid with TABLE open to toggle hits and rests. Hold a cell to
-  edit its value. In DRUM mode, this opens the selected engine's MIDI note
-  override. Drag to record a path on any page. On other pages, a single tap
+  edit its value. In DRUM mode, holding a cell opens SOUND. Drag to record a
+  path on any page. On other pages, a single tap
   pins the head.
 - **RANDOM** fills to **DENS** where locks permit. **BIAS** raises the weight
   of every fourth cell above its neighbors without raising the hit count.
@@ -95,6 +95,11 @@ its MIDI note override separately for each engine. **AUDITION** plays the
 current engine through its configured output, even when the selected cell
 is a rest.
 
+**ENV → HIT** edits the attack character of the six synth drums. Set pitch
+bend and sweep time, FM ratio, index and decay, impact, and noise level and
+decay. Each engine has a different body and noise mix. Edits apply to the
+next hit. The amp and filter envelopes shape the result.
+
 **MIX** gives A, B, X, and Y their own live level fader and stereo pan.
 Drag the fader vertically and the pan control horizontally. The pan control
 snaps to center. Level zero silences that group's onboard sound while MIDI
@@ -116,6 +121,49 @@ Android's document permissions.
 
 Grid values use IBM Plex Mono Medium, also used in s3g Tracker. The font
 ships with its [SIL Open Font License](assets/fonts/OFL.txt).
+
+## Patterns and songs
+
+In **SONG**, **SAVE NEW** names a snapshot of the working planes, paths and
+timing. **BANK** recalls a pattern into the working grid. **UPDATE** commits
+the current grid to the selected slot, including for song rows that use it.
+The bank, arrangement and working grid all persist on the device. Patterns
+share the active kit and project tempo.
+
+Use **+ ROW** to select a pattern from the bank. Tap a row to choose its
+pattern, bar span and number of repeats. **MOVE ↑ / ↓** reorders the selected
+row. Each repeat continues the heads' current positions. A new row starts
+the chosen pattern at its saved path starts, even when two adjacent rows
+use the same pattern. **LOOP** controls whether the arrangement repeats.
+During playback, a tap on another row queues it for the next bar. The upper
+grid follows the sounding pattern. **EXIT SONG** returns to the working grid.
+
+### Packs and backups
+
+**FILES → Generate rhythm variations** uses the current weighted or
+Euclidean fill controls to add up to four copies to the bank with different
+hit counts. It honors the scope and locked cells. **Export pattern pack**
+exports selected patterns to `.trkrpack`, optionally with the active kit
+and WAVs. Import adds new slots with fresh IDs. A bundled kit is applied
+only if you choose **Use pack kit**. When restoring a kit, sample slots
+with no bundled WAV can be relinked in SOUND.
+
+**Back up song** writes a `.trkr` archive with the working pattern, complete
+bank, song arrangement, kit, and its accessible WAVs. Opening a song backup
+requires confirmation before replacing the current project. Both files
+contain a versioned JSON manifest at `trkr.json` and optional PCM WAV files
+at `audio/A.wav` through `audio/Y.wav`. They use TRKR's pattern data and
+slot IDs. The desktop Tracker `.s3gpack` Phrase/Burst format is separate.
+
+### Bursts
+
+Hold a cell in the FX plane with TABLE open and choose a Burst from B01 to
+B08. The first four begin as double, flam, triple and roll. Edit up to eight
+events with the step ruler and the **When**, **Pitch offset** and **Velocity**
+controls. Cells referencing the same Burst slot share its timing and accents
+within the pattern. A Burst evaluates the parent hit's chance once, then
+places its events inside the trigger head's current dwell. Its events use the
+same engine and MIDI route as the parent.
 
 ## Build and test
 
@@ -148,7 +196,8 @@ Platform 34's `android.jar`:
 
 ```sh
 javac -cp "$ANDROID_JAR" -d build/pattern-test \
-  src/com/s3g/trkr/Pattern.java src/com/s3g/trkr/VoicePatch.java tests/GridMigrationTest.java
+  src/com/s3g/trkr/Pattern.java src/com/s3g/trkr/VoicePatch.java \
+  src/com/s3g/trkr/Burst.java tests/GridMigrationTest.java
 java -cp "build/pattern-test:$ANDROID_JAR" com.s3g.trkr.GridMigrationTest
 ```
 

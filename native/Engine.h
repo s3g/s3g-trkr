@@ -14,14 +14,18 @@ constexpr int gateOffset = headOffset + planes * groups * headWords;
 constexpr int drumNoteOffset = gateOffset + cells, voiceOffset = drumNoteOffset + groups;
 constexpr int engineCount = 8, voiceWords = 14;
 constexpr int panOffset = voiceOffset + groups * engineCount * voiceWords;
-constexpr int straightOffset = panOffset + groups, settingsSize = straightOffset + 1;
+constexpr int straightOffset = panOffset + groups, drumOffset = straightOffset + 1;
+constexpr int drumModels = 6, drumWords = 8, burstOffset = drumOffset + groups * drumModels * drumWords;
+constexpr int firstBurst = 5, burstSlots = 8, burstEvents = 8, burstWords = 1 + 3 * burstEvents;
+constexpr int settingsSize = burstOffset + burstSlots * burstWords;
 enum VoiceField {
     DrumNote, AmpAttack, AmpDecay, AmpSustain, AmpRelease, Gate, Tune, Cutoff,
     Resonance, FilterAmount, FilterAttack, FilterDecay, FilterSustain, FilterRelease
 };
 constexpr int displayStride = 6;
 constexpr int displayHeads = 1 + planes * displayStride + groups;
-constexpr int displaySize = displayHeads + planes, blockFrames = 192, midiCapacity = 32;
+constexpr int displaySong = displayHeads + planes;
+constexpr int displaySize = displaySong + 1, blockFrames = 192, midiCapacity = 64;
 
 struct Sample {
     int rate;
@@ -37,6 +41,14 @@ struct MidiBlock {
     int count = 0;
 };
 
+struct Song {
+    struct Row { int pattern, ticks; };
+    std::vector<std::array<int, settingsSize>> patterns;
+    std::vector<Row> rows;
+    int token = 0;
+    bool loop = true;
+};
+
 class Engine {
 public:
     explicit Engine(int rate);
@@ -45,9 +57,10 @@ public:
     Engine& operator=(const Engine&) = delete;
     void configure(const int* words);
     void render(int16_t* stereo, int frames, bool playing, int pads, int jump, bool rewind,
-                int64_t* display, MidiBlock& midi, int preview = 0);
+                int64_t* display, MidiBlock& midi, int preview = 0, int queue = 0);
     void reopen(int rate);
     Sample* swapSample(int group, Sample* sample);
+    Song* swapSong(Song* song);
 
 private:
     struct Head {
@@ -66,18 +79,24 @@ private:
         float at(int frames) const;
         bool finished(int frames) const;
     };
+    struct DrumPatch {
+        float bend = 0, bendFall = 0, ratio = 1, index = 0, indexFall = 0;
+        float impact = 0, noise = 0, noiseFall = 0;
+    };
     struct Group {
         int model = 0, output = 1, channel = 9, mode = 0, slices = 8, drumNote = 36;
         Sample* sample = nullptr;
         Envelope amplitude, filter;
+        DrumPatch drum;
         float tune = 1, cutoff = 18000, damping = 2, amount = 0;
         float left = 0, right = 0, targetLeft = 0, targetRight = 0, deltaLeft = 0, deltaRight = 0;
         int mixFrames = 0;
     };
     struct Voice {
         Envelope amplitude, filter;
-        float level = 0, lastAmp = 0, sweep = 1, step = 0, sine = 0, cosine = 1, ds = 0, dc = 1;
-        float noiseLow = 0, tone = 0, tone2 = 0;
+        DrumPatch drum;
+        float level = 0, lastAmp = 0, step = 0, phase = 0, modPhase = 0, noiseLow = 0;
+        float pitchEnvelope = 1, fmEnvelope = 1, noiseEnvelope = 1;
         float cutoff = 0, damping = 2, amount = 0, a1 = 1, a2 = 0, a3 = 0;
         std::array<float, 2> integrator1 {}, integrator2 {};
         bool filtered = false;
@@ -87,16 +106,19 @@ private:
         int start = 0, end = 0;
         double position = 0, speed = 0;
     };
-    struct Strike { int note, velocity, fx; };
+    struct Strike { int note, velocity, fx, transpose = 0; };
     struct Repeat { Strike strike {}; int64_t frame = 0; };
 
     void reset();
+    void resetHeads();
+    bool advanceSong();
     void jumpTo(int encoded);
     void step(int pads, int offset, MidiBlock& midi);
     void hit(int group, int offset, MidiBlock& midi, bool manual, int previewCell = -1);
     void fire(int group, Strike strike, int offset, MidiBlock& midi);
     std::array<float, 2> sound(Voice& voice);
     float drum(Voice& voice, int age);
+    float sine(float phase) const;
     void filter(Voice& voice, std::array<float, 2>& signal, int age) const;
     Envelope envelope(const int* data, int start) const;
     void describe(int64_t* display, bool playing) const;
@@ -111,11 +133,19 @@ private:
     std::array<std::array<Head, groups>, planes> heads_ {};
     std::array<Group, groups> group_ {};
     std::array<std::array<Voice, 2>, groups> voices_ {};
-    std::array<std::array<Repeat, 2>, groups> repeat_ {};
+    std::array<std::array<Repeat, burstEvents>, groups> repeat_ {};
+    std::array<std::array<int, burstWords>, burstSlots> bursts_ {};
     std::array<std::bitset<cells>, planes> contacts_ {};
     std::array<std::array<int64_t, cells>, planes> flashes_ {};
     std::array<int64_t, groups> hits_ {};
     std::array<float, 128> ratios_ {};
-    std::array<float, 6> sweepDecay_ {}, pitchStep_ {};
+    static constexpr int sineSize = 2048;
+    std::array<float, sineSize> sine_ {};
+    std::array<float, drumModels> pitchStep_ {};
+    float noiseSmoothing_ = 0;
+    Song* song_ = nullptr;
+    int songRow_ = -1, queuedRow_ = -1;
+    int64_t rowEnd_ = 0, queueAt_ = 0;
+    bool songFinished_ = false;
 };
 }

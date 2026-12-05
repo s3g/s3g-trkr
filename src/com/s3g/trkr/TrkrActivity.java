@@ -26,6 +26,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.Toast;
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -36,7 +37,7 @@ import java.util.concurrent.Executors;
 
 public final class TrkrActivity extends Activity implements DisplayManager.DisplayListener {
     private static final int LOAD_WAV = 100;
-    static final int HEAD = 0, TABLE = 1, SOUND = 2, ENVELOPE = 3, MIXER = 4;
+    static final int HEAD = 0, TABLE = 1, SOUND = 2, ENVELOPE = 3, MIXER = 4, SONG = 5;
     private SharedPreferences store;
     private DisplayManager displays;
     private Presentation lower;
@@ -55,20 +56,23 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     private final long[] scratch = new long[Pattern.DISPLAY_WORDS];
     Pattern pattern;
     TrkrAudio audio;
+    SongDesk song;
     int group, plane, cell, page, editVersion, zoomX, zoomY;
-    boolean jumpArmed, zoom, filterPage;
+    boolean jumpArmed, zoom;
+    int envelopePage;
 
     private final Runnable update = new Runnable() {
         @Override public void run() {
             if (!visible) return;
             long visits = readout[Pattern.DISPLAY_HEADS + plane];
             audio.readDisplay(readout, scratch);
+            song.observe(readout[Pattern.DISPLAY_SONG]);
             if (page == HEAD && visits != readout[Pattern.DISPLAY_HEADS + plane]) {
                 if (deck != null) deck.invalidate();
                 else fallback.invalidate();
             }
             long now = SystemClock.uptimeMillis();
-            if (stickHeld && now >= nextValueEdit) {
+            if (stickHeld && !song.active() && now >= nextValueEdit) {
                 int delta = 0;
                 if (Math.abs(stickX) > .48f) delta = stickX > 0 ? 1 : -1;
                 else if (Math.abs(stickY) > .48f) delta = stickY < 0 ? 5 : -5;
@@ -97,6 +101,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         pattern = new Pattern(store);
         if (state != null) sampleTarget = state.getInt("sampleTarget");
         audio = new TrkrAudio(getSystemService(AudioManager.class), pattern);
+        song = new SongDesk(this, store, files, ui);
         displays = getSystemService(DisplayManager.class);
         LinearLayout main = new LinearLayout(this);
         main.setOrientation(LinearLayout.HORIZONTAL);
@@ -221,6 +226,44 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         invalidateControls();
     }
 
+    void resetSongReadout() {
+        Arrays.fill(readout, 0);
+        ++editVersion;
+        invalidateControls();
+    }
+
+    void loadPattern(Pattern next) {
+        audio.playing = false;
+        audio.rewind();
+        pattern = next;
+        edited();
+    }
+
+    void restoreProject(Pattern next, File[] media, String libraryKey, String libraryState) {
+        SharedPreferences.Editor editor = store.edit().putString(libraryKey, libraryState);
+        next.writePreferences(editor);
+        for (int g = 0; g < media.length; ++g) {
+            if (media[g] == null) editor.remove("wav." + g);
+            else editor.putString("wav." + g, Uri.fromFile(media[g]).toString());
+        }
+        editor.apply();
+        audio.playing = false;
+        audio.rewind();
+        pattern = next;
+        ++editVersion;
+        audio.change(pattern);
+        for (int g = 0; g < media.length; ++g) {
+            ++sampleGeneration[g];
+            audio.setSample(g, 0);
+            if (media[g] == null) {
+                sampleName[g] = pattern.group(g, 0) >= VoicePatch.SYNTHS ? "RELINK WAV" : "";
+            } else {
+                load(g, Uri.fromFile(media[g]), false);
+            }
+        }
+        invalidateControls();
+    }
+
     void selectPlane(int next) {
         plane = next % Pattern.PLANES;
         invalidateControls();
@@ -328,14 +371,20 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     void chooseCellValue(int p, int address, int g) {
         if (p == 0 && pattern.group(g, 4) == 2) {
-            if (g == group) chooseVoiceField(VoicePatch.NOTE);
+            page = SOUND;
+            invalidateControls();
             return;
         }
         if (p == 3) {
-            dialog().setTitle("Cell FX").setSingleChoiceItems(Pattern.FX, pattern.value(p, address), (d, i) -> {
-                pattern.set(p, address, i);
-                edited();
+            String[] effects = Pattern.FX.clone();
+            for (int slot = 0; slot < Burst.SLOTS; ++slot) effects[Burst.FIRST_FX + slot] += " · " + Burst.NAMES[slot];
+            dialog().setTitle("Cell FX").setSingleChoiceItems(effects, pattern.value(p, address), (d, i) -> {
                 d.dismiss();
+                if (i >= Burst.FIRST_FX) BurstEditor.show(this, address, i - Burst.FIRST_FX);
+                else {
+                    pattern.set(p, address, i);
+                    edited();
+                }
             }).setNegativeButton("Cancel", null).show();
             return;
         }
@@ -376,7 +425,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             .show();
     }
 
-    private android.widget.Spinner tableChoice(LinearLayout parent, String label, String[] items, int selection) {
+    android.widget.Spinner tableChoice(LinearLayout parent, String label, String[] items, int selection) {
         android.widget.TextView title = new android.widget.TextView(this);
         title.setText(label);
         parent.addView(title);
@@ -397,6 +446,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     void togglePlay() {
+        if (page == SONG || song.active()) { song.togglePlay(); return; }
         audio.playing = !audio.playing;
         if (!audio.playing) audio.midi.silence();
         invalidateControls();
@@ -414,6 +464,10 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == SongDesk.SAVE_ARCHIVE || request == SongDesk.OPEN_ARCHIVE) {
+            song.result(request, result == RESULT_OK && data != null ? data.getData() : null);
+            return;
+        }
         if (request != LOAD_WAV || result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         try {
@@ -431,7 +485,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                 Wav wav = Wav.read(getContentResolver().openInputStream(uri));
                 long sample = TrkrAudio.prepareSample(wav.rate, wav.stereo);
                 if (sample == 0) throw new IOException("Sample could not be prepared");
-                String name = sampleTitle(uri);
+                String name = "file".equals(uri.getScheme()) ? new File(uri.getPath()).getName() : sampleTitle(uri);
                 ui.post(() -> {
                     if (destroyed || generation != sampleGeneration[g]) {
                         TrkrAudio.discardSample(sample);
@@ -543,9 +597,9 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         d.show();
     }
 
-    private AlertDialog.Builder dialog() { return new AlertDialog.Builder(this); }
+    AlertDialog.Builder dialog() { return new AlertDialog.Builder(this); }
 
-    private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
+    void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
 
     private void clearController() {
         selectHeld = selectChord = stickHeld = auditionHeld = false;
@@ -589,6 +643,16 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                 }
             }
             return true;
+        }
+        if (page == SONG) {
+            switch (code) {
+                case KeyEvent.KEYCODE_DPAD_UP: if (down) song.moveCursor(song.cursor - 1); return true;
+                case KeyEvent.KEYCODE_DPAD_DOWN: if (down) song.moveCursor(song.cursor + 1); return true;
+                case KeyEvent.KEYCODE_DPAD_CENTER:
+                case KeyEvent.KEYCODE_ENTER: if (first) song.chooseRow(song.cursor); return true;
+                case KeyEvent.KEYCODE_BUTTON_L2:
+                case KeyEvent.KEYCODE_BUTTON_R2: return true;
+            }
         }
         switch (code) {
             case KeyEvent.KEYCODE_BUTTON_START:
@@ -635,6 +699,11 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         stickY = event.getAxisValue(MotionEvent.AXIS_Y);
         int dx = Math.round(event.getAxisValue(MotionEvent.AXIS_HAT_X));
         int dy = Math.round(event.getAxisValue(MotionEvent.AXIS_HAT_Y));
+        if (page == SONG) {
+            if (dy != hatY && dy != 0) song.moveCursor(song.cursor + dy);
+            hatY = dy;
+            return true;
+        }
         if (dx != hatX && dx != 0) move(dx, 0, event.getEventTime(), true);
         if (dy != hatY && dy != 0) move(0, dy, event.getEventTime(), true);
         hatX = dx;
