@@ -33,9 +33,9 @@ button, input {
 
 button { cursor: pointer; text-align: left; }
 button:hover { background: #2a3342; }
-button:disabled { cursor: wait; opacity: .55; }
+button:disabled { cursor: default; opacity: .55; }
 button:focus-visible, input:focus-visible { outline: 2px solid #8bd7ec; outline-offset: 2px; }
-input[type="file"] { min-width: 0; max-width: 100%; }
 #code { width: 11rem; letter-spacing: .14em; }
 #status { min-height: 1.5em; color: #96dfc6; }
-#status.error { color: #ffb0a6; }
+#status.error, #issues { color: #ffb0a6; }
+#issues { max-height: 9rem; padding-left: 1.5rem; overflow: auto; overflow-wrap: anywhere; }

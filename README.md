@@ -197,10 +197,17 @@ when multiple Android devices are attached.
 
 Download a complete song backup, the saved pattern bank, or the original
 WAV assigned to any head. WAV downloads and uploads preserve existing cue
-markers. Send a `.trkr`, `.trkrpack`, or `.wav` back to TRKR, then pick it
-under **Web sharing → Received files**. Choose a head for a WAV or follow
-the regular archive import prompt. Received files stay in the inbox until
-discarded or sharing stops. Use **Stop sharing** on the Thor to end the
+markers. **Choose files** sends one or more `.trkr`, `.trkrpack`, or
+`.wav` files. **Choose folder** sends supported files from the folder and
+its subfolders. The transfer inbox shows the source folders and holds up
+to 64 files or 256 MiB.
+
+On the Thor, open **Web sharing → Received files** and choose a head for a
+WAV or follow the archive import prompt. If the inbox contains WAVs,
+**SOUND → LOAD WAV** shows them for the selected head. **Browse device**
+opens the Android file picker. Received files stay in the inbox until
+discarded or sharing stops. **Clear inbox** frees space while keeping
+loaded samples and imported projects. Use **Stop sharing** to end the
 session, and `python3 scripts/usb-share.py --close` to remove the ADB
 forwarding rule from your computer.
 

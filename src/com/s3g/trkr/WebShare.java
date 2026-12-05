@@ -41,8 +41,8 @@ import java.util.concurrent.TimeUnit;
 final class WebShare implements AutoCloseable {
     static final int PORT = 37354;
     static final long WAV_LIMIT = 14L * 1024 * 1024;
-    private static final long ARCHIVE_LIMIT = 64L * 1024 * 1024, INBOX_LIMIT = 96L * 1024 * 1024;
-    private static final int INBOX_FILES = 8;
+    private static final long ARCHIVE_LIMIT = 64L * 1024 * 1024, INBOX_LIMIT = 256L * 1024 * 1024;
+    private static final int INBOX_FILES = 64;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     interface Download {
@@ -51,16 +51,19 @@ final class WebShare implements AutoCloseable {
 
     static final class Received {
         final File file;
-        final String name;
+        final String name, folder, uploadId;
         final long bytes;
 
-        Received(File file, String name, long bytes) {
+        Received(File file, String name, String folder, String uploadId, long bytes) {
             this.file = file;
             this.name = name;
+            this.folder = folder;
+            this.uploadId = uploadId;
             this.bytes = bytes;
         }
 
         boolean wav() { return name.toLowerCase(Locale.ROOT).endsWith(".wav"); }
+        String label() { return folder.isEmpty() ? name : name + "  ·  " + folder; }
     }
 
     final String code = String.format(Locale.ROOT, "%08d", RANDOM.nextInt(100_000_000));
@@ -229,19 +232,26 @@ final class WebShare implements AutoCloseable {
             respond(out, "411 Length Required", "Choose a file to send.");
             return;
         }
-        String name;
+        String name, folder;
         try {
             name = URLDecoder.decode(headers.getOrDefault("x-trkr-name", ""), "UTF-8").trim();
+            folder = URLDecoder.decode(headers.getOrDefault("x-trkr-folder", ""), "UTF-8");
         } catch (IllegalArgumentException invalid) {
-            name = "";
+            respond(out, "400 Bad Request", "Invalid filename or folder.");
+            return;
         }
+        String uploadId = headers.getOrDefault("x-trkr-upload-id", "");
         String extension = name.toLowerCase(Locale.ROOT);
         boolean wav = extension.endsWith(".wav");
-        if (headers.containsKey("transfer-encoding") || length < 12 || name.length() > 100
+        if (headers.containsKey("transfer-encoding") || length < 12 || name.getBytes(StandardCharsets.UTF_8).length > 255
                 || name.startsWith(".") || name.contains("/") || name.contains("\\")
                 || name.chars().anyMatch(Character::isISOControl)
                 || !(wav || extension.endsWith(".trkr") || extension.endsWith(".trkrpack"))) {
             respond(out, "400 Bad Request", "Choose a .trkr, .trkrpack, or .wav file with a valid filename.");
+            return;
+        }
+        if (!validFolder(folder) || (!uploadId.isEmpty() && !uploadId.matches("[0-9a-f-]{36}"))) {
+            respond(out, "400 Bad Request", "Invalid folder or upload ID.");
             return;
         }
         if (length > (wav ? WAV_LIMIT : ARCHIVE_LIMIT)) {
@@ -254,29 +264,55 @@ final class WebShare implements AutoCloseable {
         }
         File temp = null;
         try {
-            if (!hasSpace(length)) {
-                respond(out, "409 Conflict", "The inbox is full. Discard received files on the Thor.");
-                return;
-            }
             client.setSoTimeout(15_000);
-            temp = File.createTempFile("trkr-usb-in-", ".tmp", cache);
-            try (OutputStream file = new FileOutputStream(temp)) {
-                byte[] buffer = new byte[32768];
+            if (alreadyReceived(uploadId)) {
+                // Drain a retried payload before acknowledging the original staging.
                 for (long remaining = length; remaining > 0;) {
-                    int count = in.read(buffer, 0, (int) Math.min(remaining, buffer.length));
-                    if (count < 0) throw new EOFException("Upload ended early.");
-                    file.write(buffer, 0, count);
-                    remaining -= count;
+                    long skipped = in.skip(remaining);
+                    if (skipped == 0) {
+                        if (in.read() < 0) throw new EOFException("Upload ended early.");
+                        skipped = 1;
+                    }
+                    remaining -= skipped;
                 }
-            }
-            if (addReceived(new Received(temp, name, length))) {
+            } else {
+                if (!hasSpace(length)) {
+                    respond(out, "507 Insufficient Storage", "The inbox is full. Clear space in Received files on the Thor.");
+                    return;
+                }
+                temp = File.createTempFile("trkr-usb-in-", ".tmp", cache);
+                try (OutputStream file = new FileOutputStream(temp)) {
+                    byte[] buffer = new byte[32768];
+                    for (long remaining = length; remaining > 0;) {
+                        int count = in.read(buffer, 0, (int) Math.min(remaining, buffer.length));
+                        if (count < 0) throw new EOFException("Upload ended early.");
+                        file.write(buffer, 0, count);
+                        remaining -= count;
+                    }
+                }
+                if (!addReceived(new Received(temp, name, folder, uploadId, length))) return;
                 temp = null;
-                respond(out, "201 Created", name);
             }
         } finally {
             if (temp != null) temp.delete();
             uploading.release();
         }
+        respond(out, "201 Created", name);
+    }
+
+    private static boolean validFolder(String folder) {
+        if (folder.isEmpty()) return true;
+        if (folder.getBytes(StandardCharsets.UTF_8).length > 1024 || folder.contains("\\")
+                || folder.chars().anyMatch(Character::isISOControl)) return false;
+        for (String part : folder.split("/", -1))
+            if (part.isEmpty() || part.equals(".") || part.equals("..")) return false;
+        return true;
+    }
+
+    private synchronized boolean alreadyReceived(String uploadId) {
+        if (uploadId.isEmpty()) return false;
+        for (Received file : inbox) if (file.uploadId.equals(uploadId)) return true;
+        return false;
     }
 
     private synchronized boolean hasSpace(long bytes) {

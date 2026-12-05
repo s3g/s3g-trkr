@@ -33,12 +33,16 @@
       </section>
       <form id="upload">
         <h2>Send to TRKR</h2>
-        <label for="file">Song, pattern pack, or PCM WAV</label>
         <div class="row">
-          <input id="file" type="file" accept=".trkr,.trkrpack,.wav" required>
-          <button type="submit">Send</button>
+          <input id="files" type="file" accept=".trkr,.trkrpack,.wav" multiple hidden>
+          <input id="folder" type="file" webkitdirectory multiple hidden>
+          <button type="button" id="choose-files">Choose files</button>
+          <button type="button" id="choose-folder">Choose folder</button>
+          <button type="submit" id="send" disabled>Send</button>
         </div>
+        <p id="selection">.trkr, .trkrpack, and .wav</p>
         <p>Open SONG → FILES → Web sharing → Received files on the Thor.</p>
+        <ul id="issues" hidden></ul>
       </form>
     </div>
     <p id="status" role="status"></p>

@@ -413,11 +413,35 @@ final class SongDesk {
     }
 
     private void receivedFiles() {
-        List<WebShare.Received> inbox = share.received();
+        WebShare current = share;
+        List<WebShare.Received> inbox = current.received();
         if (inbox.isEmpty()) { owner.toast("No received files"); return; }
-        String[] names = inbox.stream().map(file -> file.name).toArray(String[]::new);
+        String[] names = inbox.stream().map(WebShare.Received::label).toArray(String[]::new);
         owner.dialog().setTitle("Received files").setItems(names, (d, which) -> receivedFile(inbox.get(which)))
+            .setNeutralButton("Clear inbox", (d, w) -> owner.dialog().setTitle("Clear inbox?")
+                .setMessage("Remove " + inbox.size() + " received files. Imported songs, patterns and WAVs are kept.")
+                .setPositiveButton("Clear inbox", (confirm, action) -> files.execute(() -> inbox.forEach(current::discard)))
+                .setNegativeButton("Cancel", null).show())
             .setNegativeButton("Done", null).show();
+    }
+
+    void chooseWav(int group, Runnable browseDevice) {
+        List<WebShare.Received> wavs = new ArrayList<>();
+        if (share != null) {
+            for (WebShare.Received file : share.received()) if (file.wav()) wavs.add(file);
+        }
+        if (wavs.isEmpty()) {
+            browseDevice.run();
+            return;
+        }
+        String[] names = wavs.stream().map(WebShare.Received::label).toArray(String[]::new);
+        owner.dialog().setTitle("Received WAVs · " + Pattern.PADS[group])
+            .setItems(names, (d, which) -> {
+                WebShare.Received received = wavs.get(which);
+                owner.loadSharedSample(group, received.file, received.name);
+            })
+            .setNeutralButton("Browse device", (d, w) -> browseDevice.run())
+            .setNegativeButton("Cancel", null).show();
     }
 
     private void receivedFile(WebShare.Received received) {

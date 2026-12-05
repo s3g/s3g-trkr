@@ -471,7 +471,12 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     void loadSample() {
-        sampleTarget = group;
+        int target = group;
+        song.chooseWav(target, () -> browseSample(target));
+    }
+
+    private void browseSample(int target) {
+        sampleTarget = target;
         Intent chooser = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         chooser.setType("audio/*");
         chooser.addCategory(Intent.CATEGORY_OPENABLE);

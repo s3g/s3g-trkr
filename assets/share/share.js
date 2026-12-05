@@ -4,7 +4,14 @@ const pairing = document.querySelector("#pair");
 const transfers = document.querySelector("#transfers");
 const status = document.querySelector("#status");
 const upload = document.querySelector("#upload");
-const fileInput = document.querySelector("#file");
+const fileInput = document.querySelector("#files");
+const folderInput = document.querySelector("#folder");
+const chooseFiles = document.querySelector("#choose-files");
+const chooseFolder = document.querySelector("#choose-folder");
+const send = document.querySelector("#send");
+const selection = document.querySelector("#selection");
+const issues = document.querySelector("#issues");
+let selected = [], skipped = 0;
 let token = sessionStorage.getItem("trkr-usb") || "";
 
 function notice(message, failure = false) {
@@ -26,7 +33,9 @@ async function request(path, options = {}) {
   const response = await fetch(path, { ...options, headers });
   if (!response.ok) {
     if (response.status === 401) paired("");
-    throw new Error(await response.text() || "Transfer failed.");
+    const failure = new Error(await response.text() || "Transfer failed.");
+    failure.status = response.status;
+    throw failure;
   }
   return response;
 }
@@ -70,19 +79,85 @@ for (const button of document.querySelectorAll("[data-file]")) {
   }));
 }
 
-upload.addEventListener("submit", event => {
+function updateSelection() {
+  send.disabled = !selected.length;
+  send.textContent = selected.length > 1 ? "Send " + selected.length + " files" : "Send";
+  selection.textContent = selected.length === 1 ? selected[0].path
+    : selected.length ? selected.length + " files selected" : ".trkr, .trkrpack, and .wav";
+}
+
+function select(input, otherInput) {
+  otherInput.value = "";
+  selected = [];
+  issues.replaceChildren();
+  issues.hidden = true;
+  for (const file of input.files) {
+    if (!/\.(trkr|trkrpack|wav)$/i.test(file.name)) continue;
+    const path = file.webkitRelativePath || file.name;
+    selected.push({ file, path, id: crypto.randomUUID() });
+  }
+  updateSelection();
+  skipped = input.files.length - selected.length;
+  if (!selected.length) notice("No supported files in this selection.", true);
+  else notice(skipped ? "Skipped " + skipped + " unsupported " + (skipped === 1 ? "file." : "files.") : "");
+}
+
+chooseFiles.addEventListener("click", () => fileInput.click());
+chooseFolder.hidden = !("webkitdirectory" in folderInput);
+chooseFolder.addEventListener("click", () => folderInput.click());
+fileInput.addEventListener("change", () => select(fileInput, folderInput));
+folderInput.addEventListener("change", () => select(folderInput, fileInput));
+
+upload.addEventListener("submit", async event => {
   event.preventDefault();
-  const file = fileInput.files[0];
-  if (!file) return;
-  perform(event.submitter, "Sending " + file.name + "…", async () => {
-    await request("/upload", {
-      method: "POST",
-      headers: { "X-TRKR-Name": encodeURIComponent(file.name) },
-      body: file
-    });
-    fileInput.value = "";
-    notice(file.name + " is ready in Received files on the Thor.");
-  });
+  if (send.disabled) return;
+  send.disabled = chooseFiles.disabled = chooseFolder.disabled = true;
+  issues.replaceChildren();
+  issues.hidden = true;
+  let sent = 0, failed = 0, next = 0;
+  let paused = "";
+  try {
+    for (; next < selected.length; ++next) {
+      const { file, path, id } = selected[next];
+      const folder = path.slice(0, Math.max(0, path.lastIndexOf("/")));
+      notice("Sending " + (next + 1) + " of " + selected.length + " · " + path);
+      try {
+        await request("/upload", {
+          method: "POST",
+          headers: {
+            "X-TRKR-Name": encodeURIComponent(file.name),
+            "X-TRKR-Folder": encodeURIComponent(folder),
+            "X-TRKR-Upload-ID": id
+          },
+          body: file
+        });
+        ++sent;
+      } catch (failure) {
+        if (failure instanceof TypeError || [401, 409, 500, 507].includes(failure.status)) {
+          paused = failure instanceof TypeError ? "Check sharing on the Thor and reconnect." : failure.message;
+          break;
+        }
+        const issue = document.createElement("li");
+        issue.textContent = path + " · " + failure.message;
+        issues.append(issue);
+        ++failed;
+      }
+    }
+  } finally {
+    selected = selected.slice(next);
+    if (!selected.length) {
+      fileInput.value = "";
+      folderInput.value = "";
+    }
+    chooseFiles.disabled = chooseFolder.disabled = false;
+    updateSelection();
+    issues.hidden = !failed;
+  }
+  let message = sent + (sent === 1 ? " file ready" : " files ready") + " in Received files on the Thor.";
+  if (skipped) message += " " + skipped + " unsupported " + (skipped === 1 ? "file skipped." : "files skipped.");
+  if (failed) message += " " + failed + " could not be sent.";
+  if (paused) message += " " + selected.length + " still queued. " + paused;
+  notice(message, Boolean(failed || paused));
 });
 
 if (token) {
