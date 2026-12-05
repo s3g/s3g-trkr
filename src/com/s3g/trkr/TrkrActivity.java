@@ -1,12 +1,21 @@
 package com.s3g.trkr;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Presentation;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.hardware.display.DisplayManager;
 import android.media.AudioManager;
+import android.media.midi.MidiDeviceInfo;
+import android.media.midi.MidiInputPort;
+import android.media.midi.MidiManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Display;
 import android.view.InputDevice;
@@ -16,26 +25,58 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
+import android.widget.Toast;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Random;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class TrkrActivity extends Activity implements DisplayManager.DisplayListener {
+    private static final int LOAD_WAV = 100;
     private SharedPreferences store;
     private DisplayManager displays;
     private Presentation lower;
-    private LinearLayout main;
     private TrkrView grid, fallback, deck;
-    private boolean shown, bridgeHeld, thinKey, bloomKey, thinAxis, bloomAxis;
-    private int bridgeSource = -1;
-    private int hatX, hatY;
-    final long[] readout = new long[6];
-    private final long[] scratch = new long[6];
+    private boolean visible, selectHeld, selectChord, stickHeld, auditionHeld, destroyed;
+    private int hatX, hatY, lastDx, lastDy, sampleTarget, midiChoice;
+    private boolean lastWasHat;
+    private float stickX, stickY;
+    private long lastMove, nextValueEdit, nextStatus;
+    private final Random random = new Random();
+    private final Handler ui = new Handler();
+    private final ExecutorService files = Executors.newSingleThreadExecutor();
+    private final int[] sampleGeneration = new int[Pattern.GROUPS];
+    final String[] sampleName = {"", "", "", ""};
+    final long[] readout = new long[Pattern.DISPLAY_WORDS];
+    private final long[] scratch = new long[Pattern.DISPLAY_WORDS];
     Pattern pattern;
     TrkrAudio audio;
-    int lane, row, column, page;
+    int group, plane, cell, page, editVersion;
+    boolean jumpArmed;
 
     private final Runnable update = new Runnable() {
         @Override public void run() {
-            if (!shown) return;
+            if (!visible) return;
             audio.readDisplay(readout, scratch);
+            long now = SystemClock.uptimeMillis();
+            if (stickHeld && now >= nextValueEdit) {
+                int delta = 0;
+                if (Math.abs(stickX) > .48f) delta = stickX > 0 ? 1 : -1;
+                else if (Math.abs(stickY) > .48f) delta = stickY < 0 ? 5 : -5;
+                if (delta != 0) {
+                    adjust(delta);
+                    nextValueEdit = now + 115;
+                }
+            }
+            if (now >= nextStatus) {
+                audio.reclaimSamples();
+                if (deck != null) deck.invalidate();
+                else fallback.invalidate();
+                nextStatus = now + 250;
+            }
             grid.invalidate();
             grid.postDelayed(this, 16);
         }
@@ -43,13 +84,15 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        hideBars(getWindow());
+        immersive(getWindow());
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
-        store = getSharedPreferences("pattern", MODE_PRIVATE);
+        // Keep the original tracker’s preferences available to its APK.
+        store = getSharedPreferences("planes-v1", MODE_PRIVATE);
         pattern = new Pattern(store);
+        if (state != null) sampleTarget = state.getInt("sampleTarget");
         audio = new TrkrAudio(getSystemService(AudioManager.class), pattern);
         displays = getSystemService(DisplayManager.class);
-        main = new LinearLayout(this);
+        LinearLayout main = new LinearLayout(this);
         main.setOrientation(LinearLayout.HORIZONTAL);
         main.setBackgroundColor(TrkrView.BACK);
         grid = new TrkrView(this, this, true);
@@ -57,38 +100,49 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         main.addView(grid, new LinearLayout.LayoutParams(0, -1, 3));
         main.addView(fallback, new LinearLayout.LayoutParams(0, -1, 2));
         setContentView(main);
+        for (int g = 0; g < Pattern.GROUPS; g++) {
+            String uri = store.getString("wav." + g, "");
+            if (!uri.isEmpty()) load(g, Uri.parse(uri), false);
+        }
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putInt("sampleTarget", sampleTarget);
+        super.onSaveInstanceState(state);
     }
 
     @Override protected void onStart() {
         super.onStart();
-        shown = true;
-        displays.registerDisplayListener(this, null);
+        visible = true;
+        displays.registerDisplayListener(this, ui);
         refreshDisplay();
         grid.post(update);
         audio.foreground(true);
     }
 
     @Override protected void onStop() {
-        shown = false;
+        visible = false;
         grid.removeCallbacks(update);
         displays.unregisterDisplayListener(this);
         dismissDisplay();
-        resetGestures();
+        clearController();
         audio.foreground(false);
         super.onStop();
     }
 
     @Override protected void onDestroy() {
+        destroyed = true;
+        files.shutdown();
         audio.close();
         super.onDestroy();
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (focused) hideBars(getWindow());
+        if (focused) immersive(getWindow());
     }
 
-    private static void hideBars(Window window) {
+    private static void immersive(Window window) {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
             | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
@@ -102,21 +156,21 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     private void refreshDisplay() {
-        if (!shown || lower != null) return;
+        if (lower != null || !visible) return;
         for (Display display : displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) {
             if (display.getDisplayId() == Display.DEFAULT_DISPLAY || !display.isValid()) continue;
             Presentation candidate = new Presentation(this, display) {
                 @Override protected void onCreate(Bundle state) {
                     super.onCreate(state);
-                    hideBars(getWindow());
+                    immersive(getWindow());
                     deck = new TrkrView(getContext(), TrkrActivity.this, false);
                     setContentView(deck);
                 }
                 @Override public boolean dispatchKeyEvent(KeyEvent event) {
-                    return handleKey(event) || super.dispatchKeyEvent(event);
+                    return key(event) || super.dispatchKeyEvent(event);
                 }
                 @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
-                    return handleMotion(event) || super.dispatchGenericMotionEvent(event);
+                    return motion(event) || super.dispatchGenericMotionEvent(event);
                 }
             };
             candidate.setOnDismissListener(dialog -> {
@@ -124,14 +178,14 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                     lower = null;
                     deck = null;
                     fallback.setVisibility(View.VISIBLE);
-                    resetGestures();
+                    clearController();
                 }
             });
             try {
                 candidate.show();
                 lower = candidate;
                 fallback.setVisibility(View.GONE);
-                Log.i("TRKR", "Controls on display " + display.getDisplayId());
+                Log.i("TRKR", "Value plane controls on display " + display.getDisplayId());
                 return;
             } catch (WindowManager.InvalidDisplayException unavailable) {
                 candidate.dismiss();
@@ -155,119 +209,264 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     void edited() {
+        ++editVersion;
         audio.change(pattern);
         pattern.save(store);
         invalidateControls();
     }
 
-    void select(int nextLane, int nextRow) {
-        lane = Math.max(0, Math.min(3, nextLane));
-        row = Math.max(0, Math.min(pattern.get(lane, column) - 1, nextRow));
+    void selectPlane(int next) {
+        plane = next % Pattern.PLANES;
         invalidateControls();
     }
 
-    void selectColumn(int next) {
-        column = next % 3;
-        select(lane, row);
-    }
-
-    void adjust(int field, int amount) {
-        pattern.adjust(lane, field, amount);
-        select(lane, row);
+    void adjust(int amount) {
+        pattern.set(plane, cell, pattern.value(plane, cell) + amount);
         edited();
     }
 
-    void toggleCell() {
-        pattern.toggle(lane, column, row);
+    void fill(boolean euclid, boolean shuffle) {
+        pattern.fill(plane, group, euclid, shuffle ? random : null);
         edited();
     }
 
     void togglePlay() {
         audio.playing = !audio.playing;
+        if (!audio.playing) audio.midi.silence();
         invalidateControls();
     }
 
-    private void pad(int target) {
-        if (bridgeHeld) {
-            if (bridgeSource < 0) bridgeSource = target;
-            else audio.bridge = 1 + bridgeSource * Pattern.LANES + target;
-        } else {
-            audio.playPad(target);
-            select(target, row);
+    void loadSample() {
+        sampleTarget = group;
+        Intent chooser = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        chooser.setType("audio/*");
+        chooser.addCategory(Intent.CATEGORY_OPENABLE);
+        chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try { startActivityForResult(chooser, LOAD_WAV); }
+        catch (android.content.ActivityNotFoundException unavailable) { toast("No file picker"); }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != LOAD_WAV || result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        try {
+            getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException temporary) {
+            toast("This provider grants access for this session only");
         }
-        invalidateControls();
+        load(sampleTarget, uri, true);
     }
 
-    private void updateChance() {
-        boolean bloom = bloomKey || bloomAxis;
-        boolean thin = thinKey || thinAxis;
-        audio.chanceOffset = bloom == thin ? 0 : (bloom ? 25 : -35);
-        grid.invalidate();
+    private void load(int g, Uri uri, boolean selected) {
+        int generation = ++sampleGeneration[g];
+        files.execute(() -> {
+            try {
+                Wav wav = Wav.read(getContentResolver().openInputStream(uri));
+                long sample = TrkrAudio.prepareSample(wav.rate, wav.stereo);
+                if (sample == 0) throw new IOException("Sample could not be prepared");
+                String name = sampleTitle(uri);
+                ui.post(() -> {
+                    if (destroyed || generation != sampleGeneration[g]) {
+                        TrkrAudio.discardSample(sample);
+                        return;
+                    }
+                    audio.setSample(g, sample);
+                    sampleName[g] = name;
+                    if (selected) {
+                        if (pattern.group(g, 0) < 6) pattern.setGroup(g, 0, 6);
+                        store.edit().putString("wav." + g, uri.toString()).apply();
+                        edited();
+                    } else invalidateControls();
+                });
+            } catch (IOException | SecurityException failure) {
+                ui.post(() -> {
+                    if (destroyed || generation != sampleGeneration[g]) return;
+                    if (selected) toast(failure.getMessage());
+                    else {
+                        sampleName[g] = "RELINK WAV";
+                        invalidateControls();
+                    }
+                });
+            }
+        });
     }
 
-    private void resetGestures() {
-        bridgeHeld = thinKey = bloomKey = thinAxis = bloomAxis = false;
-        bridgeSource = -1;
+    private String sampleTitle(Uri uri) {
+        String column = android.provider.OpenableColumns.DISPLAY_NAME;
+        try (android.database.Cursor cursor = getContentResolver().query(uri, new String[]{column}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && cursor.getString(0) != null) return cursor.getString(0);
+        } catch (RuntimeException ignored) {}
+        return "WAV LOADED";
+    }
+
+    void chooseEngine() {
+        int g = group;
+        dialog().setTitle("Engine " + Pattern.PADS[g])
+            .setSingleChoiceItems(Pattern.MODELS, pattern.group(g, 0), (choice, index) -> {
+                pattern.setGroup(g, 0, index);
+                edited();
+                choice.dismiss();
+            }).setNegativeButton("Cancel", null).show();
+    }
+
+    void chooseMidiPort() {
+        MidiManager manager = getSystemService(MidiManager.class);
+        if (manager == null) { toast("Android MIDI is unavailable"); return; }
+        Iterable<MidiDeviceInfo> devices = Build.VERSION.SDK_INT >= 33
+            ? manager.getDevicesForTransport(MidiManager.TRANSPORT_MIDI_BYTE_STREAM)
+            : Arrays.asList(manager.getDevices());
+        List<MidiDeviceInfo> targets = new ArrayList<>();
+        List<Integer> ports = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        names.add("Disconnect");
+        for (MidiDeviceInfo device : devices) {
+            String name = device.getProperties().getString(MidiDeviceInfo.PROPERTY_NAME, "MIDI");
+            for (MidiDeviceInfo.PortInfo port : device.getPorts()) {
+                if (port.getType() != MidiDeviceInfo.PortInfo.TYPE_INPUT) continue;
+                targets.add(device);
+                ports.add(port.getPortNumber());
+                names.add(name + " / " + (port.getName().isEmpty() ? (port.getPortNumber() + 1) : port.getName()));
+            }
+        }
+        dialog().setTitle(targets.isEmpty() ? "No MIDI destinations" : "MIDI destination")
+            .setItems(names.toArray(new String[0]), (choice, index) -> {
+                int request = ++midiChoice;
+                if (index == 0) { audio.midi.disconnect(); return; }
+                manager.openDevice(targets.get(index - 1), device -> {
+                    if (device == null) { if (!destroyed) toast("MIDI device unavailable"); return; }
+                    if (!destroyed && request == midiChoice) {
+                        MidiInputPort port = device.openInputPort(ports.get(index - 1));
+                        if (port != null) {
+                            audio.midi.connect(device, port, names.get(index));
+                            return;
+                        }
+                        toast("MIDI port is busy");
+                    }
+                    try { device.close(); } catch (IOException ignored) {}
+                }, ui);
+            }).setNegativeButton("Cancel", null).show();
+    }
+
+    void choosePulses() {
+        chooseNumber("Euclidean pulses", Pattern.CELLS, pattern.pulses, value -> {
+            pattern.pulses = value;
+            edited();
+        });
+    }
+
+    void chooseLevel() {
+        int g = group;
+        chooseNumber("Group " + Pattern.PADS[g] + " level", 100, pattern.group(g, 1), value -> {
+            pattern.setGroup(g, 1, value);
+            edited();
+        });
+    }
+
+    private void chooseNumber(String title, int max, int value, java.util.function.IntConsumer apply) {
+        android.widget.SeekBar bar = new android.widget.SeekBar(this);
+        bar.setMax(max);
+        bar.setProgress(value);
+        bar.setContentDescription(title);
+        AlertDialog d = dialog().setTitle(title + " · " + value).setView(bar)
+            .setPositiveButton("Apply", (choice, which) -> apply.accept(bar.getProgress()))
+            .setNegativeButton("Cancel", null).create();
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar seekBar, int progress, boolean fromUser) {
+                d.setTitle(title + " · " + progress);
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar seekBar) {}
+        });
+        d.show();
+    }
+
+    private AlertDialog.Builder dialog() { return new AlertDialog.Builder(this); }
+
+    private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
+
+    private void clearController() {
+        selectHeld = selectChord = stickHeld = auditionHeld = false;
+        stickX = stickY = 0;
         hatX = hatY = 0;
-        audio.bridge = 0;
-        updateChance();
+    }
+
+    private void move(int dx, int dy, long time, boolean hat) {
+        if (time - lastMove < 45 && dx == lastDx && dy == lastDy && hat != lastWasHat) return;
+        lastMove = time;
+        lastDx = dx;
+        lastDy = dy;
+        lastWasHat = hat;
+        int x = Math.max(0, Math.min(Pattern.COLS - 1, cell % Pattern.COLS + dx));
+        int y = Math.max(0, Math.min(Pattern.ROWS - 1, cell / Pattern.COLS + dy));
+        cell = y * Pattern.COLS + x;
+        invalidateControls();
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
-        return handleKey(event) || super.dispatchKeyEvent(event);
+        return key(event) || super.dispatchKeyEvent(event);
     }
 
-    private boolean handleKey(KeyEvent event) {
+    private boolean key(KeyEvent event) {
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
-        boolean pressed = down && event.getRepeatCount() == 0;
-        switch (event.getKeyCode()) {
-            case KeyEvent.KEYCODE_BUTTON_START:
-            case KeyEvent.KEYCODE_SPACE: if (pressed) togglePlay(); return true;
-            case KeyEvent.KEYCODE_BUTTON_SELECT:
-            case KeyEvent.KEYCODE_DPAD_CENTER:
-            case KeyEvent.KEYCODE_ENTER: if (pressed) toggleCell(); return true;
-            case KeyEvent.KEYCODE_BUTTON_A: if (pressed) pad(0); return true;
-            case KeyEvent.KEYCODE_BUTTON_B: if (pressed) pad(1); return true;
-            case KeyEvent.KEYCODE_BUTTON_X: if (pressed) pad(2); return true;
-            case KeyEvent.KEYCODE_BUTTON_Y: if (pressed) pad(3); return true;
-            case KeyEvent.KEYCODE_DPAD_UP: if (down) select(lane, row - 1); return true;
-            case KeyEvent.KEYCODE_DPAD_DOWN: if (down) select(lane, row + 1); return true;
-            case KeyEvent.KEYCODE_DPAD_LEFT: if (down) select(lane - 1, row); return true;
-            case KeyEvent.KEYCODE_DPAD_RIGHT: if (down) select(lane + 1, row); return true;
-            case KeyEvent.KEYCODE_BUTTON_L1: if (pressed) selectColumn(column + 1); return true;
-            case KeyEvent.KEYCODE_BUTTON_R1:
-                if (pressed) bridgeHeld = true;
-                if (!down) {
-                    bridgeHeld = false;
-                    bridgeSource = -1;
-                    audio.bridge = 0;
+        boolean first = down && event.getRepeatCount() == 0;
+        int code = event.getKeyCode();
+        int g = code == KeyEvent.KEYCODE_BUTTON_A ? 0 : code == KeyEvent.KEYCODE_BUTTON_B ? 1
+            : code == KeyEvent.KEYCODE_BUTTON_X ? 2 : code == KeyEvent.KEYCODE_BUTTON_Y ? 3 : -1;
+        if (g >= 0) {
+            if (first) {
+                if (selectHeld) { selectChord = true; selectPlane(g); }
+                else {
+                    group = g;
+                    if (auditionHeld) audio.playPad(g);
+                    invalidateControls();
                 }
-                grid.invalidate();
+            }
+            return true;
+        }
+        switch (code) {
+            case KeyEvent.KEYCODE_BUTTON_START:
+            case KeyEvent.KEYCODE_SPACE: if (first) togglePlay(); return true;
+            case KeyEvent.KEYCODE_BUTTON_SELECT:
+                if (first) { selectHeld = true; selectChord = false; }
+                else if (!down && selectHeld) {
+                    if (!selectChord && !event.isCanceled()) selectPlane(plane + 1);
+                    selectHeld = false;
+                }
                 return true;
-            case KeyEvent.KEYCODE_BUTTON_L2: thinKey = down; updateChance(); return true;
-            case KeyEvent.KEYCODE_BUTTON_R2: bloomKey = down; updateChance(); return true;
+            case KeyEvent.KEYCODE_BUTTON_L1: stickHeld = down; nextValueEdit = 0; return true;
+            case KeyEvent.KEYCODE_BUTTON_R1: auditionHeld = down; return true;
+            case KeyEvent.KEYCODE_BUTTON_R2:
+                if (first) { audio.jump(plane, group, cell); invalidateControls(); }
+                return true;
+            case KeyEvent.KEYCODE_BUTTON_L2:
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+                if (first) { pattern.pin(plane, group, cell, Pattern.PPQN); edited(); }
+                return true;
+            case KeyEvent.KEYCODE_DPAD_UP: if (down) move(0, -1, event.getEventTime(), false); return true;
+            case KeyEvent.KEYCODE_DPAD_DOWN: if (down) move(0, 1, event.getEventTime(), false); return true;
+            case KeyEvent.KEYCODE_DPAD_LEFT: if (down) move(-1, 0, event.getEventTime(), false); return true;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: if (down) move(1, 0, event.getEventTime(), false); return true;
             default: return false;
         }
     }
 
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
-        return handleMotion(event) || super.dispatchGenericMotionEvent(event);
+        return motion(event) || super.dispatchGenericMotionEvent(event);
     }
 
-    private boolean handleMotion(MotionEvent event) {
+    private boolean motion(MotionEvent event) {
         if (!event.isFromSource(InputDevice.SOURCE_JOYSTICK) || event.getAction() != MotionEvent.ACTION_MOVE)
             return false;
-        thinAxis = Math.max(event.getAxisValue(MotionEvent.AXIS_LTRIGGER),
-            event.getAxisValue(MotionEvent.AXIS_BRAKE)) > .5f;
-        bloomAxis = Math.max(event.getAxisValue(MotionEvent.AXIS_RTRIGGER),
-            event.getAxisValue(MotionEvent.AXIS_GAS)) > .5f;
-        int nextX = Math.round(event.getAxisValue(MotionEvent.AXIS_HAT_X));
-        int nextY = Math.round(event.getAxisValue(MotionEvent.AXIS_HAT_Y));
-        if (nextX != 0 && nextX != hatX) select(lane + nextX, row);
-        if (nextY != 0 && nextY != hatY) select(lane, row + nextY);
-        hatX = nextX;
-        hatY = nextY;
-        updateChance();
+        stickX = event.getAxisValue(MotionEvent.AXIS_X);
+        stickY = event.getAxisValue(MotionEvent.AXIS_Y);
+        int dx = Math.round(event.getAxisValue(MotionEvent.AXIS_HAT_X));
+        int dy = Math.round(event.getAxisValue(MotionEvent.AXIS_HAT_Y));
+        if (dx != hatX && dx != 0) move(dx, 0, event.getEventTime(), true);
+        if (dy != hatY && dy != 0) move(0, dy, event.getEventTime(), true);
+        hatX = dx;
+        hatY = dy;
         return true;
     }
 }

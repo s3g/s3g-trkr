@@ -1,33 +1,72 @@
 # s3g TRKR
 
-A four-lane polymetric sound tracker for the AYN Thor. The top display shows the
-tracker. The lower touchscreen edits the selected lane, and the controls move
-beside the grid when Android exposes a single display.
+A percussion-oriented value-grid sequencer for the AYN Thor. The upper display
+shows the active plane. The lower display has head, grid, table, and sound
+pages. On a single display, the controls sit beside the upper grid.
 
-## Prototype 0.1
+## Four planes
 
-- **PATTERN** edits the independently looping HIT, LEVEL, and ROUTE columns.
-  HIT plays a drum, LEVEL sets the accent, and ROUTE opens or closes outgoing
-  routes on its current row. Each column supports 1–16 rows.
-- **ROUTES** sets the chance and delay in transport steps for each destination.
-  An arrival plays the destination lane at its current position and can continue
-  for one more hop. Coincident arrivals coalesce, and an authored or played hit
-  takes priority over an arrival on the same lane and step.
-- **SOUND** selects any of six synthesized drum models per lane and sets its
-  level. The pattern and lane settings persist locally.
-- **Thor controls** use Start to play or pause, the D-pad to move, Select to
-  toggle the selected cell, ABXY to play the lanes, and L1 to cycle columns.
-  Hold R1 and press a source and a destination button to open a temporary bridge.
-  L2 and R2 reduce or raise the chance of enabled routes while held.
+Each plane has a table of 30 values and four independent heads. Heads sharing
+an ABXY letter form a group. A visit by the Pitch/Speed head triggers the group
+and takes a snapshot of its current Velocity, Chance, and FX values. A pinned
+pitch head repeats its value once per beat at 1×. A pinned modifier holds its
+value while other heads move.
 
-Playback starts with a factory pattern at 124 BPM. A pad hit while stopped
-auditions the drum. A pad hit while running can also travel. The upper display
-shows authored hits in amber, arrivals in mint and pending arrivals in violet.
+| Plane | Cell meaning |
+| --- | --- |
+| Pitch / Speed | MIDI note or playback ratio, with MIDI note 48 at 1× |
+| Velocity | Strike strength 0–127. Zero makes a rest. |
+| Chance | Probability 0–100% per sequenced hit |
+| FX | Blank, sample reverse, two or three strikes, or choke before the new hit |
+
+Set each plane to **Bounce** or **Cross**. A new shared cell between moving
+heads flashes. Bounce reverses those heads on their paths. Cross leaves their
+directions alone. Positions are taken from the audio clock and the flash uses
+the existing cell bounds.
+
+## Play and edit
+
+- **Start** plays or pauses. **Select** cycles planes, or hold **Select** and
+  press **A/B/X/Y** to choose a plane directly. **ABXY** alone selects the head
+  group. **R1 + ABXY** plays a hit using that group's current values.
+- The **D-pad** moves the edit cursor. **L1 + left stick** changes the value
+  one unit horizontally or five units vertically. **L2** pins at the cursor.
+  **R2** jumps to the cursor. A jump to a stored path cell resumes from that
+  cell. An off-path jump reads the cell for one dwell, then rejoins the path.
+- On the upper grid or lower **GRID** page, drag to record up to 64 cell visits
+  in order. Tap once to pin. On the pitch plane, a pin tap also auditions with
+  the current linked values. Press **JUMP** on HEAD to make the next tap a jump
+  instead of replacing the path.
+- On **HEAD**, choose **SNAP** to space captured visits evenly, or **WARP** to
+  map their original timing and release into the selected 1, 2, or 4 bars.
+  Playback runs on a 96-tick-per-quarter-note grid. The selected head has a
+  half, normal, or double rate. **REWIND** restores the saved path starts.
+- On **TABLE**, edit values or lock cells against fills. Pitch fill and shuffle
+  use the selected root and scale. The Euclidean fill visits unique cells in
+  the selected head's path, or row order when the head is pinned. It distributes
+  accents on Velocity, gates on Chance, repeats on FX, or octave accents on Pitch.
+
+## Sound and MIDI
+
+Each group can play a synthesized kick, snare, hat, metal, tom or clap. **SAMPLE**
+loads one WAV per group. **SLICE** reads 2–16 equal regions from that WAV,
+addressed by note relative to 48. Its Pitch mode keeps slices at their original
+rate, and Speed mode applies the ratio in the cell. **LOAD WAV** accepts mono
+or stereo 16-bit PCM WAV, 8–96 kHz, up to 30 seconds, through the Android file
+picker.
+
+Set each group's output to **INT**, **MIDI**, or **BOTH**. Choose a MIDI
+destination and channel on SOUND. MIDI notes carry the raw pitch and velocity
+from the same resolved strike used by the internal engine. A separate output
+thread sends MIDI 1.0 note ons and offs. It uses the AudioTrack frame clock
+for timing when available. The MIDI port is selected per session.
+
+Patterns persist locally. WAV references use Android's document permissions.
+The earlier tracker build's preferences reside in a separate store.
 
 ## Build and test
 
-Use CMake, JDK 17, Android platform and build tools 34, and NDK 30.0.16248370.
-There are no Gradle or runtime dependencies outside the Android platform.
+Use CMake, JDK 17, Android Platform and Build Tools 34, and NDK 30.0.16248370.
 
 ```sh
 cmake -S . -B build/host -DCMAKE_BUILD_TYPE=Release
@@ -37,31 +76,24 @@ bash scripts/build-apk.sh
 adb install -r build/s3g-trkr.apk
 ```
 
-The APK uses the package ID `com.s3g.trkr`. Keep the generated local key in
-`.debug/` to sign later updates to the same installation.
+Keep the generated key in `.debug/` to sign updates to `com.s3g.trkr`.
+The C++ core renders 192-frame stereo blocks on the existing urgent-priority
+AudioTrack worker. TRKR requests the fast track and starts the Thor's regular
+speaker mixer at the previously measured 960-frame target. Use
+`adb logcat -s TRKR TRKR-audio` for display assignment, the negotiated stream,
+buffer, underruns, render deadline misses, and the render p99 bucket.
 
-## Thor audio
+The portable WAV reader check can also be run with JDK 17:
 
-The native C++ renderer owns the sample clock and processes 192-frame blocks.
-An urgent-priority worker keeps PCM16 stereo AudioTrack warm while the app is
-foregrounded and requests the low-latency mode at the device sample rate.
-It starts at two device bursts when Android grants the fast track. The
-Thor's regular speaker mixer uses a 960-frame starting target at 48 kHz
-because a 768-frame target produced underruns. The worker expands the
-buffer if Android reports new underruns. The tracker display follows the
-AudioTrack playback position.
+```sh
+javac -d build/java-test src/com/s3g/trkr/Wav.java tests/WavTest.java
+java -cp build/java-test com.s3g.trkr.WavTest
+```
 
-`adb logcat -s TRKR TRKR-audio` reports the display assignment, actual stream
-configuration, route, underruns and a 50 µs-bucketed render p99. Render p99 and
-buffer duration are separate from measured button-to-sound latency.
-
-The initial Thor speaker check on Android 13 sustained 36 seconds of the factory
-pattern at 48 kHz and 960 frames, with zero reported underruns, zero missed
-4 ms render deadlines, and a render p99 at or below 100 µs in each logged
-window. Both screens were verified, including gamepad key injection on the
-upper display and touch on the lower display. Physical button-to-sound
-latency and headphone and USB output still need measurement.
-
-The first build covers synthesized drums, local playback and route performance.
-Sample and slice engines, external MIDI, tempo editing and Imprint capture are
-planned for subsequent builds.
+The first 0.2.0 Thor run verified both displays and live path drawing. The
+built-in speaker route at 48 kHz and 960 frames logged over 80 seconds of
+playback, zero underruns, zero render deadline misses, and p99 at or below
+150 µs in the reported five-second windows. Host checks cover collision
+timing, independent heads, pause and jump, stereo sample reads, WAV decoding,
+and the event data shared with MIDI. External MIDI timing, document-picker
+import, and physical button-to-sound latency still need dedicated device tests.

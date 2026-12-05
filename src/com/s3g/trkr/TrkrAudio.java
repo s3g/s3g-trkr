@@ -4,6 +4,7 @@ import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
+import android.media.AudioTimestamp;
 import android.media.AudioTrack;
 import android.os.Build;
 import android.os.Process;
@@ -11,6 +12,8 @@ import android.util.Log;
 
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.locks.LockSupport;
 
 final class TrkrAudio {
@@ -23,20 +26,28 @@ final class TrkrAudio {
     private static native void destroy(long handle);
     private static native void reopen(long handle, int rate);
     private static native void configure(long handle, int[] settings);
+    static native long prepareSample(int rate, short[] pcm);
+    private static native long swapSample(long handle, int group, long sample);
+    private static native void freeSample(long sample);
+    static void discardSample(long sample) { freeSample(sample); }
     private static native void render(long handle, short[] pcm, boolean playing,
-                                      int pads, int chance, int bridge, long[] display);
+                                      int pads, int jump, boolean rewind, long[] display, int[] midi);
 
     private final Thread worker;
     private final int systemBurst;
     private final AtomicInteger pads = new AtomicInteger();
+    private final AtomicInteger jump = new AtomicInteger();
+    private final AtomicBoolean rewind = new AtomicBoolean();
+    private final AtomicLongArray incoming = new AtomicLongArray(Pattern.GROUPS);
+    private final AtomicLongArray retired = new AtomicLongArray(Pattern.GROUPS);
+    final MidiOut midi = new MidiOut();
     private volatile int[] pendingSettings;
     private volatile boolean active, closed;
     volatile boolean playing;
-    volatile int chanceOffset, bridge;
     volatile int rate, bufferFrames, underruns, p99Micros, deadlineMisses;
     volatile boolean fast;
     volatile String error = "";
-    private final long[] published = new long[6];
+    private final long[] published = new long[Pattern.DISPLAY_WORDS];
     private volatile int revision;
 
     TrkrAudio(AudioManager manager, Pattern initial) {
@@ -56,18 +67,30 @@ final class TrkrAudio {
 
     void change(Pattern pattern) { pendingSettings = pattern.values.clone(); }
     void playPad(int lane) { pads.getAndUpdate(mask -> mask | (1 << lane)); }
+    void jump(int plane, int group, int cell) {
+        jump.set(1 + (plane * Pattern.GROUPS + group) * Pattern.CELLS + cell);
+    }
+    void rewind() { rewind.set(true); midi.silence(); }
+    void setSample(int group, long sample) {
+        freeSample(incoming.getAndSet(group, sample));
+        if (closed) freeSample(incoming.getAndSet(group, 0));
+    }
+    void reclaimSamples() {
+        for (int g = 0; g < Pattern.GROUPS; ++g) freeSample(retired.getAndSet(g, 0));
+    }
     void foreground(boolean enabled) {
         if (!enabled) {
             playing = false;
             pads.set(0);
-            chanceOffset = 0;
-            bridge = 0;
+            jump.set(0);
+            midi.silence();
         }
         active = enabled;
         LockSupport.unpark(worker);
     }
     void close() {
         closed = true;
+        midi.close();
         LockSupport.unpark(worker);
     }
 
@@ -87,7 +110,7 @@ final class TrkrAudio {
     private void run() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
         short[] pcm = new short[BLOCK * 2];
-        long[][] history = new long[HISTORY][6];
+        long[][] history = new long[HISTORY][Pattern.DISPLAY_WORDS];
         long handle = create(48000);
         int failures = 0;
         try {
@@ -113,6 +136,8 @@ final class TrkrAudio {
                 }
             }
         } finally {
+            reclaimSamples();
+            for (int g = 0; g < Pattern.GROUPS; ++g) freeSample(incoming.getAndSet(g, 0));
             destroy(handle);
         }
     }
@@ -175,6 +200,9 @@ final class TrkrAudio {
         int lastTunedUnderruns = 0;
         long playbackEpoch = 0, previousHead = 0;
         long peakNs = 0;
+        int[] events = new int[129];
+        AudioTimestamp stamp = new AudioTimestamp();
+        boolean timed = false;
         Log.i(TAG, "Started rate=" + rate + " burstHint=" + systemBurst + " buffer="
             + bufferFrames + " capacity=" + capacity + " prime=" + primed + " fast=" + fast);
         while (active && !closed) {
@@ -183,14 +211,31 @@ final class TrkrAudio {
                 configure(handle, settings);
                 applied = settings;
             }
+            for (int g = 0; g < Pattern.GROUPS; ++g) {
+                if (retired.get(g) != 0 || incoming.get(g) == 0) continue;
+                long sample = incoming.getAndSet(g, 0);
+                if (sample != 0) retired.set(g, swapSample(handle, g, sample));
+            }
             long[] display = history[blocks % HISTORY];
             long then = System.nanoTime();
-            render(handle, pcm, playing, pads.getAndSet(0), chanceOffset, bridge, display);
+            render(handle, pcm, playing, pads.getAndSet(0), jump.getAndSet(0), rewind.getAndSet(false),
+                display, events);
             long elapsed = System.nanoTime() - then;
             peakNs = Math.max(peakNs, elapsed);
             histogram[(int) Math.min(histogram.length - 1, elapsed / 50_000)]++;
             ++measured;
             if (elapsed > 1_000_000_000L * BLOCK / rate) ++deadlineMisses;
+            if ((blocks & 31) == 0) timed = track.getTimestamp(stamp);
+            if (events[0] > 0) {
+                long startFrame = primed + (long) blocks * BLOCK;
+                long frameOnClock = timed ? stamp.framePosition : playbackEpoch + previousHead;
+                long base = timed ? stamp.nanoTime : System.nanoTime();
+                for (int e = 0; e < events[0]; ++e) {
+                    int index = 1 + 4 * e;
+                    long time = base + (startFrame + events[index] - frameOnClock) * 1_000_000_000L / rate;
+                    midi.submit(time, events[index + 1], events[index + 2], events[index + 3]);
+                }
+            }
             int written = 0;
             while (written < pcm.length && active && !closed) {
                 int result = track.write(pcm, written, pcm.length - written, AudioTrack.WRITE_BLOCKING);
@@ -232,7 +277,7 @@ final class TrkrAudio {
                         ? (int) ((peakNs + 999) / 1000) : (bucket + 1) * 50;
                     Log.i(TAG, "Stats p99BucketUs=" + p99Micros + " misses=" + deadlineMisses
                         + " underruns=" + underruns + " buffer=" + bufferFrames
-                        + " tick=" + (display[0] & 0xffffffffL) + " pending=" + display[1]);
+                        + " tick=" + (display[0] & 0xffffffffL) + " midiDrops=" + midi.dropped);
                     window = now;
                     measured = 0;
                     peakNs = 0;

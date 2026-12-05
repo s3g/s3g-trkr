@@ -1,53 +1,56 @@
 package com.s3g.trkr;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 
 final class TrkrView extends View {
-    static final int BACK = 0xff101719;
-    private static final int PANEL = 0xff1b272a, GRID = 0xff2b3a3c, OFF = 0xff688083;
-    private static final int TEXT = 0xffe2efed, MINT = 0xffa8f3d6, AMBER = 0xffffbf6b;
-    private static final int VIOLET = 0xffc9a4ed;
-    private static final int[] LANE_COLORS = {AMBER, 0xff8bdbec, MINT, VIOLET};
-    private static final String[] PAGES = {"PATTERN", "ROUTES", "SOUND"};
-    private static final String[] NUMBERS = {"01", "02", "03", "04", "05", "06", "07", "08",
-        "09", "10", "11", "12", "13", "14", "15", "16"};
-    private static final int GRID_X = 64, GRID_STEP = 218, ROW_Y = 116, ROW_STEP = 23;
+    static final int BACK = 0xff131614;
+    private static final int PANEL = 0xff1d231e, LINE = 0xff3a453b, DIM = 0xffa4b1a5;
+    private static final int TEXT = 0xffeaf0e5, HIT = 0xffd8f1a6, COLLISION = 0xff53683a;
+    private static final int[] COLORS = {0xffabebc1, 0xfff5b181, 0xffbfc9f5, 0xffefd980};
+    private static final String[] PAGES = {"HEAD", "GRID", "TABLE", "SOUND"};
+    private static final String[] RATES = {"½×", "1×", "2×"};
     private final TrkrActivity owner;
-    private final boolean score;
-    private final int width;
+    private final boolean upper;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private float scale = 1, originX, originY;
-    private String meter = "";
-    private int meterRate, meterBuffer, meterUnderruns, meterP99;
-    private boolean meterFast;
-    private long priorTick = Long.MIN_VALUE;
-    private int priorPending = -1;
-    private String transportLine = "";
+    private final int[] path = new int[Pattern.POINTS];
+    private final long[] time = new long[Pattern.POINTS];
+    private final long[] collided = new long[Pattern.CELLS];
+    private final String[] labels = new String[Pattern.CELLS];
+    private int capturePlane, captureGroup, count, capturePointer = -1;
+    private int lastPlane = -1, lastGroup = -1, lastEdit = -1, lastCollisionPlane = -1;
+    private int previousMask;
+    private boolean captureJump;
+    private float scale, x0, y0, previousX, previousY;
+    private long previousTime;
+    private int lastBpm, lastBeat = -1, lastBuffer, lastRate, lastXruns, lastP99;
+    private String status = "", meter = "";
 
-    TrkrView(Context context, TrkrActivity owner, boolean score) {
+    TrkrView(Context context, TrkrActivity owner, boolean upper) {
         super(context);
         this.owner = owner;
-        this.score = score;
-        width = score ? 960 : 620;
+        this.upper = upper;
         paint.setTypeface(Typeface.create("monospace", Typeface.NORMAL));
         setBackgroundColor(BACK);
-        setContentDescription(score ? "s3g TRKR tracker grid" : "s3g TRKR controls");
+        setContentDescription(upper ? "TRKR four-plane value grid" : "TRKR head, table and sound controls");
     }
 
     @Override protected void onDraw(Canvas canvas) {
+        int width = upper ? 960 : 620;
         scale = Math.min(getWidth() / (float) width, getHeight() / 540f);
-        originX = (getWidth() - width * scale) / 2;
-        originY = (getHeight() - 540 * scale) / 2;
+        x0 = (getWidth() - width * scale) / 2;
+        y0 = (getHeight() - 540 * scale) / 2;
         canvas.save();
-        canvas.translate(originX, originY);
+        canvas.translate(x0, y0);
         canvas.scale(scale, scale);
-        if (score) drawScore(canvas);
-        else drawDeck(canvas);
+        if (upper) drawUpper(canvas);
+        else drawLower(canvas);
         canvas.restore();
     }
 
@@ -56,232 +59,367 @@ final class TrkrView extends View {
         c.drawRect(x, y, x + w, y + h, paint);
     }
 
-    private void label(Canvas c, String value, float x, float y, int size, int color) {
-        paint.setColor(color);
-        paint.setTextSize(size);
-        c.drawText(value, x, y, paint);
-    }
-
-    private void box(Canvas c, float x, float y, float w, float h, int color) {
+    private void box(Canvas c, float x, float y, float w, float h, int color, float stroke) {
         paint.setColor(color);
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(1.5f);
+        paint.setStrokeWidth(stroke);
         c.drawRect(x, y, x + w, y + h, paint);
         paint.setStyle(Paint.Style.FILL);
     }
 
-    private void button(Canvas c, String value, int x, int y, int w, int h, boolean selected) {
-        fill(c, x, y, w, h, selected ? MINT : PANEL);
-        if (!selected) box(c, x, y, w, h, GRID);
-        paint.setTextSize(19);
-        label(c, value, x + (w - paint.measureText(value)) / 2, y + h / 2f + 7,
-            19, selected ? BACK : TEXT);
+    private void text(Canvas c, String text, float x, float y, float size, int color) {
+        paint.setColor(color);
+        paint.setTextSize(size);
+        c.drawText(text, x, y, paint);
     }
 
-    private void drawScore(Canvas c) {
-        Pattern p = owner.pattern;
+    private void centered(Canvas c, String text, float x, float y, float width, float size, int color) {
+        paint.setTextSize(size);
+        text(c, text, x + (width - paint.measureText(text)) / 2, y, size, color);
+    }
+
+    private void button(Canvas c, String title, int x, int y, int w, int h, boolean active) {
+        fill(c, x, y, w, h, active ? HIT : PANEL);
+        if (!active) box(c, x, y, w, h, LINE, 1);
+        centered(c, title, x, y + h * .5f + 6, w, w < 124 ? 15 : 17, active ? BACK : TEXT);
+    }
+
+    private void drawUpper(Canvas c) {
+        int p = owner.plane;
+        Pattern pattern = owner.pattern;
         TrkrAudio audio = owner.audio;
-        long[] state = owner.readout;
-        label(c, "s3g TRKR", 24, 37, 28, MINT);
-        fill(c, 24, 49, 912, 1, GRID);
-        long tick = state[0] & 0xffffffffL;
-        boolean running = (state[0] >>> 48) != 0;
-        if (state[0] != priorTick || state[1] != priorPending) {
-            priorTick = state[0];
-            priorPending = (int) state[1];
-            transportLine = "124 BPM   STEP " + tick + "   IN FLIGHT " + state[1];
+        text(c, "s3g TRKR", 24, 41, 32, TEXT);
+        int beat = (int) ((owner.readout[0] & 0xffffffffL) + Pattern.PPQN - 1) / Pattern.PPQN;
+        if (beat != lastBeat || lastBpm != pattern.tempo()) {
+            lastBeat = beat;
+            lastBpm = pattern.tempo();
+            status = lastBpm + " BPM   BEAT " + Math.max(1, beat);
         }
-        label(c, transportLine, 575, 35, 16, TEXT);
-        if (audio.chanceOffset != 0)
-            label(c, audio.chanceOffset > 0 ? "BLOOM +25" : "THIN -35", 187, 35, 16, AMBER);
-        if (audio.bridge != 0) label(c, "BRIDGE OPEN", 326, 35, 16, MINT);
-        label(c, Pattern.COLUMNS[owner.column], 24, 105, 11, OFF);
-        for (int lane = 0; lane < Pattern.LANES; ++lane) {
-            float x = GRID_X + lane * GRID_STEP;
-            fill(c, x, 64, GRID_STEP - 4, 44, lane == owner.lane ? GRID : PANEL);
-            label(c, Pattern.PADS[lane], x + 13, 92, 21, LANE_COLORS[lane]);
-            label(c, Pattern.MODELS[p.get(lane, 6)], x + 40, 92, 19, TEXT);
-            long read = state[lane + 2];
-            for (int col = 0; col < 3; ++col) {
-                int pos = (int) (read >>> (col * 4)) & 15;
-                int end = p.get(lane, col);
-                float pipX = x + 120 + col * 28;
-                fill(c, pipX, 85, 24, 3, GRID);
-                if (running) fill(c, pipX + Math.min(21, 24 * pos / end), 84, 3, 5,
-                    col == owner.column ? MINT : OFF);
-                label(c, NUMBERS[end - 1], pipX + 4, 101, 10, col == owner.column ? TEXT : OFF);
-            }
+        text(c, status, 725, 38, 18, DIM);
+        for (int i = 0; i < Pattern.PLANES; i++) {
+            String label = i == 0 && pattern.group(owner.group, 4) == 1 ? "SPEED" : Pattern.ROLES[i];
+            button(c, label, 24 + 230 * i, 54, 222, 42, p == i);
         }
-        for (int row = 0; row < Pattern.ROWS; ++row) {
-            int y = ROW_Y + row * ROW_STEP;
-            label(c, NUMBERS[row], 25, y + 15, 14, row == owner.row ? TEXT : OFF);
-            for (int lane = 0; lane < Pattern.LANES; ++lane) {
-                int x = GRID_X + lane * GRID_STEP;
-                int column = owner.column;
-                long s = state[lane + 2];
-                boolean live = running && ((s >>> (column * 4)) & 15) == row;
-                if (row >= p.get(lane, column)) {
-                    fill(c, x, y, 214, 22, 0xff131c1e);
-                    continue;
-                }
-                fill(c, x, y, 214, 22, live ? 0xff304841 : (row % 4 == 0 ? GRID : PANEL));
-                if (p.active(lane, column, row)) {
-                    if (column == 0) fill(c, x + 13, y + 8, 43, 6, AMBER);
-                    else label(c, column == 1 ? "ACCENT" : "OPEN", x + 13, y + 16, 13, OFF);
-                }
-                if (live) fill(c, x, y, 3, 22, MINT);
-                if (column == 0 && ((s >>> 12) & 15) == row && ((s >>> 16) & 3) != 0) {
-                    int kind = (int) (s >>> 16) & 3;
-                    if (kind == 2) {
-                        int source = (int) (s >>> 18) & 3;
-                        fill(c, x + 62, y + 6, 54, 11, MINT);
-                        label(c, Pattern.PADS[source], x + 122, y + 16, 13, MINT);
-                    } else fill(c, x + 13, y + 6, 43, 10, kind == 3 ? TEXT : AMBER);
-                }
-                if (column == 0 && (s & (1 << 24)) != 0 && ((s >>> 20) & 15) == row) {
-                    box(c, x + 148, y + 5, 48, 12, VIOLET);
-                    label(c, Pattern.PADS[(int) (s >>> 25) & 3], x + 164, y + 15, 11, VIOLET);
-                }
-                if (lane == owner.lane && row == owner.row) box(c, x + 1, y + 1, 211, 20, TEXT);
-            }
+        drawGrid(c, 56, 122, 880, 351, true);
+        for (int g = 0; g < Pattern.GROUPS; ++g) {
+            float x = 56 + g * 220;
+            text(c, Pattern.PADS[g], x, 500, 17, COLORS[g]);
+            int hit = 1 + 3 * Pattern.PLANES + g;
+            if (owner.readout[hit] != 0) fill(c, x + 18, 485, 5, 17, COLORS[g]);
+            text(c, Pattern.MODELS[pattern.group(g, 0)], x + 31, 500, 16, TEXT);
         }
-        if (owner.column == 0) {
-            label(c, "■ HIT", 25, 516, 14, AMBER);
-            label(c, "■ ARRIVAL", 113, 516, 14, MINT);
-            label(c, "□ PENDING", 235, 516, 14, VIOLET);
-        } else label(c, owner.column == 1 ? "ACCENT OR NORMAL" : "OUTGOING ROUTES OPEN OR CLOSED",
-            25, 516, 14, TEXT);
-        if (meterRate != audio.rate || meterBuffer != audio.bufferFrames ||
-            meterUnderruns != audio.underruns || meterP99 != audio.p99Micros || meterFast != audio.fast) {
-            meterRate = audio.rate;
-            meterBuffer = audio.bufferFrames;
-            meterUnderruns = audio.underruns;
-            meterP99 = audio.p99Micros;
-            meterFast = audio.fast;
-            meter = (meterFast ? "FAST " : "PCM ") + meterRate + " Hz   " + meterBuffer
-                + "f   XRUN " + meterUnderruns + "   P99 ≤" + meterP99 + "µs";
+        if (lastBuffer != audio.bufferFrames || lastRate != audio.rate
+            || lastXruns != audio.underruns || lastP99 != audio.p99Micros) {
+            lastBuffer = audio.bufferFrames;
+            lastRate = audio.rate;
+            lastXruns = audio.underruns;
+            lastP99 = audio.p99Micros;
+            meter = lastRate + " Hz   " + lastBuffer + "f   XRUN " + lastXruns + "   P99 ≤" + lastP99 + "µs";
         }
-        label(c, audio.error.isEmpty() ? meter : audio.error, 529, 516, 14,
-            audio.error.isEmpty() && meterUnderruns == 0 ? OFF : AMBER);
+        text(c, audio.error.isEmpty() ? meter : audio.error, 56, 525, 13,
+            audio.error.isEmpty() && lastXruns == 0 ? DIM : COLORS[1]);
+        if (count > 0 && capturePointer != -1) text(c, "RECORD " + count, 728, 525, 14, HIT);
+        else if (owner.jumpArmed) text(c, "JUMP · TAP CELL", 728, 525, 14, HIT);
     }
 
-    private void drawDeck(Canvas c) {
-        Pattern p = owner.pattern;
-        int lane = owner.lane;
-        for (int i = 0; i < PAGES.length; ++i)
-            button(c, PAGES[i], 24 + i * 192, 22, 188, 47, owner.page == i);
-        for (int i = 0; i < Pattern.LANES; ++i)
-            button(c, Pattern.PADS[i] + " " + Pattern.MODELS[p.get(i, 6)],
-                24 + i * 144, 77, 140, 45, lane == i);
-        if (owner.page == 0) {
-            label(c, "INDEPENDENT COLUMN LENGTHS", 24, 156, 16, OFF);
-            for (int i = 0; i < 3; ++i) {
-                int y = 171 + i * 65;
-                button(c, Pattern.COLUMNS[i], 24, y, 187, 51, owner.column == i);
-                button(c, "−", 231, y, 67, 51, false);
-                label(c, NUMBERS[p.get(lane, i) - 1], 319, y + 34, 23, TEXT);
-                button(c, "+", 373, y, 67, 51, false);
-            }
-            button(c, "TOGGLE CELL", 24, 372, 278, 54, false);
-            button(c, "AUDITION", 314, 372, 278, 54, false);
-        } else if (owner.page == 1) {
-            label(c, "TO", 34, 152, 14, OFF);
-            label(c, "CHANCE", 248, 152, 14, OFF);
-            label(c, "SPAN / STEPS", 452, 152, 14, OFF);
-            for (int i = 0; i < 4; ++i) {
-                int y = 162 + i * 66;
-                label(c, Pattern.PADS[i] + " " + Pattern.MODELS[p.get(i, 6)], 34, y + 31,
-                    19, LANE_COLORS[i]);
-                button(c, "−", 197, y, 48, 49, false);
-                label(c, p.get(lane, Pattern.chance(i)) + "%", 253, y + 31, 19, TEXT);
-                button(c, "+", 314, y, 48, 49, false);
-                button(c, "−", 400, y, 48, 49, false);
-                label(c, "+" + p.get(lane, Pattern.span(i)), 467, y + 31, 19, TEXT);
-                button(c, "+", 537, y, 55, 49, false);
-            }
-        } else {
-            label(c, "DRUM MODEL", 24, 156, 16, OFF);
-            for (int i = 0; i < Pattern.MODELS.length; ++i)
-                button(c, Pattern.MODELS[i], 24 + (i % 3) * 192, 169 + (i / 3) * 61,
-                    188, 53, p.get(lane, 6) == i);
-            label(c, "LEVEL", 25, 346, 18, OFF);
-            button(c, "−", 155, 313, 67, 55, false);
-            label(c, p.get(lane, 7) + "%", 251, 346, 22, TEXT);
-            button(c, "+", 325, 313, 67, 55, false);
-            button(c, "AUDITION", 413, 313, 179, 55, false);
+    private int position(int p, int g) {
+        return owner.readout[0] == 0 ? owner.pattern.pathCell(p, g, 0)
+            : (int) (owner.readout[1 + 3 * p] >>> (g * 5)) & 31;
+    }
+
+    private void drawGrid(Canvas c, int x, int y, int width, int height, boolean axes) {
+        int p = owner.plane, selected = owner.group;
+        Pattern pattern = owner.pattern;
+        if (lastPlane != p || lastGroup != selected || lastEdit != owner.editVersion) {
+            lastPlane = p;
+            lastGroup = selected;
+            lastEdit = owner.editVersion;
+            for (int cell = 0; cell < labels.length; ++cell) labels[cell] = pattern.label(p, cell, selected);
         }
-        button(c, owner.audio.playing ? "PAUSE" : "PLAY", 24, 449, 568, 52, true);
-        label(c, "D-PAD MOVE   SELECT EDIT   ABXY PLAY   R1 BRIDGE", 24, 524, 13, OFF);
+        int mask = (int) owner.readout[2 + 3 * p];
+        int reverse = (int) owner.readout[3 + 3 * p];
+        long now = SystemClock.uptimeMillis();
+        if (lastCollisionPlane != p) {
+            lastCollisionPlane = p;
+            previousMask = 0;
+        }
+        float cw = width / (float) Pattern.COLS, ch = height / (float) Pattern.ROWS;
+        for (int cell = 0; cell < Pattern.CELLS; ++cell) {
+            int col = cell % Pattern.COLS, row = cell / Pattern.COLS;
+            float left = x + col * cw, top = y + row * ch;
+            boolean collision = (mask & (1 << cell)) != 0;
+            if (collision && (previousMask & (1 << cell)) == 0) collided[cell] = now;
+            fill(c, left, top, cw - 1, ch - 1, collision ? COLLISION : PANEL);
+            if (collision) {
+                float t = ValueAnimator.areAnimatorsEnabled() ? Math.min(1f, (now - collided[cell]) / 155f) : 1f;
+                float widthBend = 2f + (1f - t) * 8f;
+                box(c, left + 2, top + widthBend, cw - 5, ch - 1 - 2 * widthBend, HIT, 2);
+            }
+        }
+        previousMask = mask;
+        for (int g = 0; g < Pattern.GROUPS; ++g) {
+            boolean capturing = capturePointer != -1 && capturePlane == p && captureGroup == g && !captureJump;
+            int n = capturing ? count : pattern.length(p, g);
+            paint.setColor(COLORS[g]);
+            paint.setAlpha(g == selected ? 175 : 98);
+            paint.setStrokeWidth(g == selected ? 2.1f : 1.2f);
+            for (int i = 1; i < n; ++i) {
+                int a = capturing ? path[i - 1] : pattern.pathCell(p, g, i - 1);
+                int b = capturing ? path[i] : pattern.pathCell(p, g, i);
+                float shift = .12f + .04f * g;
+                c.drawLine(x + (a % Pattern.COLS + shift) * cw, y + (a / Pattern.COLS + .80f) * ch,
+                    x + (b % Pattern.COLS + shift) * cw, y + (b / Pattern.COLS + .80f) * ch, paint);
+            }
+            paint.setAlpha(255);
+        }
+        for (int cell = 0; cell < Pattern.CELLS; ++cell) {
+            int col = cell % Pattern.COLS, row = cell / Pattern.COLS;
+            float left = x + col * cw, top = y + row * ch;
+            centered(c, labels[cell], left, top + ch * .55f, cw, axes ? 27 : 21, TEXT);
+            if (cell == owner.cell) box(c, left + 1, top + 1, cw - 3, ch - 3, TEXT, 1.5f);
+            if (pattern.locked(p, cell)) fill(c, left + cw - 9, top + 6, 3, 7, DIM);
+            for (int g = 0; g < Pattern.GROUPS; ++g) {
+                if (position(p, g) != cell) continue;
+                float tag = left + 7 + g * 16;
+                box(c, tag, top + 4, 14, 15, COLORS[g], g == selected ? 1.6f : 1);
+                centered(c, Pattern.PADS[g], tag, top + 16, 14, 11, COLORS[g]);
+                if ((reverse & (1 << g)) != 0) fill(c, tag, top + 19, 6, 1, COLORS[g]);
+            }
+        }
+        if (!axes) return;
+        for (int i = 0; i < Pattern.COLS; ++i)
+            centered(c, String.valueOf((char) ('A' + i)), x + i * cw, 114, cw, 14, DIM);
+        for (int i = 0; i < Pattern.ROWS; ++i)
+            text(c, Integer.toString(i + 1), 27, y + (i + .56f) * ch, 16, DIM);
+    }
+
+    private void drawLower(Canvas c) {
+        for (int i = 0; i < PAGES.length; ++i) {
+            button(c, PAGES[i], 24 + i * 145, 16, 137, 44, owner.page == i);
+            button(c, Pattern.PADS[i], 24 + i * 145, 66, 137, 48, owner.group == i);
+        }
+        Pattern p = owner.pattern;
+        int plane = owner.plane, g = owner.group;
+        switch (owner.page) {
+            case 0:
+                text(c, Pattern.PADS[g] + "  /  " + Pattern.ROLES[plane], 24, 153, 24, COLORS[g]);
+                int size = p.length(plane, g);
+                text(c, size == 1 ? "PINNED" : size + " CELLS", 425, 152, 17, DIM);
+                button(c, p.warp ? "WARP" : "SNAP", 24, 178, 175, 58, false);
+                button(c, p.bars + (p.bars == 1 ? " BAR" : " BARS"), 220, 178, 175, 58, false);
+                button(c, "RATE " + RATES[p.rate(plane, g)], 416, 178, 175, 58, false);
+                button(c, p.bounce(plane) ? "BOUNCE" : "CROSS", 24, 251, 175, 58, p.bounce(plane));
+                button(c, "JUMP", 220, 251, 175, 58, owner.jumpArmed);
+                button(c, "PLAY HIT", 416, 251, 175, 58, false);
+                button(c, "−", 24, 334, 83, 54, false);
+                centered(c, p.tempo() + " BPM", 113, 368, 182, 20, TEXT);
+                button(c, "+", 302, 334, 83, 54, false);
+                button(c, "REWIND", 416, 334, 175, 54, false);
+                text(c, "SELECT PLANE   L1 + STICK EDIT   R2 JUMP", 24, 429, 13, DIM);
+                break;
+            case 1:
+                text(c, Pattern.ROLES[plane] + "  /  " + (p.warp ? "WARP" : "SNAP"), 24, 142, 17, COLORS[g]);
+                drawGrid(c, 24, 153, 567, 302, false);
+                break;
+            case 2:
+                text(c, Pattern.ROLES[plane] + "  " + coordinate(owner.cell), 24, 149, 22, COLORS[g]);
+                button(c, "−", 24, 172, 83, 54, false);
+                centered(c, p.label(plane, owner.cell, g), 114, 208, 156, 23, TEXT);
+                button(c, "+", 276, 172, 83, 54, false);
+                button(c, "LOCK CELL", 391, 172, 200, 54, p.locked(plane, owner.cell));
+                String fill = plane == 0 ? "FILL SCALE" : "FILL VALUES";
+                button(c, fill, 24, 244, 175, 52, false);
+                button(c, "SHUFFLE", 220, 244, 175, 52, false);
+                button(c, "EUCLID", 416, 244, 175, 52, false);
+                button(c, "PULSES " + p.pulses, 24, 313, 175, 51, false);
+                if (plane == 0) {
+                    button(c, "CYCLE " + Pattern.SCALES[p.scale], 220, 313, 175, 51, false);
+                    button(c, "ROOT " + Pattern.NOTES[p.root], 416, 313, 175, 51, false);
+                    button(c, p.noteNumbers ? "MIDI NUMBERS" : "NOTE NAMES", 24, 385, 175, 51, false);
+                }
+                break;
+            default:
+                int model = p.group(g, 0);
+                button(c, Pattern.MODELS[model], 24, 135, 273, 54, false);
+                button(c, "OUT " + Pattern.OUTPUTS[p.group(g, 2) - 1], 316, 135, 275, 54, false);
+                button(c, "LEVEL " + p.group(g, 1), 24, 204, 175, 52, false);
+                button(c, "MIDI CH " + (p.group(g, 3) + 1), 220, 204, 175, 52, false);
+                button(c, p.group(g, 4) == 0 ? "PITCH" : "SPEED", 416, 204, 175, 52, false);
+                button(c, "LOAD WAV", 24, 275, 175, 52, false);
+                button(c, "MIDI PORT", 220, 275, 175, 52, false);
+                if (model == 7) button(c, "SLICES " + p.group(g, 5), 416, 275, 175, 52, false);
+                text(c, crop(owner.sampleName[g].isEmpty() ? "NO WAV" : owner.sampleName[g], 43),
+                    24, 370, 17, TEXT);
+                text(c, crop(owner.audio.midi.name, 43), 24, 402, 17, DIM);
+                break;
+        }
+        button(c, owner.audio.playing ? "PAUSE" : "PLAY", 24, 475, 567, 48, true);
+    }
+
+    private static String crop(String text, int length) {
+        return text.length() <= length ? text : text.substring(0, length - 1) + "…";
+    }
+
+    private static String coordinate(int cell) {
+        return "" + (char) ('A' + cell % Pattern.COLS) + (cell / Pattern.COLS + 1);
+    }
+
+    private int atGrid(float x, float y) {
+        float left = upper ? 56 : 24, top = upper ? 122 : 153;
+        float width = upper ? 880 : 567, height = upper ? 351 : 302;
+        if (x < left || y < top || x >= left + width || y >= top + height) return -1;
+        return (int) ((y - top) * Pattern.ROWS / height) * Pattern.COLS
+            + (int) ((x - left) * Pattern.COLS / width);
+    }
+
+    private void addPoint(float x, float y, long now) {
+        int cell = atGrid(x, y);
+        if (cell < 0 || count >= path.length || (count > 0 && path[count - 1] == cell)) return;
+        path[count] = cell;
+        time[count++] = now;
+        owner.cell = cell;
+    }
+
+    private void follow(float screenX, float screenY, long now) {
+        float x = (screenX - x0) / scale, y = (screenY - y0) / scale;
+        int segments = Math.max(1, Math.min(48,
+            (int) Math.ceil(Math.max(Math.abs(x - previousX), Math.abs(y - previousY)) / 18)));
+        for (int step = 1; step <= segments; ++step) {
+            float f = step / (float) segments;
+            addPoint(previousX + (x - previousX) * f, previousY + (y - previousY) * f,
+                previousTime + (now - previousTime) * step / segments);
+        }
+        previousX = x;
+        previousY = y;
+        previousTime = now;
     }
 
     @Override public boolean performClick() { super.performClick(); return true; }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
-        if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+        if (scale <= 0) return true;
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            float x = (event.getX() - x0) / scale, y = (event.getY() - y0) / scale;
+            if ((upper || owner.page == 1) && atGrid(x, y) >= 0) {
+                count = 0;
+                capturePointer = event.getPointerId(0);
+                capturePlane = owner.plane;
+                captureGroup = owner.group;
+                captureJump = owner.jumpArmed;
+                previousX = x;
+                previousY = y;
+                previousTime = event.getEventTime();
+                addPoint(x, y, previousTime);
+                invalidate();
+            }
+        } else if (action == MotionEvent.ACTION_CANCEL) {
+            capturePointer = -1;
+            count = 0;
+            invalidate();
+        } else if (capturePointer != -1) {
+            int pointer = event.findPointerIndex(capturePointer);
+            if (pointer < 0) return true;
+            if (action == MotionEvent.ACTION_MOVE && !captureJump) {
+                for (int h = 0; h < event.getHistorySize(); ++h)
+                    follow(event.getHistoricalX(pointer, h), event.getHistoricalY(pointer, h), event.getHistoricalEventTime(h));
+                follow(event.getX(pointer), event.getY(pointer), event.getEventTime());
+                invalidate();
+            } else if (action == MotionEvent.ACTION_UP
+                || (action == MotionEvent.ACTION_POINTER_UP && event.getActionIndex() == pointer)) {
+                if (!captureJump) follow(event.getX(pointer), event.getY(pointer), event.getEventTime());
+                capturePointer = -1;
+                if (captureJump) {
+                    owner.jumpArmed = false;
+                    owner.audio.jump(capturePlane, captureGroup, path[0]);
+                    if (capturePlane == 0 && !owner.audio.playing) owner.audio.playPad(captureGroup);
+                    owner.invalidateControls();
+                } else {
+                    owner.pattern.record(capturePlane, captureGroup, path, time, count, event.getEventTime());
+                    owner.edited();
+                    if (count == 1 && capturePlane == 0) owner.audio.playPad(captureGroup);
+                }
+                count = 0;
+            }
+        } else if (action == MotionEvent.ACTION_UP) {
             performClick();
-            float x = (event.getX() - originX) / scale;
-            float y = (event.getY() - originY) / scale;
-            if (score) selectCell(x, y);
-            else selectControl(x, y);
+            float x = (event.getX() - x0) / scale, y = (event.getY() - y0) / scale;
+            if (upper) {
+                if (x >= 24 && x < 936 && y >= 54 && y < 96) owner.selectPlane((int) (x - 24) / 230);
+            } else tapLower(x, y);
         }
         return true;
     }
 
-    private void selectCell(float x, float y) {
-        if (x < GRID_X || x >= GRID_X + Pattern.LANES * GRID_STEP) return;
-        int lane = (int) (x - GRID_X) / GRID_STEP;
-        if (y >= 64 && y < 108) {
-            owner.select(lane, owner.row);
-        } else if (y >= ROW_Y && y < ROW_Y + Pattern.ROWS * ROW_STEP) {
-            int row = (int) (y - ROW_Y) / ROW_STEP;
-            if (row >= owner.pattern.get(lane, owner.column)) return;
-            if (owner.lane == lane && owner.row == row) owner.toggleCell();
-            else owner.select(lane, row);
-        }
-    }
-
-    private void selectControl(float x, float y) {
-        if (x < 24 || x >= 592) return;
-        if (y >= 22 && y < 69) {
-            owner.page = (int) (x - 24) / 192;
+    private void tapLower(float x, float y) {
+        if (x < 24 || x >= 591) return;
+        if (y >= 16 && y < 60) {
+            owner.page = (int) (x - 24) / 145;
             owner.invalidateControls();
             return;
         }
-        if (y >= 77 && y < 122) {
-            owner.select((int) (x - 24) / 144, owner.row);
+        if (y >= 66 && y < 114) {
+            owner.group = (int) (x - 24) / 145;
+            owner.invalidateControls();
             return;
         }
-        if (y >= 449 && y < 501) { owner.togglePlay(); return; }
+        if (y >= 475 && y < 523) { owner.togglePlay(); return; }
+        Pattern p = owner.pattern;
+        int plane = owner.plane, g = owner.group;
         if (owner.page == 0) {
-            if (y >= 171 && y < 352) {
-                int column = (int) (y - 171) / 65;
-                if ((y - 171) % 65 >= 51) return;
-                if (x < 211) owner.selectColumn(column);
-                else if (in(x, 231, 298)) owner.adjust(column, -1);
-                else if (in(x, 373, 440)) owner.adjust(column, 1);
-            } else if (y >= 372 && y < 426) {
-                if (x < 302) owner.toggleCell();
-                else if (x >= 314) owner.audio.playPad(owner.lane);
-            }
-        } else if (owner.page == 1 && y >= 162 && y < 426) {
-            int target = (int) (y - 162) / 66;
-            if ((y - 162) % 66 >= 49) return;
-            if (in(x, 197, 245)) owner.adjust(Pattern.chance(target), -5);
-            else if (in(x, 314, 362)) owner.adjust(Pattern.chance(target), 5);
-            else if (in(x, 400, 448)) owner.adjust(Pattern.span(target), -1);
-            else if (x >= 537) owner.adjust(Pattern.span(target), 1);
+            if (y >= 178 && y < 236) {
+                if (x < 199) p.warp = !p.warp;
+                else if (x >= 220 && x < 395) p.bars = p.bars == 4 ? 1 : p.bars * 2;
+                else if (x >= 416) p.cycleRate(plane, g);
+                else return;
+            } else if (y >= 251 && y < 309) {
+                if (x < 199) p.toggleBounce(plane);
+                else if (x >= 220 && x < 395) { owner.jumpArmed = !owner.jumpArmed; owner.invalidateControls(); return; }
+                else if (x >= 416) { owner.audio.playPad(g); return; }
+                else return;
+            } else if (y >= 334 && y < 388) {
+                if (x < 107) p.setTempo(p.tempo() - 1);
+                else if (x >= 302 && x < 385) p.setTempo(p.tempo() + 1);
+                else if (x >= 416) { owner.audio.rewind(); return; }
+                else return;
+            } else return;
         } else if (owner.page == 2) {
-            if (y >= 169 && y < 283 && (y - 169) % 61 < 53) {
-                int model = (int) (x - 24) / 192 + ((int) (y - 169) / 61) * 3;
-                owner.pattern.setModel(owner.lane, model);
-                owner.edited();
-            } else if (y >= 313 && y < 368) {
-                if (in(x, 155, 222)) owner.adjust(7, -5);
-                else if (in(x, 325, 392)) owner.adjust(7, 5);
-                else if (x >= 413) owner.audio.playPad(owner.lane);
-            }
-        }
+            if (y >= 172 && y < 226) {
+                if (x < 107) { owner.adjust(-1); return; }
+                if (x >= 276 && x < 359) { owner.adjust(1); return; }
+                if (x >= 391) p.toggleLock(plane, owner.cell);
+                else return;
+            } else if (y >= 244 && y < 296) {
+                if (x < 199) owner.fill(false, false);
+                else if (x >= 220 && x < 395) owner.fill(false, true);
+                else if (x >= 416) owner.fill(true, false);
+                return;
+            } else if (y >= 313 && y < 364) {
+                if (x < 199) {
+                    owner.choosePulses();
+                    return;
+                } else if (plane == 0 && x >= 220 && x < 395) p.scale = (p.scale + 1) % Pattern.SCALES.length;
+                else if (plane == 0 && x >= 416) p.root = (p.root + 1) % 12;
+                else return;
+            } else if (plane == 0 && y >= 385 && y < 436 && x < 199) p.noteNumbers = !p.noteNumbers;
+            else return;
+        } else if (owner.page == 3) {
+            if (y >= 135 && y < 189) {
+                if (x < 297) { owner.chooseEngine(); return; }
+                if (x >= 316) p.setGroup(g, 2, p.group(g, 2) % 3 + 1);
+                else return;
+            } else if (y >= 204 && y < 256) {
+                if (x < 199) { owner.chooseLevel(); return; }
+                if (x >= 220 && x < 395) p.setGroup(g, 3, (p.group(g, 3) + 1) % 16);
+                else if (x >= 416) p.setGroup(g, 4, 1 - p.group(g, 4));
+                else return;
+            } else if (y >= 275 && y < 327) {
+                if (x < 199) { owner.loadSample(); return; }
+                if (x >= 220 && x < 395) { owner.chooseMidiPort(); return; }
+                if (x >= 416 && p.group(g, 0) == 7) p.setGroup(g, 5, p.group(g, 5) == 16 ? 2 : p.group(g, 5) + 1);
+                else return;
+            } else return;
+        } else return;
+        owner.edited();
     }
-
-    private static boolean in(float value, int start, int end) { return value >= start && value < end; }
 }

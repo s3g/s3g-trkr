@@ -2,77 +2,88 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace trkr {
+constexpr int groups = 4, planes = 4, cells = 30, maxPoints = 64, ppqn = 96;
+constexpr int groupOffset = 2 + planes * cells, groupWords = 6;
+constexpr int headOffset = groupOffset + groups * groupWords, headWords = 2 + 2 * maxPoints;
+constexpr int settingsSize = headOffset + planes * groups * headWords;
+constexpr int displaySize = 1 + planes * 3 + groups, blockFrames = 192, midiCapacity = 32;
 
-constexpr int laneCount = 4;
-constexpr int maxRows = 16;
-constexpr int settingsPerLane = 16;
-constexpr int settingsSize = laneCount * settingsPerLane;
-constexpr int blockFrames = 192;
-constexpr int displaySize = 6;
+struct Sample {
+    int rate;
+    std::vector<int16_t> stereo;
+};
+
+struct MidiHit {
+    int offset, channel, note, velocity;
+};
+
+struct MidiBlock {
+    std::array<MidiHit, midiCapacity> hits {};
+    int count = 0;
+};
 
 class Engine {
 public:
     explicit Engine(int rate);
+    ~Engine();
+    Engine(const Engine&) = delete;
+    Engine& operator=(const Engine&) = delete;
     void configure(const int* words);
-    void render(int16_t* stereo, int frames, bool playing, int pads,
-                int chanceOffset, int bridge, int64_t* display);
+    void render(int16_t* stereo, int frames, bool playing, int pads, int jump, bool rewind,
+                int64_t* display, MidiBlock& midi);
     void reopen(int rate);
+    Sample* swapSample(int group, Sample* sample);
 
 private:
-    struct Route {
-        int chance = 0;
-        int span = 1;
+    struct Head {
+        std::array<int, maxPoints> cell {}, time {};
+        int count = 1, rate = 1, index = 0, direction = 1, remaining = 0, jump = -1;
+        bool fresh = true;
+        int position() const { return jump < 0 ? cell[index] : jump; }
+        int duration() const;
+        bool advance();
     };
-    struct Lane {
-        std::array<int, 3> length {16, 16, 16};
-        std::array<int, 3> masks {};
-        int model = 0;
-        int gain = 80;
-        std::array<Route, laneCount> routes {};
-    };
-    struct Arrival {
-        int64_t tick = -1;
-        int lane = 0;
-        int source = 0;
-        int depth = 0;
+    struct Group {
+        int model = 0, gain = 80, output = 1, channel = 9, speedMode = 0, slices = 8;
+        Sample* sample = nullptr;
     };
     struct Voice {
-        float sine = 0, cosine = 1, stepSine = 0, stepCosine = 1;
-        float envelope = 0, pitchEnvelope = 0, lowNoise = 0, phase = 0;
-        int model = 0;
-        int age = 0;
+        float level = 0, sweep = 1, step = 0, sine = 0, cosine = 1, ds = 0, dc = 1;
+        float noiseLow = 0, tone = 0;
         uint32_t noise = 1;
+        int age = 0, model = 0;
+        const Sample* sample = nullptr;
+        int start = 0, end = 0;
+        double position = 0, speed = 0;
     };
-    struct Flash {
-        int row = 0, source = 0, kind = 0;
-        int64_t expires = 0;
-    };
+    struct Strike { int note, velocity, fx; };
+    struct Repeat { Strike strike {}; int64_t frame = 0; };
 
-    int row(int lane, int column) const;
-    void fire(int lane, int source, int depth, int kind, bool travel);
-    void step(int pads);
-    void schedule(int source, int destination, int span, int depth);
-    float renderVoice(Voice& voice);
-    void describe(int64_t* display) const;
+    void reset();
+    void jumpTo(int encoded);
+    void step(int pads, int offset, MidiBlock& midi);
+    void hit(int group, int offset, MidiBlock& midi, bool manual);
+    void fire(int group, Strike strike, int offset, MidiBlock& midi);
+    std::array<float, 2> sound(Voice& voice);
+    void describe(int64_t* display, bool playing) const;
     static uint32_t random(uint32_t& seed);
 
-    int rate_;
-    int64_t frame_ = 0;
-    int64_t tick_ = -1;
-    int framesToTick_ = 0;
-    bool playing_ = false;
-    int chanceOffset_ = 0;
-    int bridge_ = 0;
-    uint32_t probabilitySeed_ = 0xf67c924bu;
-    std::array<Lane, laneCount> lanes_ {};
-    std::array<std::array<Voice, 2>, laneCount> voices_ {};
-    std::array<Flash, laneCount> flashes_ {};
-    std::array<Arrival, 32> pending_ {};
-    std::array<float, 6> decay_ {};
-    std::array<float, 6> pitchStep_ {};
-    float pitchFade_ = 0;
+    int rate_, bpm_ = 124, bounce_ = 1, phase_ = 0;
+    int64_t tick_ = -1, frame_ = 0;
+    uint32_t seed_ = 0xf67c924bu;
+    std::array<std::array<int, cells>, planes> table_ {};
+    std::array<std::array<Head, groups>, planes> heads_ {};
+    std::array<Group, groups> group_ {};
+    std::array<std::array<Voice, 2>, groups> voices_ {};
+    std::array<std::array<Repeat, 2>, groups> repeat_ {};
+    std::array<int, planes> contacts_ {};
+    std::array<std::array<int64_t, cells>, planes> flashes_ {};
+    std::array<int64_t, groups> hits_ {};
+    std::array<float, 128> ratios_ {};
+    std::array<float, 6> decay_ {}, pitchStep_ {};
+    float sweepDecay_ = 1;
 };
-
 }

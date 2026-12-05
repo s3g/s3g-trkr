@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <initializer_list>
 #include <iostream>
 #include <vector>
 
@@ -13,87 +14,143 @@ void check(bool condition, const char* message) {
 }
 
 struct Fixture {
-    trkr::Engine engine {48000};
-    std::array<int, trkr::settingsSize> pattern {};
+    static constexpr int rate = 9600;
+    static constexpr int tickFrames = 60;
+    trkr::Engine engine {rate};
+    std::array<int, trkr::settingsSize> settings {};
     std::array<int64_t, trkr::displaySize> display {};
+    trkr::MidiBlock midi;
     std::vector<int16_t> pcm;
+    int frame = 0;
 
     Fixture() {
-        for (int lane = 0; lane < trkr::laneCount; ++lane) {
-            int* words = pattern.data() + lane * trkr::settingsPerLane;
-            words[0] = 16 - lane * 4;
-            words[1] = 7;
-            words[2] = 5;
-            words[5] = 0xffff;
-            words[6] = lane;
-            words[7] = 80;
-            for (int target = 0; target < trkr::laneCount; ++target) words[9 + target * 2] = 1;
+        settings[0] = 100;
+        settings[1] = 1;
+        for (int g = 0; g < trkr::groups; ++g) {
+            path(0, g, 96, {g});
+            path(1, g, 96, {g});
+            path(2, g, 96, {g});
+            path(3, g, 96, {g});
+            group(g, 1) = 100;
+            group(g, 2) = 1;
+            group(g, 3) = g;
+            group(g, 5) = 8;
+        }
+        for (int c = 0; c < trkr::cells; ++c) {
+            cell(0, c) = 48 + c % 12;
+            cell(1, c) = 80 + c;
+            cell(2, c) = c < 2 ? 100 : 0;
         }
     }
-    int& word(int lane, int field) { return pattern[lane * trkr::settingsPerLane + field]; }
-    void render(int frames, bool playing = true, int pad = 0, int bias = 0, int bridge = 0) {
+    int& cell(int plane, int cell) { return settings[2 + plane * trkr::cells + cell]; }
+    int& group(int g, int field) { return settings[trkr::groupOffset + g * trkr::groupWords + field]; }
+    void path(int p, int g, int ticks, std::initializer_list<int> cells) {
+        int index = trkr::headOffset + (p * trkr::groups + g) * trkr::headWords;
+        settings[index++] = int(cells.size());
+        settings[index++] = 1;
+        for (int c : cells) {
+            settings[index++] = c;
+            settings[index++] = ticks;
+        }
+    }
+    void apply() { engine.configure(settings.data()); }
+    void render(int frames, bool playing = true, int pads = 0, int jump = 0, bool rewind = false) {
         pcm.resize(frames * 2);
-        engine.render(pcm.data(), frames, playing, pad, bias, bridge, display.data());
+        engine.render(pcm.data(), frames, playing, pads, jump, rewind, display.data(), midi);
+        if (playing) frame += frames;
     }
+    void tick(int t) { render(t * tickFrames - frame + 1); }
+    int position(int p, int g) const { return int(display[1 + p * 3] >> (g * 5)) & 31; }
+    int direction(int p, int g) const { return (display[3 + p * 3] & (1 << g)) ? -1 : 1; }
     bool audible() const {
-        return std::any_of(pcm.begin(), pcm.end(), [](int16_t sample) { return sample != 0; });
+        return std::any_of(pcm.begin(), pcm.end(), [](int16_t s) { return s != 0; });
     }
-    int kind(int lane) const { return int(display[lane + 2] >> 16) & 3; }
-    int source(int lane) const { return int(display[lane + 2] >> 18) & 3; }
-    int row(int lane, int col) const { return int(display[lane + 2] >> (col * 4)) & 15; }
 };
 }
 
 int main() {
-    Fixture f;
-    f.word(0, 3) = 1;
-    f.word(0, 12) = 100;
-    f.word(0, 13) = 2;
-    f.word(2, 14) = 100;
-    f.word(3, 8) = 100;
-    f.engine.configure(f.pattern.data());
-    f.render(192);
-    check(f.audible() && f.kind(0) == 1 && f.display[1] == 1, "authored hit and scheduled arrival");
-    f.render(96000, false);
-    check(f.kind(0) == 0, "paused activity flash clears");
-    f.render(192, false);
-    check(!f.audible(), "pausing lets voices decay to silence");
-    check(f.display[1] == 1 && f.row(0, 0) == 0, "pause preserves pending tick and column phase");
-    f.render(11422);
-    check(f.kind(2) == 2 && f.source(2) == 0, "arrival fires across lanes at absolute tick");
-    check(f.row(2, 0) == 2 && f.display[1] == 1, "arrival can forward on an open route");
-    f.render(5806);
-    check(f.kind(3) == 2 && f.source(3) == 2 && f.display[1] == 0, "depth stops a third hop");
-    f.render(5807);
-    check(f.row(3, 0) == 0 && f.row(3, 1) == 4 && f.row(3, 2) == 4, "columns wrap independently");
+    Fixture dual;
+    dual.path(0, 0, 24, {12, 13, 14, 15, 16, 17});
+    dual.path(0, 1, 36, {3, 9, 15, 21, 27});
+    dual.path(1, 0, 19, {6, 7, 8});
+    dual.group(0, 2) = 3;
+    dual.group(1, 2) = 2;
+    dual.apply();
+    dual.render(64);
+    check(dual.audible() && dual.midi.count == 2, "BOTH and MIDI emit one event each");
+    check(dual.midi.hits[0].offset == 0 && dual.midi.hits[0].velocity == 86,
+        "trigger samples its own linked velocity head");
+    dual.tick(24);
+    check(dual.position(0, 0) == 13 && dual.position(1, 0) == 7 && dual.position(0, 1) == 3,
+        "head clocks advance independently");
+    check(dual.midi.count == 1 && dual.midi.hits[0].velocity == 87, "independent velocity read");
+    dual.tick(71);
+    check(dual.direction(0, 0) == 1 && dual.direction(0, 1) == 1, "future intersections do not bounce");
+    dual.tick(72);
+    check(dual.position(0, 0) == 15 && dual.position(0, 1) == 15 && (dual.display[2] & (1 << 15)),
+        "shared cell flashes at actual contact");
+    check(dual.direction(0, 0) == -1 && dual.direction(0, 1) == -1, "both moving heads reverse");
+    dual.tick(73);
+    check(dual.direction(0, 0) == -1 && dual.direction(0, 1) == -1, "sustained contact does not retrigger bounce");
+    dual.render(2048, false);
+    check(dual.position(0, 0) == 15, "pause freezes traversal");
+    dual.tick(96);
+    check(dual.position(0, 0) == 14, "next movement follows the reversed path");
+    dual.cell(1, 4) = 125;
+    dual.apply();
+    dual.tick(108);
+    check(dual.position(0, 0) == 14 && dual.position(0, 1) == 9, "value edits preserve live path phase");
+    dual.render(64, false, 1, 1 + 29);
+    check(dual.position(0, 0) == 29 && dual.midi.count == 1 && dual.midi.hits[0].note == 53,
+        "an off-path jump reads and auditions the chosen cell");
+    dual.tick(132);
+    check(dual.position(0, 0) == 13, "off-path jump rejoins the running path");
+    dual.render(1, true, 0, 0, true);
+    check(dual.position(0, 0) == 12 && dual.direction(0, 0) == 1, "rewind restores starts and direction");
 
-    Fixture live;
-    live.word(0, 5) = 0;
-    live.engine.configure(live.pattern.data());
-    live.render(192, false, 1);
-    check(live.audible() && live.kind(0) == 3 && live.display[1] == 0, "stopped pads audition");
-    live.render(192, true, 1, 0, 2);
-    check(live.display[1] == 1, "momentary bridge bypasses the saved route gate");
-    live.render(5806);
-    check(live.kind(1) == 2 && live.source(1) == 0 && live.display[1] == 0,
-        "bridge release preserves a committed arrival");
+    Fixture filtered;
+    filtered.cell(2, 0) = 0;
+    filtered.cell(2, 1) = 0;
+    filtered.group(0, 2) = 2;
+    filtered.apply();
+    filtered.render(512);
+    check(filtered.midi.count == 0 && !filtered.audible(), "zero chance suppresses sequenced hits");
+    filtered.render(512, false, 1);
+    check(filtered.midi.count == 1 && !filtered.audible(), "MIDI audition is independent of chance and audio");
 
-    Fixture quiet;
-    quiet.word(0, 12) = 1;
-    quiet.engine.configure(quiet.pattern.data());
-    quiet.render(192, true, 1, -35);
-    check(quiet.display[1] == 0, "Thin offsets enabled route chance");
+    Fixture cross;
+    cross.path(0, 0, 24, {12, 13, 14, 15, 16});
+    cross.path(0, 1, 36, {3, 9, 15, 21});
+    cross.settings[1] = 0;
+    cross.apply();
+    cross.tick(72);
+    check(cross.display[2] != 0 && cross.direction(0, 0) == 1, "Cross shows contact and preserves direction");
 
-    Fixture small;
-    Fixture large;
-    small.word(0, 3) = large.word(0, 3) = 0xffff;
-    small.engine.configure(small.pattern.data());
-    large.engine.configure(large.pattern.data());
-    large.render(20000);
-    for (int offset = 0; offset < 20000; offset += 192) {
-        small.render(std::min(192, 20000 - offset));
-        check(std::equal(small.pcm.begin(), small.pcm.end(), large.pcm.begin() + offset * 2),
-            "trigger timing and audio must be independent of render block boundaries");
+    Fixture sample;
+    sample.group(0, 0) = 7;
+    sample.group(0, 5) = 2;
+    sample.cell(0, 0) = 49;
+    sample.apply();
+    auto* source = new trkr::Sample {Fixture::rate, std::vector<int16_t>(512, -10000)};
+    std::fill(source->stereo.begin() + 256, source->stereo.end(), 10000);
+    check(sample.engine.swapSample(0, source) == nullptr, "sample ownership transfer");
+    sample.render(32, false, 1);
+    check(sample.audible() && sample.pcm.back() > 0, "numbered slice reads the selected region");
+    delete sample.engine.swapSample(0, nullptr);
+    sample.render(32, false, 1);
+    check(!sample.audible(), "replaced media cannot leave a dangling voice");
+
+    Fixture whole, split;
+    whole.settings[0] = split.settings[0] = 127;
+    whole.path(0, 0, 19, {0, 1, 2});
+    split.path(0, 0, 19, {0, 1, 2});
+    whole.apply();
+    split.apply();
+    whole.render(10000);
+    for (int offset = 0; offset < 10000; offset += 192) {
+        split.render(std::min(192, 10000 - offset));
+        check(std::equal(split.pcm.begin(), split.pcm.end(), whole.pcm.begin() + offset * 2),
+            "musical clock is independent of block partition");
     }
-    std::cout << "TRKR scheduler and drum smoke passed\n";
+    std::cout << "TRKR plane engine tests passed\n";
 }
