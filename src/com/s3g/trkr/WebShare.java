@@ -1,0 +1,352 @@
+package com.s3g.trkr;
+
+import android.content.res.AssetManager;
+import android.os.SystemClock;
+
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.EOFException;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+
+/** TRKR's USB file transfer, using the loopback and pairing workflow from NOUT. */
+final class WebShare implements AutoCloseable {
+    static final int PORT = 37354;
+    static final long WAV_LIMIT = 14L * 1024 * 1024;
+    private static final long ARCHIVE_LIMIT = 64L * 1024 * 1024, INBOX_LIMIT = 96L * 1024 * 1024;
+    private static final int INBOX_FILES = 8;
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    interface Download {
+        void write(String name, OutputStream output) throws IOException;
+    }
+
+    static final class Received {
+        final File file;
+        final String name;
+        final long bytes;
+
+        Received(File file, String name, long bytes) {
+            this.file = file;
+            this.name = name;
+            this.bytes = bytes;
+        }
+
+        boolean wav() { return name.toLowerCase(Locale.ROOT).endsWith(".wav"); }
+    }
+
+    final String code = String.format(Locale.ROOT, "%08d", RANDOM.nextInt(100_000_000));
+    private final String token = UUID.randomUUID().toString();
+    private final File cache;
+    private final Download download;
+    private final Map<String, byte[]> assets = new HashMap<>();
+    private final List<Received> inbox = new ArrayList<>();
+    private final Semaphore uploading = new Semaphore(1), downloading = new Semaphore(1);
+    private final ServerSocket server;
+    private final Set<Socket> sockets = ConcurrentHashMap.newKeySet();
+    private final ThreadPoolExecutor clients = new ThreadPoolExecutor(3, 3, 0, TimeUnit.SECONDS,
+        new ArrayBlockingQueue<>(4), task -> new Thread(task, "TRKR USB client"));
+    private volatile boolean closed;
+    private long pairAfter, inboxBytes;
+
+    WebShare(AssetManager source, File cache, Download download) throws IOException {
+        this.cache = cache;
+        this.download = download;
+        assets.put("/", asset(source, "index.html"));
+        assets.put("/style.css", asset(source, "style.css"));
+        assets.put("/share.js", asset(source, "share.js"));
+        server = new ServerSocket();
+        try {
+            server.setReuseAddress(true);
+            server.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT), 4);
+        } catch (IOException failure) {
+            server.close();
+            throw failure;
+        }
+        new Thread(this::listen, "TRKR USB listener").start();
+    }
+
+    synchronized List<Received> received() {
+        return new ArrayList<>(inbox);
+    }
+
+    synchronized void discard(Received entry) {
+        if (inbox.remove(entry)) {
+            entry.file.delete();
+            inboxBytes -= entry.bytes;
+        }
+    }
+
+    synchronized void clearInbox() {
+        for (Received entry : inbox) entry.file.delete();
+        inbox.clear();
+        inboxBytes = 0;
+    }
+
+    private void listen() {
+        while (!closed) {
+            try {
+                Socket socket = server.accept();
+                synchronized (this) {
+                    if (closed) {
+                        closeSocket(socket);
+                        return;
+                    }
+                    sockets.add(socket);
+                    try {
+                        clients.execute(() -> {
+                            try { serve(socket); }
+                            finally { sockets.remove(socket); }
+                        });
+                    } catch (RejectedExecutionException busy) {
+                        sockets.remove(socket);
+                        closeSocket(socket);
+                    }
+                }
+            } catch (IOException stopped) { break; }
+        }
+    }
+
+    private void serve(Socket socket) {
+        try (Socket client = socket; InputStream in = new BufferedInputStream(client.getInputStream());
+             DataOutputStream out = new DataOutputStream(new BufferedOutputStream(client.getOutputStream()))) {
+            client.setSoTimeout(2500);
+            String[] request = line(in).split(" ");
+            if (request.length != 3 || !request[2].equals("HTTP/1.1")) return;
+            Map<String, String> headers = new HashMap<>();
+            for (int i = 0; ; ++i) {
+                String header = line(in);
+                if (header.isEmpty()) break;
+                int separator = header.indexOf(':');
+                if (i == 32 || separator < 1) return;
+                String key = header.substring(0, separator).toLowerCase(Locale.ROOT);
+                if (headers.putIfAbsent(key, header.substring(separator + 1).trim()) != null) return;
+            }
+            String host = headers.getOrDefault("host", "");
+            String origin = headers.get("origin");
+            if (!host.matches("(127\\.0\\.0\\.1|localhost)(:[0-9]{1,5})?")
+                    || (origin != null && !origin.equals("http://" + host))) {
+                respond(out, "403 Forbidden", "Open TRKR USB at the local address.");
+                return;
+            }
+
+            String method = request[0], path = request[1];
+            if (method.equals("GET") && assets.containsKey(path)) {
+                String type = path.equals("/") ? "text/html" : path.endsWith(".css") ? "text/css" : "text/javascript";
+                byte[] body = assets.get(path);
+                headers(out, "200 OK", type + "; charset=utf-8", body.length, null);
+                out.write(body);
+                out.flush();
+            } else if (method.equals("POST") && path.equals("/pair") && origin != null) {
+                if (pair(headers.get("x-trkr-code"))) respond(out, "200 OK", token);
+                else respond(out, "403 Forbidden", "Enter the pairing code shown on the Thor.");
+            } else if (path.equals("/session") || path.equals("/upload") || path.startsWith("/download/")) {
+                if (closed || !equal(token, headers.get("x-trkr-token"))) {
+                    respond(out, "401 Unauthorized", "Pair with TRKR to transfer files.");
+                } else if (method.equals("GET") && path.equals("/session")) {
+                    respond(out, "200 OK", "");
+                } else if (method.equals("GET") && path.startsWith("/download/")) {
+                    sendFile(out, path.substring("/download/".length()));
+                } else if (method.equals("POST") && path.equals("/upload") && origin != null) {
+                    receiveFile(client, in, out, headers);
+                } else respond(out, "404 Not Found", "");
+            } else respond(out, "404 Not Found", "");
+        } catch (IOException disconnected) {
+            // Closing sharing or unplugging USB interrupts open transfers.
+        }
+    }
+
+    private void sendFile(DataOutputStream out, String name) throws IOException {
+        if (!name.equals("Song.trkr") && !name.equals("Patterns.trkrpack") && !name.matches("[ABXY]\\.wav")) {
+            respond(out, "404 Not Found", "File unavailable.");
+            return;
+        }
+        if (!downloading.tryAcquire()) {
+            respond(out, "409 Conflict", "A download is already running.");
+            return;
+        }
+        File temp = null;
+        try {
+            try {
+                temp = File.createTempFile("trkr-usb-out-", ".tmp", cache);
+                try (OutputStream destination = new FileOutputStream(temp)) {
+                    download.write(name, destination);
+                }
+            } catch (FileNotFoundException missing) {
+                respond(out, "404 Not Found", missing.getMessage());
+                return;
+            } catch (IOException | SecurityException failure) {
+                respond(out, "500 Internal Server Error", "Download failed. " + failure.getMessage());
+                return;
+            }
+            if (closed) return;
+            try (InputStream file = new FileInputStream(temp)) {
+                headers(out, "200 OK", name.endsWith(".wav") ? "audio/wav" : "application/octet-stream", temp.length(), name);
+                byte[] buffer = new byte[32768];
+                for (int read; (read = file.read(buffer)) != -1;) out.write(buffer, 0, read);
+                out.flush();
+            }
+        } finally {
+            if (temp != null) temp.delete();
+            downloading.release();
+        }
+    }
+
+    private void receiveFile(Socket client, InputStream in, DataOutputStream out, Map<String, String> headers)
+            throws IOException {
+        long length;
+        try {
+            length = Long.parseLong(headers.getOrDefault("content-length", ""));
+        } catch (NumberFormatException invalid) {
+            respond(out, "411 Length Required", "Choose a file to send.");
+            return;
+        }
+        String name;
+        try {
+            name = URLDecoder.decode(headers.getOrDefault("x-trkr-name", ""), "UTF-8").trim();
+        } catch (IllegalArgumentException invalid) {
+            name = "";
+        }
+        String extension = name.toLowerCase(Locale.ROOT);
+        boolean wav = extension.endsWith(".wav");
+        if (headers.containsKey("transfer-encoding") || length < 12 || name.length() > 100
+                || name.startsWith(".") || name.contains("/") || name.contains("\\")
+                || name.chars().anyMatch(Character::isISOControl)
+                || !(wav || extension.endsWith(".trkr") || extension.endsWith(".trkrpack"))) {
+            respond(out, "400 Bad Request", "Choose a .trkr, .trkrpack, or .wav file with a valid filename.");
+            return;
+        }
+        if (length > (wav ? WAV_LIMIT : ARCHIVE_LIMIT)) {
+            respond(out, "413 Content Too Large", "File exceeds TRKR's transfer size limit.");
+            return;
+        }
+        if (!uploading.tryAcquire()) {
+            respond(out, "409 Conflict", "An upload is already running.");
+            return;
+        }
+        File temp = null;
+        try {
+            if (!hasSpace(length)) {
+                respond(out, "409 Conflict", "The inbox is full. Discard received files on the Thor.");
+                return;
+            }
+            client.setSoTimeout(15_000);
+            temp = File.createTempFile("trkr-usb-in-", ".tmp", cache);
+            try (OutputStream file = new FileOutputStream(temp)) {
+                byte[] buffer = new byte[32768];
+                for (long remaining = length; remaining > 0;) {
+                    int count = in.read(buffer, 0, (int) Math.min(remaining, buffer.length));
+                    if (count < 0) throw new EOFException("Upload ended early.");
+                    file.write(buffer, 0, count);
+                    remaining -= count;
+                }
+            }
+            if (addReceived(new Received(temp, name, length))) {
+                temp = null;
+                respond(out, "201 Created", name);
+            }
+        } finally {
+            if (temp != null) temp.delete();
+            uploading.release();
+        }
+    }
+
+    private synchronized boolean hasSpace(long bytes) {
+        return inbox.size() < INBOX_FILES && inboxBytes + bytes <= INBOX_LIMIT;
+    }
+
+    private synchronized boolean addReceived(Received entry) {
+        if (closed) return false;
+        inbox.add(entry);
+        inboxBytes += entry.bytes;
+        return true;
+    }
+
+    private synchronized boolean pair(String supplied) {
+        long now = SystemClock.elapsedRealtime();
+        if (closed || now < pairAfter) return false;
+        if (equal(code, supplied)) return true;
+        pairAfter = now + 750;
+        return false;
+    }
+
+    private static boolean equal(String expected, String supplied) {
+        return supplied != null && MessageDigest.isEqual(expected.getBytes(StandardCharsets.US_ASCII),
+            supplied.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    private static void headers(DataOutputStream out, String status, String type, long length, String name)
+            throws IOException {
+        out.writeBytes("HTTP/1.1 " + status + "\r\nContent-Type: " + type + "\r\nContent-Length: " + length + "\r\n");
+        if (name != null) out.writeBytes("Content-Disposition: attachment; filename=\"" + name + "\"\r\n");
+        out.writeBytes("Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n"
+            + "Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'none'\r\n"
+            + "Connection: close\r\n\r\n");
+    }
+
+    private static void respond(DataOutputStream out, String status, String message) throws IOException {
+        byte[] body = (message == null ? "" : message).getBytes(StandardCharsets.UTF_8);
+        headers(out, status, "text/plain; charset=utf-8", body.length, null);
+        out.write(body);
+        out.flush();
+    }
+
+    private static String line(InputStream in) throws IOException {
+        StringBuilder text = new StringBuilder();
+        while (text.length() < 4096) {
+            int c = in.read();
+            if (c < 0) throw new EOFException("Incomplete HTTP request");
+            if (c == '\n') return text.toString();
+            if (c != '\r') text.append((char) c);
+        }
+        throw new IOException("HTTP header too long");
+    }
+
+    private static byte[] asset(AssetManager assets, String name) throws IOException {
+        try (InputStream in = assets.open("share/" + name); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            for (int n; (n = in.read(buffer)) != -1;) out.write(buffer, 0, n);
+            return out.toByteArray();
+        }
+    }
+
+    @Override public synchronized void close() {
+        closed = true;
+        try { server.close(); } catch (IOException ignored) { }
+        clients.shutdownNow();
+        for (Socket socket : sockets) closeSocket(socket);
+        sockets.clear();
+    }
+
+    private static void closeSocket(Socket socket) {
+        try { socket.close(); } catch (IOException ignored) { }
+    }
+}

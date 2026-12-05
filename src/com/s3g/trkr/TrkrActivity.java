@@ -145,10 +145,13 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     @Override protected void onDestroy() {
         destroyed = true;
+        song.stopShare();
         files.shutdown();
         audio.close();
         super.onDestroy();
     }
+
+    boolean isVisible() { return visible; }
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
@@ -532,6 +535,39 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     private void load(int g, Uri uri, boolean selected, boolean readCues, boolean changeMode) {
+        load(g, uri, selected, readCues, changeMode, null);
+    }
+
+    void loadSharedSample(int target, File upload, String name) {
+        int generation = ++sampleGeneration[target];
+        files.execute(() -> {
+            File destination = null;
+            try {
+                File folder = java.nio.file.Files.createTempDirectory(getFilesDir().toPath(), "web-wav-").toFile();
+                destination = new File(folder, name);
+                java.nio.file.Files.copy(upload.toPath(), destination.toPath());
+                File ready = destination;
+                ui.post(() -> {
+                    if (destroyed || sampleGeneration[target] != generation) {
+                        deleteSharedSample(ready);
+                        return;
+                    }
+                    load(target, Uri.fromFile(ready), true, true, false, ready);
+                });
+            } catch (IOException | SecurityException failure) {
+                if (destination != null) deleteSharedSample(destination);
+                ui.post(() -> { if (!destroyed) toast("Could not save WAV. " + failure.getMessage()); });
+            }
+        });
+    }
+
+    private static void deleteSharedSample(File owned) {
+        if (owned == null) return;
+        owned.delete();
+        owned.getParentFile().delete();
+    }
+
+    private void load(int g, Uri uri, boolean selected, boolean readCues, boolean changeMode, File owned) {
         int generation = ++sampleGeneration[g];
         files.execute(() -> {
             try {
@@ -554,6 +590,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                 ui.post(() -> {
                     if (destroyed || generation != sampleGeneration[g]) {
                         TrkrAudio.discardSample(sample);
+                        deleteSharedSample(owned);
                         return;
                     }
                     audio.setSample(g, sample);
@@ -568,6 +605,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                     }
                 });
             } catch (IOException | SecurityException failure) {
+                deleteSharedSample(owned);
                 ui.post(() -> {
                     if (destroyed || generation != sampleGeneration[g]) return;
                     if (selected || changeMode) toast(failure.getMessage());

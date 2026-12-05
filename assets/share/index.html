@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>s3g TRKR USB</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/share.js"></script>
+</head>
+<body>
+  <main>
+    <header><h1>s3g TRKR</h1><span>USB FILE SHARING</span></header>
+    <form id="pair">
+      <label for="code">Pairing code from the Thor</label>
+      <div class="row">
+        <input id="code" inputmode="numeric" autocomplete="off" pattern="[0-9]{8}" maxlength="8" required>
+        <button type="submit">Pair</button>
+      </div>
+    </form>
+    <div id="transfers" hidden>
+      <section>
+        <h2>Download from TRKR</h2>
+        <div class="downloads">
+          <button data-file="Song.trkr">Song backup <small>.trkr · with kit and WAVs</small></button>
+          <button data-file="Patterns.trkrpack">Pattern bank <small>.trkrpack · patterns only</small></button>
+        </div>
+        <div class="samples" aria-label="Download the WAV assigned to a head">
+          <button data-file="A.wav">A WAV</button>
+          <button data-file="B.wav">B WAV</button>
+          <button data-file="X.wav">X WAV</button>
+          <button data-file="Y.wav">Y WAV</button>
+        </div>
+      </section>
+      <form id="upload">
+        <h2>Send to TRKR</h2>
+        <label for="file">Song, pattern pack, or PCM WAV</label>
+        <div class="row">
+          <input id="file" type="file" accept=".trkr,.trkrpack,.wav" required>
+          <button type="submit">Send</button>
+        </div>
+        <p>Open SONG → FILES → Web sharing → Received files on the Thor.</p>
+      </form>
+    </div>
+    <p id="status" role="status"></p>
+  </main>
+</body>
+</html>

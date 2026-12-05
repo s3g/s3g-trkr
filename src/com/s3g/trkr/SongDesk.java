@@ -9,11 +9,19 @@ import android.text.InputFilter;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Random;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -30,6 +38,8 @@ final class SongDesk {
     private boolean ended, busy;
     private Pattern[] playingRows;
     private Export pending;
+    private WebShare share;
+    private boolean shareStarting;
 
     private static final class Export {
         final JSONObject manifest;
@@ -322,15 +332,142 @@ final class SongDesk {
     void filesMenu() {
         if (active() || busy) return;
         owner.dialog().setTitle("Song and pattern files").setItems(
-            new String[]{"Export pattern pack", "Import pack or song", "Back up song", "Generate rhythm variations"},
+            new String[]{"Web sharing", "Export pattern pack", "Import pack or song", "Back up song", "Generate rhythm variations"},
             (d, which) -> {
-                if (which == 0) exportPatterns();
-                else if (which == 1) openArchive();
-                else if (which == 2) export(true, null, true, true);
+                if (which == 0) webShareMenu();
+                else if (which == 1) exportPatterns();
+                else if (which == 2) openArchive();
+                else if (which == 3) export(true, null, true, true);
                 else owner.dialog().setTitle("Generate rhythm variations")
                     .setItems(new String[]{"Weighted random", "Euclidean"}, (choice, method) -> generate(method == 1))
                     .setNegativeButton("Cancel", null).show();
             }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void webShareMenu() {
+        if (shareStarting) return;
+        if (share == null) {
+            owner.dialog().setTitle("Web sharing over USB")
+                .setMessage("Pair with the browser on your USB-connected computer to send and receive TRKR files.")
+                .setPositiveButton("Enable", (d, w) -> startShare())
+                .setNegativeButton("Cancel", null).show();
+            return;
+        }
+        showShare();
+    }
+
+    private void startShare() {
+        shareStarting = true;
+        files.execute(() -> {
+            try {
+                WebShare ready = new WebShare(owner.getAssets(), owner.getCacheDir(), this::download);
+                ui.post(() -> {
+                    shareStarting = false;
+                    if (owner.isFinishing() || owner.isDestroyed()) {
+                        ready.close();
+                        ready.clearInbox();
+                        return;
+                    }
+                    share = ready;
+                    if (owner.isVisible()) showShare();
+                });
+            } catch (IOException failure) {
+                ui.post(() -> {
+                    shareStarting = false;
+                    if (!owner.isDestroyed()) owner.toast("Could not start web sharing. " + failure.getMessage());
+                });
+            }
+        });
+    }
+
+    private void showShare() {
+        owner.dialog().setTitle("Web sharing over USB")
+            .setMessage("Pairing code " + share.code + "\n\nRun scripts/usb-share.py on your computer."
+                + "\n\nReceived files: " + share.received().size())
+            .setNeutralButton("Stop sharing", (d, w) -> confirmStopShare())
+            .setNegativeButton("Done", null)
+            .setPositiveButton("Received files", (d, w) -> receivedFiles())
+            .show();
+    }
+
+    private void confirmStopShare() {
+        if (share.received().isEmpty()) {
+            stopShare();
+            owner.toast("Web sharing stopped");
+            return;
+        }
+        owner.dialog().setTitle("Stop web sharing?")
+            .setMessage("This clears the transfer inbox. Imported patterns, songs and WAVs are kept.")
+            .setPositiveButton("Stop sharing", (d, w) -> {
+                stopShare();
+                owner.toast("Web sharing stopped");
+            }).setNegativeButton("Cancel", null).show();
+    }
+
+    void stopShare() {
+        WebShare stopped = share;
+        share = null;
+        if (stopped == null) return;
+        stopped.close();
+        files.execute(stopped::clearInbox);
+    }
+
+    private void receivedFiles() {
+        List<WebShare.Received> inbox = share.received();
+        if (inbox.isEmpty()) { owner.toast("No received files"); return; }
+        String[] names = inbox.stream().map(file -> file.name).toArray(String[]::new);
+        owner.dialog().setTitle("Received files").setItems(names, (d, which) -> receivedFile(inbox.get(which)))
+            .setNegativeButton("Done", null).show();
+    }
+
+    private void receivedFile(WebShare.Received received) {
+        AlertDialog.Builder dialog = owner.dialog().setTitle(received.name)
+            .setNeutralButton("Discard", (d, w) -> {
+                WebShare current = share;
+                files.execute(() -> current.discard(received));
+            }).setNegativeButton("Cancel", null);
+        if (received.wav()) {
+            String[] heads = new String[Pattern.GROUPS];
+            for (int g = 0; g < heads.length; ++g) heads[g] = "Load into " + Pattern.PADS[g];
+            dialog.setItems(heads, (d, which) -> owner.loadSharedSample(which, received.file, received.name));
+        } else {
+            dialog.setPositiveButton("Import", (d, w) -> importArchive(Uri.fromFile(received.file)));
+        }
+        dialog.show();
+    }
+
+    private void download(String name, OutputStream destination) throws IOException {
+        boolean wav = name.endsWith(".wav"), song = name.equals("Song.trkr");
+        FutureTask<Export> capture = new FutureTask<>(() -> {
+            if (!wav && active()) throw new IOException("Exit song playback before downloading.");
+            if (name.equals("Patterns.trkrpack") && library.patterns.isEmpty())
+                throw new FileNotFoundException("Save a pattern in the bank first.");
+            return wav ? new Export(null, false, sampleSources()) : makeExport(song, null, song, song);
+        });
+        ui.post(capture);
+        Export snapshot;
+        try {
+            snapshot = capture.get(3, TimeUnit.SECONDS);
+        } catch (InterruptedException | TimeoutException interrupted) {
+            capture.cancel(false);
+            throw new IOException("TRKR is busy. Try again.");
+        } catch (ExecutionException failure) {
+            if (failure.getCause() instanceof IOException) throw (IOException) failure.getCause();
+            throw new IOException("Could not prepare the archive", failure.getCause());
+        }
+        if (wav) {
+            int group = java.util.Arrays.asList(Pattern.PADS).indexOf(name.substring(0, 1));
+            try (InputStream source = openSample(snapshot, group)) {
+                if (source == null) throw new FileNotFoundException("Head " + Pattern.PADS[group] + " has no WAV.");
+                byte[] buffer = new byte[32768];
+                long total = 0;
+                for (int read; (read = source.read(buffer)) != -1;) {
+                    total += read;
+                    if (total > WebShare.WAV_LIMIT) throw new IOException("WAV exceeds TRKR's transfer size limit.");
+                    destination.write(buffer, 0, read);
+                }
+            }
+        } else writeExport(destination, snapshot);
     }
 
     private void exportPatterns() {
@@ -350,15 +487,32 @@ final class SongDesk {
             }).setNegativeButton("Cancel", null).show();
     }
 
+    private Export makeExport(boolean backup, boolean[] include, boolean kit, boolean wav) throws JSONException {
+        JSONObject manifest = library.encode(backup, include).put("kind", backup ? "song" : "pack");
+        if (kit) manifest.put("kit", owner.pattern.snapshot()).put("mutes", owner.pattern.mutedGroups())
+            .put("fileSlices", owner.fileSliceMask());
+        if (backup) manifest.put("draft", owner.pattern.snapshot());
+        return new Export(manifest, wav, wav ? sampleSources() : null);
+    }
+
+    private String[] sampleSources() {
+        String[] sources = new String[Pattern.GROUPS];
+        for (int g = 0; g < sources.length; ++g) sources[g] = store.getString("wav." + g, "");
+        return sources;
+    }
+
+    private InputStream openSample(Export export, int group) throws IOException {
+        String uri = export.media[group];
+        return uri.isEmpty() ? null : owner.getContentResolver().openInputStream(Uri.parse(uri));
+    }
+
+    private void writeExport(OutputStream output, Export export) throws IOException {
+        ProjectArchive.write(output, export.manifest, export.wav, g -> openSample(export, g));
+    }
+
     private void export(boolean backup, boolean[] include, boolean kit, boolean wav) {
         try {
-            JSONObject manifest = library.encode(backup, include).put("kind", backup ? "song" : "pack");
-            if (kit) manifest.put("kit", owner.pattern.snapshot()).put("mutes", owner.pattern.mutedGroups())
-                .put("fileSlices", owner.fileSliceMask());
-            if (backup) manifest.put("draft", owner.pattern.snapshot());
-            String[] media = new String[Pattern.GROUPS];
-            for (int g = 0; g < media.length; ++g) media[g] = store.getString("wav." + g, "");
-            pending = new Export(manifest, wav, media);
+            pending = makeExport(backup, include, kit, wav);
             Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream")
                 .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, backup ? "Song.trkr" : "Patterns.trkrpack");
             owner.startActivityForResult(intent, SAVE_ARCHIVE);
@@ -381,14 +535,16 @@ final class SongDesk {
             busy = true;
             files.execute(() -> {
                 try {
-                    ProjectArchive.write(owner.getContentResolver().openOutputStream(uri, "wt"), export.manifest, export.wav,
-                        g -> export.media[g].isEmpty() ? null : owner.getContentResolver().openInputStream(Uri.parse(export.media[g])));
+                    writeExport(owner.getContentResolver().openOutputStream(uri, "wt"), export);
                     complete("Archive saved");
                 } catch (IOException | SecurityException failure) { complete("Export failed: " + failure.getMessage()); }
             });
             return;
         }
-        if (uri == null) return;
+        if (uri != null) importArchive(uri);
+    }
+
+    private void importArchive(Uri uri) {
         busy = true;
         Pattern template = new Pattern(owner.pattern);
         files.execute(() -> {

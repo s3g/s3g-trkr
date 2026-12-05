@@ -186,6 +186,24 @@ contain a versioned JSON manifest at `trkr.json` and optional PCM WAV files
 at `audio/A.wav` through `audio/Y.wav`. They use TRKR's pattern data and
 slot IDs. The desktop Tracker `.s3gpack` Phrase/Burst format is separate.
 
+### Web sharing over USB
+
+On the Thor, open **SONG → FILES → Web sharing** and enable sharing.
+Connect the Thor by USB with ADB enabled. From this checkout on your
+computer, run `python3 scripts/usb-share.py` and enter the pairing code
+shown on the Thor. The helper opens the browser at
+`http://127.0.0.1:8766/`. It also accepts `--serial` to select your Thor
+when multiple Android devices are attached.
+
+Download a complete song backup, the saved pattern bank, or the original
+WAV assigned to any head. WAV downloads and uploads preserve existing cue
+markers. Send a `.trkr`, `.trkrpack`, or `.wav` back to TRKR, then pick it
+under **Web sharing → Received files**. Choose a head for a WAV or follow
+the regular archive import prompt. Received files stay in the inbox until
+discarded or sharing stops. Use **Stop sharing** on the Thor to end the
+session, and `python3 scripts/usb-share.py --close` to remove the ADB
+forwarding rule from your computer.
+
 ### Bursts
 
 Select a cell and tap **BURST** on **HEAD** to open its FX Burst editor.
