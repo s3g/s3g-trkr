@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DrumSynthesis.h"
 #include <array>
 #include <bitset>
 #include <cstdint>
@@ -17,7 +18,8 @@ constexpr int panOffset = voiceOffset + groups * engineCount * voiceWords;
 constexpr int straightOffset = panOffset + groups, drumOffset = straightOffset + 1;
 constexpr int drumModels = 6, drumWords = 8, burstOffset = drumOffset + groups * drumModels * drumWords;
 constexpr int firstBurst = 5, burstSlots = 8, burstEvents = 8, burstWords = 1 + 3 * burstEvents;
-constexpr int settingsSize = burstOffset + burstSlots * burstWords;
+constexpr int synthesisOffset = burstOffset + burstSlots * burstWords, synthesisPatchOffset = synthesisOffset + groups;
+constexpr int synthesisWords = 8, settingsSize = synthesisPatchOffset + groups * drumModels * 2 * synthesisWords;
 enum VoiceField {
     DrumNote, AmpAttack, AmpDecay, AmpSustain, AmpRelease, Gate, Tune, Cutoff,
     Resonance, FilterAmount, FilterAttack, FilterDecay, FilterSustain, FilterRelease
@@ -91,6 +93,9 @@ private:
         Sample* sample = nullptr;
         Envelope amplitude, filter;
         DrumPatch drum;
+        ResonPatch reson;
+        TablePatch table;
+        Synthesis synthesis = Synthesis::FM;
         float tune = 1, cutoff = 18000, damping = 2, amount = 0;
         float gain = 0, pan = .5f;
         float left = 0, right = 0, targetLeft = 0, targetRight = 0, deltaLeft = 0, deltaRight = 0;
@@ -99,6 +104,11 @@ private:
     struct Voice {
         Envelope amplitude, filter;
         DrumPatch drum;
+        ResonPatch reson;
+        TablePatch table;
+        Synthesis synthesis = Synthesis::FM;
+        std::array<float, ResonPatch::modes> modalPhase {};
+        float tableDetail = 0;
         float level = 0, lastAmp = 0, step = 0, phase = 0, modPhase = 0, noiseLow = 0;
         float pitchEnvelope = 1, fmEnvelope = 1, noiseEnvelope = 1;
         float cutoff = 0, damping = 2, amount = 0, a1 = 1, a2 = 0, a3 = 0;
@@ -123,6 +133,8 @@ private:
     void fire(int group, Strike strike, int offset, MidiBlock& midi);
     std::array<float, 2> sound(Voice& voice);
     float drum(Voice& voice, int age);
+    float reson(Voice& voice, int age);
+    float wavetable(Voice& voice, int age);
     float sine(float phase) const;
     void filter(Voice& voice, std::array<float, 2>& signal, int age) const;
     Envelope envelope(const int* data, int start) const;
@@ -148,6 +160,7 @@ private:
     std::array<float, 128> ratios_ {};
     static constexpr int sineSize = 2048;
     std::array<float, sineSize> sine_ {};
+    const TableWaves& waves_;
     std::array<float, drumModels> pitchStep_ {};
     float noiseSmoothing_ = 0;
     Song* song_ = nullptr;

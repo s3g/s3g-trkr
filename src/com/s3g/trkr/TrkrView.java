@@ -18,8 +18,6 @@ final class TrkrView extends View {
     private static final int[] COLORS = {0xffef6d66, 0xffffd166, 0xff76a9fa, 0xff70cf8e};
     private static final String[] PAGES = {"HEAD", "TABLE", "SOUND", "ENV", "MIX", "SONG"};
     private static final int TAB_WIDTH = 88, TAB_STRIDE = 96;
-    private static final String[] HIT_FIELDS = {"BEND", "SWEEP", "FM RATIO", "FM INDEX",
-        "FM DECAY", "IMPACT", "NOISE", "NOISE DECAY"};
     private static final int MIX_WIDTH = 132, MIX_STRIDE = 145;
     private static final int LEVEL_TOP = 199, LEVEL_BOTTOM = 311, PAN_TOP = 326, PAN_BOTTOM = 405;
     private static final int MIX_BUTTON_TOP = 416, MIX_BUTTON_HEIGHT = 36;
@@ -301,11 +299,14 @@ final class TrkrView extends View {
                 button(c, "LOAD WAV", 24, 275, 175, 52, false);
                 button(c, "MIDI PORT", 220, 275, 175, 52, false);
                 if (model == 7) button(c, "SLICE EDIT", 416, 275, 175, 52, false);
+                if (model < VoicePatch.SYNTHS)
+                    button(c, "SYNTH " + VoicePatch.SYNTH_NAMES[p.synth(g)], 416, 275, 175, 52, false);
                 String drums = p.voice(g, model, VoicePatch.NOTE) < 0 ? "GM NOTE " : "MIDI NOTE ";
                 button(c, drums + p.drumNote(g), 24, 340, 175, 48, false);
                 button(c, "AUDITION", 220, 340, 175, 48, false);
                 if (model == 7) button(c, owner.fileSlices(g) ? "MAP FILE" : "MAP EQUAL", 416, 340, 175, 48, false);
-                if (model < VoicePatch.SYNTHS) button(c, "EDIT HIT", 416, 340, 175, 48, false);
+                if (model < VoicePatch.SYNTHS)
+                    button(c, "EDIT " + VoicePatch.SYNTH_NAMES[p.synth(g)], 416, 340, 175, 48, false);
                 if (model == 7 && !owner.fileSlices(g))
                     button(c, "COUNT " + p.group(g, 5), 416, 401, 175, 46, false);
                 text(c, crop(owner.sampleName[g].isEmpty() ? "NO WAV" : owner.sampleName[g], model == 7 ? 35 : 43),
@@ -589,17 +590,19 @@ final class TrkrView extends View {
     }
 
     private void drawHitControls(Canvas c, Pattern p, int g, int model) {
-        text(c, Pattern.MODELS[model], 24, 211, 23, COLORS[g]);
-        for (int i = 0; i < HIT_FIELDS.length; ++i) {
+        int synth = p.synth(g);
+        text(c, VoicePatch.SYNTH_NAMES[synth] + "  ·  " + Pattern.MODELS[model], 24, 211, 23, COLORS[g]);
+        int[] fields = owner.envelopeFields();
+        for (int i = 0; i < fields.length; ++i) {
             int x = 24 + (i % 4) * 145, y = i < 4 ? 246 : 350;
-            int field = VoicePatch.BEND + i;
-            text(c, HIT_FIELDS[i], x, y, 13, DIM);
+            int field = fields[i];
+            text(c, VoicePatch.HIT_LABELS[synth][i], x, y, 13, DIM);
             envelopeBox(c, VoicePatch.display(field, p.voice(g, model, field)), x, y + 12, 137, 54, i);
         }
     }
 
     private void envelopeBox(Canvas c, String value, int x, int y, int w, int h, int index) {
-        int count = VoicePatch.ENV_FIELDS[owner.envelopeMode()].length;
+        int count = owner.envelopeFields().length;
         boolean focused = index == Math.min(owner.envelopeFocus, count - 1);
         button(c, value, x, y, w, h, focused && owner.envelopeEditing);
         if (focused && !owner.envelopeEditing) box(c, x, y, w, h, HIT, 1.5f);
@@ -933,7 +936,7 @@ final class TrkrView extends View {
             } else return;
         } else if (owner.page == TrkrActivity.SOUND) {
             if (y >= 135 && y < 189) {
-                if (x < 297) { owner.chooseEngine(); return; }
+                if (x < 297) { owner.chooseModel(); return; }
                 if (x >= 316) p.setGroup(g, 2, p.group(g, 2) % 3 + 1);
                 else return;
             } else if (y >= 204 && y < 256) {
@@ -944,6 +947,7 @@ final class TrkrView extends View {
                 if (x < 199) { owner.loadSample(); return; }
                 if (x >= 220 && x < 395) { owner.chooseMidiPort(); return; }
                 if (x >= 416 && p.group(g, 0) == 7) { owner.editSlices(); return; }
+                if (x >= 416 && p.group(g, 0) < VoicePatch.SYNTHS) { owner.chooseSynthesis(); return; }
                 else return;
             } else if (y >= 340 && y < 388) {
                 if (x < 199) owner.chooseVoiceField(VoicePatch.NOTE);

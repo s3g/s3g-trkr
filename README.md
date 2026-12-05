@@ -96,12 +96,19 @@ its MIDI note override separately for each engine. **AUDITION** plays the
 current engine through its configured output, even when the selected cell
 is a rest.
 
-**ENV → HIT** edits the attack character of the six synth drums. Set pitch
-bend and sweep time, FM ratio, index and decay, impact, and noise level and
-decay. Each engine has a different body and noise mix. Edits apply to the
-next hit. The amp and filter envelopes shape the result.
+In **SOUND**, the model selects the drum and its MIDI mapping. **SYNTH**
+chooses the synthesis family for the selected group. The kit retains each
+family's HIT controls independently for each model. Each model's amp and
+filter envelope, tuning and MIDI mapping are shared across families.
 
-**SOUND → EDIT HIT** goes straight to the drum controls. On **ENV**, drag
+| Synthesis | HIT controls |
+| --- | --- |
+| FM | Pitch bend and sweep, FM ratio, index and decay, impact and noise. |
+| RESON | Eight Thru modal bodies, with ring time, damping, brightness, strike, position, noise and modal stretch. |
+| TABLE | Eight Thru WT Drum wave families, with shape, sweep through shapes, scan decay, pitch bend and time, impact and noise. |
+
+**EDIT FM**, **EDIT RESON**, or **EDIT TABLE** opens **ENV → HIT**.
+Edits apply to the next hit. On **ENV**, drag
 a parameter box sideways or up and down. The D-pad moves focus between
 boxes. Press **Select** to adjust the focused box with the D-pad. Left/right
 move one unit and up/down move ten. Press Select again to return to navigation.

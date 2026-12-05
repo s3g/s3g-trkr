@@ -673,11 +673,23 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         return "WAV LOADED";
     }
 
-    void chooseEngine() {
+    void chooseModel() {
         int g = group;
-        dialog().setTitle("Engine " + Pattern.PADS[g])
+        dialog().setTitle("Model " + Pattern.PADS[g])
             .setSingleChoiceItems(Pattern.MODELS, pattern.group(g, 0), (choice, index) -> {
                 pattern.setGroup(g, 0, index);
+                edited();
+                choice.dismiss();
+            }).setNegativeButton("Cancel", null).show();
+    }
+
+    void chooseSynthesis() {
+        int g = group;
+        dialog().setTitle("Synthesis  ·  " + Pattern.PADS[g])
+            .setSingleChoiceItems(VoicePatch.SYNTH_NAMES, pattern.synth(g), (choice, index) -> {
+                pattern.setSynth(g, index);
+                envelopeFocus = 0;
+                envelopeEditing = false;
                 edited();
                 choice.dismiss();
             }).setNegativeButton("Cancel", null).show();
@@ -737,8 +749,13 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     int focusedEnvelopeField() {
-        int[] fields = VoicePatch.ENV_FIELDS[envelopeMode()];
+        int[] fields = envelopeFields();
         return fields[Math.min(envelopeFocus, fields.length - 1)];
+    }
+
+    int[] envelopeFields() {
+        int mode = envelopeMode();
+        return VoicePatch.ENV_FIELDS[mode == 2 ? 2 + pattern.synth(group) : mode];
     }
 
     void selectEnvelopeMode(int mode) {
@@ -748,7 +765,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     private void moveEnvelope(int dx, int dy) {
-        int[] fields = VoicePatch.ENV_FIELDS[envelopeMode()];
+        int[] fields = envelopeFields();
         int current = Math.min(envelopeFocus, fields.length - 1);
         if (envelopeEditing) {
             int field = fields[current], model = pattern.group(group, 0);
@@ -767,7 +784,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     void resetEnvelopeField() {
         int field = focusedEnvelopeField(), model = pattern.group(group, 0);
-        pattern.setVoice(group, model, field, VoicePatch.DEFAULTS[model][field]);
+        pattern.setVoice(group, model, field, VoicePatch.defaultFor(model, field));
         edited();
     }
 

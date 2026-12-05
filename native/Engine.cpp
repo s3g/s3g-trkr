@@ -15,7 +15,7 @@ int scaledTicks(int ticks, int rate) {
 }
 }
 
-Engine::Engine(int rate) : rate_(rate) {
+Engine::Engine(int rate) : rate_(rate), waves_(TableWaves::get()) {
     for (int i = 0; i < 128; ++i) ratios_[i] = std::exp2((i - 48) / 12.f);
     for (int i = 0; i < sineSize; ++i) sine_[i] = std::sin(tau * i / sineSize);
     reopen(rate);
@@ -200,13 +200,21 @@ void Engine::configure(const int* words) {
         group.cutoff = float(std::clamp(patch[Cutoff], 40, 18000));
         group.damping = 2.f - .017f * std::clamp(patch[Resonance], 0, 100);
         group.amount = .04f * std::clamp(patch[FilterAmount], -100, 100);
+        group.synthesis = static_cast<Synthesis>(std::clamp(words[synthesisOffset + g], 0, 2));
         if (group.model < drumModels) {
-            const auto* tone = words + drumOffset + (g * drumModels + group.model) * drumWords;
-            auto decay = [&](int ms, int max) { return std::exp(-4605.17f / (rate_ * std::clamp(ms, 1, max))); };
-            group.drum = {ratios_[48 + std::clamp(tone[0], -48, 48)] - 1.f,
-                decay(tone[1], 1000), .01f * std::clamp(tone[2], 25, 1600),
-                .01f * std::clamp(tone[3], 0, 600) / tau, decay(tone[4], 1500),
-                .01f * std::clamp(tone[5], 0, 100), .01f * std::clamp(tone[6], 0, 100), decay(tone[7], 2000)};
+            int address = g * drumModels + group.model;
+            if (group.synthesis == Synthesis::FM) {
+                const auto* tone = words + drumOffset + address * drumWords;
+                auto decay = [&](int ms, int max) { return std::exp(-4605.17f / (rate_ * std::clamp(ms, 1, max))); };
+                group.drum = {ratios_[48 + std::clamp(tone[0], -48, 48)] - 1.f,
+                    decay(tone[1], 1000), .01f * std::clamp(tone[2], 25, 1600),
+                    .01f * std::clamp(tone[3], 0, 600) / tau, decay(tone[4], 1500),
+                    .01f * std::clamp(tone[5], 0, 100), .01f * std::clamp(tone[6], 0, 100), decay(tone[7], 2000)};
+            } else {
+                const auto* tone = words + synthesisPatchOffset + address * 2 * synthesisWords;
+                if (group.synthesis == Synthesis::Reson) group.reson = ResonPatch::prepare(tone, rate_);
+                else group.table = TablePatch::prepare(tone + synthesisWords, rate_);
+            }
         }
         group.gain = std::clamp(data[1], 0, 100) / 100.f;
         group.pan = (std::clamp(words[panOffset + g], -100, 100) + 100) / 200.f;
@@ -399,7 +407,10 @@ void Engine::fire(int g, Strike strike, int offset, MidiBlock& midi) {
     voice.modPhase = float((voice.noise >> 12) & 255u) / 256.f;
     float ratio = std::clamp(ratios_[drum ? 48 + strike.transpose : note], .0625f, 8.f);
     if (config.model < drumModels) {
-        voice.drum = config.drum;
+        voice.synthesis = config.synthesis;
+        if (config.synthesis == Synthesis::FM) voice.drum = config.drum;
+        else if (config.synthesis == Synthesis::Reson) voice.reson = config.reson;
+        else voice.table = config.table;
         voice.step = pitchStep_[config.model] * ratio * config.tune;
         return;
     }
@@ -437,7 +448,12 @@ std::array<float, 2> Engine::sound(Voice& v) {
                   float(pcm[2 * i + 1] + f * (pcm[2 * next + 1] - pcm[2 * i + 1])) / 32768.f};
         amplitude *= fade;
     } else {
-        float mono = drum(v, age);
+        float mono;
+        switch (v.synthesis) {
+            case Synthesis::Reson: mono = reson(v, age); break;
+            case Synthesis::Table: mono = wavetable(v, age); break;
+            default: mono = drum(v, age); break;
+        }
         signal = {mono, mono};
     }
     if (v.filtered) filter(v, signal, age);
@@ -509,6 +525,45 @@ float Engine::drum(Voice& v, int age) {
             return noise * cluster * (bright + .6f * v.noiseLow) + impact * bright + .15f * tone * v.fmEnvelope;
         }
     }
+}
+
+float Engine::reson(Voice& v, int age) {
+    float body = 0;
+    for (int i = 0; i < ResonPatch::modes; ++i) {
+        auto& mode = v.reson.mode[i];
+        float step = v.step * mode.ratio;
+        float guard = std::clamp((.43f - step) / .065f, 0.f, 1.f);
+        if (guard > 0.f) {
+            auto& phase = v.modalPhase[i];
+            body += sine(phase) * mode.level * guard;
+            phase += step;
+            if (phase >= 1.f) phase -= 1.f;
+        }
+        mode.level = std::max(1.e-9f, mode.level * mode.fall);
+    }
+    float white = float(random(v.noise) >> 8) * (2.f / 16777216.f) - 1.f;
+    v.noiseLow += noiseSmoothing_ * (white - v.noiseLow);
+    float impact = v.reson.strike * std::max(0.f, 1.f - 120.f * age / rate_);
+    float noise = v.reson.noise * v.noiseEnvelope;
+    v.noiseEnvelope = std::max(1.e-9f, v.noiseEnvelope * v.reson.noiseFall);
+    return .90f * body + (white - v.noiseLow) * impact + (white - .48f * v.noiseLow) * noise;
+}
+
+float Engine::wavetable(Voice& v, int age) {
+    const auto& table = v.table;
+    float step = std::min(.44f, v.step * (1.f + table.bend * v.pitchEnvelope));
+    if ((age & 7) == 0) v.tableDetail = TableWaves::detail(step);
+    float tone = waves_.read(table.bank, v.phase, table.shape + table.scan * v.fmEnvelope, v.tableDetail);
+    v.phase += step;
+    if (v.phase >= 1.f) v.phase -= 1.f;
+    float white = float(random(v.noise) >> 8) * (2.f / 16777216.f) - 1.f;
+    v.noiseLow += noiseSmoothing_ * (white - v.noiseLow);
+    float impact = table.impact * std::max(0.f, 1.f - 150.f * age / rate_);
+    float noise = table.noise * v.noiseEnvelope;
+    v.pitchEnvelope = std::max(1.e-9f, v.pitchEnvelope * table.pitchFall);
+    v.fmEnvelope = std::max(1.e-9f, v.fmEnvelope * table.scanFall);
+    v.noiseEnvelope = std::max(1.e-9f, v.noiseEnvelope * table.noiseFall);
+    return .78f * tone + (white - v.noiseLow) * impact + (white - .55f * v.noiseLow) * noise;
 }
 
 void Engine::render(int16_t* stereo, int frames, bool playing, int pads, int jump, bool rewind,

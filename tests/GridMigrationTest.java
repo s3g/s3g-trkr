@@ -196,6 +196,31 @@ public final class GridMigrationTest {
         rhythm.save(store(recent));
         Pattern savedMix = new Pattern(store(recent));
         check(savedMix.muted(0) && savedMix.soloedGroups() == 0, "mutes persist and solos are cleared on reopen");
+        rhythm.setSynth(0, VoicePatch.RESON);
+        rhythm.setVoice(0, 0, VoicePatch.RING, 678);
+        rhythm.setVoice(0, 0, VoicePatch.BANK, 7);
+        rhythm.save(store(recent));
+        Pattern synth = new Pattern(store(recent));
+        check(synth.synth(0) == VoicePatch.RESON && synth.voice(0, 0, VoicePatch.RING) == 678
+            && synth.voice(0, 0, VoicePatch.BANK) == 7 && synth.drumNote(0) == 58,
+            "synthesis selection and separate edits persist alongside MIDI assignment");
+        Pattern archivedSynth = Pattern.fromSnapshot(reopened, synth.snapshot());
+        archived.useKit(archivedSynth);
+        check(archived.synth(0) == VoicePatch.RESON && archived.voice(0, 0, VoicePatch.RING) == 678
+            && archived.value(3, 31) == Burst.FIRST_FX + 1, "a recalled kit applies its synthesis to a saved pattern");
+
+        byte[] newest = Base64.getDecoder().decode(synth.snapshot());
+        int prefix = Pattern.SYNTH_BASE * 4, suffix = Pattern.WORDS * 4;
+        ByteBuffer v050 = ByteBuffer.allocate(prefix + newest.length - suffix);
+        v050.put(newest, 0, prefix).put(newest, suffix, newest.length - suffix);
+        Pattern oldPack = Pattern.fromSnapshot(synth, Base64.getEncoder().encodeToString(v050.array()));
+        check(oldPack.synth(0) == VoicePatch.FM && oldPack.voice(0, 0, VoicePatch.RING) == VoicePatch.defaultFor(0, VoicePatch.RING)
+            && oldPack.drumNote(0) == 58 && oldPack.locked(0, 63), "an older pack recalls FM and the original state");
+        Map<String, Object> prevState = new HashMap<>();
+        prevState.put("values.16.synth", Base64.getEncoder().encodeToString(java.util.Arrays.copyOf(newest, prefix)));
+        Pattern oldWorkspace = new Pattern(store(prevState));
+        check(oldWorkspace.synth(0) == VoicePatch.FM && oldWorkspace.drumNote(0) == 58
+            && oldWorkspace.value(3, 31) == Burst.FIRST_FX + 1, "0.5.0 working state retains hits and MIDI routing");
         System.out.println("TRKR grid migration, recall and rhythm fill checks passed");
     }
 }

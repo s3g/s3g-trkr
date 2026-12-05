@@ -330,6 +330,7 @@ int main() {
 
     Fixture marked;
     marked.group(0, 0) = 7;
+    marked.settings[trkr::synthesisOffset] = int(trkr::Synthesis::Table);
     marked.cell(0, 0) = 49;
     marked.apply();
     auto* unequal = new trkr::Sample {Fixture::rate, std::vector<int16_t>(512, 9000), {0, 38, 105}};
@@ -443,6 +444,33 @@ int main() {
         check(hit.midi.count == 1 && hit.midi.hits[0].note == 38,
             "the MIDI note override is independent of drum tuning and synthesis");
     }
+
+    Fixture referenceFm, reson, table;
+    for (auto* f : {&referenceFm, &reson, &table}) {
+        f->group(0, 2) = 3;
+        f->group(0, 4) = 2;
+        f->patch(0, 0, trkr::DrumNote) = 52;
+    }
+    auto assignSynthesis = [](Fixture& f, trkr::Synthesis engine, const std::array<int, 8>& params) {
+        f.settings[trkr::synthesisOffset] = int(engine);
+        int offset = trkr::synthesisPatchOffset + (int(engine) - 1) * trkr::synthesisWords;
+        std::copy(params.begin(), params.end(), f.settings.begin() + offset);
+        f.apply();
+        f.render(1024, false, 1);
+    };
+    referenceFm.apply();
+    referenceFm.render(1024, false, 1);
+    assignSynthesis(reson, trkr::Synthesis::Reson, {1, 560, 62, 39, 46, 18, 3, 100});
+    assignSynthesis(table, trkr::Synthesis::Table, {1, 12, 62, 90, 31, 74, 34, 3});
+    check(reson.audible() && table.audible() && reson.pcm != table.pcm
+        && reson.pcm != referenceFm.pcm && table.pcm != referenceFm.pcm, "all three synthesis families render distinct hits");
+    for (auto* f : {&referenceFm, &reson, &table})
+        check(f->midi.count == 1 && f->midi.hits[0].note == 52, "selecting synthesis keeps the drum routing");
+    Fixture shortReson, glassTable;
+    assignSynthesis(shortReson, trkr::Synthesis::Reson, {1, 60, 62, 39, 46, 18, 3, 100});
+    assignSynthesis(glassTable, trkr::Synthesis::Table, {7, 12, 62, 90, 31, 74, 34, 3});
+    check(energy(shortReson, 0) < energy(reson, 0), "resonator decay controls the body tail");
+    check(glassTable.pcm != table.pcm && glassTable.audible(), "wavetable family selection changes the output");
 
     Fixture whole, split;
     whole.settings[0] = split.settings[0] = 127;
