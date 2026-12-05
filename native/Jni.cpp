@@ -56,12 +56,12 @@ extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_freeSample(
 
 extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_render(
         JNIEnv* env, jclass, jlong handle, jshortArray pcm, jboolean playing,
-        jint pads, jint jump, jboolean rewind, jlongArray snapshot, jintArray events) {
+        jint pads, jint jump, jboolean rewind, jint preview, jlongArray snapshot, jintArray events) {
     std::array<jshort, trkr::blockFrames * 2> samples;
     std::array<int64_t, trkr::displaySize> display;
     trkr::MidiBlock midi;
     reinterpret_cast<Engine*>(handle)->render(samples.data(), trkr::blockFrames,
-        playing, pads, jump, rewind, display.data(), midi);
+        playing, pads, jump, rewind, display.data(), midi, preview);
     std::array<jlong, trkr::displaySize> encoded;
     for (size_t i = 0; i < display.size(); ++i) encoded[i] = display[i];
     std::array<jint, 1 + 4 * trkr::midiCapacity> packed;

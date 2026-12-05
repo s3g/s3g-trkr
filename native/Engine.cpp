@@ -141,22 +141,22 @@ void Engine::step(int pads, int offset, MidiBlock& midi) {
     ++tick_;
     int triggered = pads;
     for (int p = 0; p < planes; ++p) {
-        int seen = 0, contact = 0;
+        std::bitset<cells> seen, contact;
         for (int g = 0; g < groups; ++g) {
             auto& head = heads_[p][g];
             if (head.advance() && p == 0) triggered |= 1 << g;
             if (head.count > 1) {
-                int bit = 1 << head.position();
-                contact |= seen & bit;
-                seen |= bit;
+                auto position = head.position();
+                if (seen.test(position)) contact.set(position);
+                seen.set(position);
             }
         }
-        int entered = contact & ~contacts_[p];
+        auto entered = contact & ~contacts_[p];
         contacts_[p] = contact;
-        if (!entered) continue;
+        if (entered.none()) continue;
         for (auto& head : heads_[p]) {
             int cell = head.position();
-            if (head.count == 1 || !(entered & (1 << cell))) continue;
+            if (head.count == 1 || !entered.test(cell)) continue;
             if (bounce_ & (1 << p)) head.direction *= -1;
             flashes_[p][cell] = frame_ + rate_ / 5;
         }
@@ -165,9 +165,9 @@ void Engine::step(int pads, int offset, MidiBlock& midi) {
         if (triggered & (1 << g)) hit(g, offset, midi, pads & (1 << g));
 }
 
-void Engine::hit(int g, int offset, MidiBlock& midi, bool manual) {
+void Engine::hit(int g, int offset, MidiBlock& midi, bool manual, int previewCell) {
     auto read = [&](int p) { return table_[p][heads_[p][g].position()]; };
-    Strike strike {read(0), read(1), read(3)};
+    Strike strike {previewCell < 0 ? read(0) : table_[0][previewCell], read(1), read(3)};
     if (!manual && (!strike.velocity || int(random(seed_) % 100) >= read(2))) return;
     if (!strike.velocity) strike.velocity = 100;
     repeat_[g] = {};
@@ -261,10 +261,12 @@ std::array<float, 2> Engine::sound(Voice& v) {
 }
 
 void Engine::render(int16_t* stereo, int frames, bool playing, int pads, int jump, bool rewind,
-                    int64_t* display, MidiBlock& midi) {
+                    int64_t* display, MidiBlock& midi, int preview) {
     midi.count = 0;
     if (rewind) reset();
     if (jump > 0 && jump <= planes * groups * cells) jumpTo(jump);
+    if (!playing && preview > 0 && preview <= groups * cells)
+        hit((preview - 1) / cells, 0, midi, true, (preview - 1) % cells);
     int threshold = rate_ * 60, increment = bpm_ * ppqn;
     for (int i = 0; i < frames; ++i, ++frame_) {
         if (playing && (tick_ < 0 || phase_ >= threshold)) {
@@ -300,18 +302,21 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, int jum
 void Engine::describe(int64_t* display, bool playing) const {
     display[0] = (tick_ + 1) | (int64_t(playing) << 48) | (int64_t(1) << 49);
     for (int p = 0; p < planes; ++p) {
-        int64_t positions = 0, flash = 0, reverse = 0;
+        int64_t positions = 0, reverse = 0;
+        std::array<uint64_t, cells / 64> flash {};
         for (int g = 0; g < groups; ++g) {
-            positions |= int64_t(heads_[p][g].position()) << (5 * g);
+            positions |= int64_t(heads_[p][g].position()) << (8 * g);
             if (heads_[p][g].direction < 0) reverse |= 1 << g;
         }
         for (int c = 0; c < cells; ++c)
-            if (flashes_[p][c] > frame_) flash |= 1 << c;
-        display[1 + 3 * p] = positions;
-        display[2 + 3 * p] = flash;
-        display[3 + 3 * p] = reverse;
+            if (flashes_[p][c] > frame_) flash[c / 64] |= uint64_t(1) << (c % 64);
+        const auto index = 1 + displayStride * p;
+        display[index] = positions;
+        for (int bank = 0; bank < int(flash.size()); ++bank)
+            display[index + 1 + bank] = static_cast<int64_t>(flash[bank]);
+        display[index + displayStride - 1] = reverse;
     }
     for (int g = 0; g < groups; ++g)
-        display[1 + 3 * planes + g] = hits_[g] > frame_;
+        display[1 + displayStride * planes + g] = hits_[g] > frame_;
 }
 }

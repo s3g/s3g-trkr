@@ -31,12 +31,13 @@ final class TrkrAudio {
     private static native void freeSample(long sample);
     static void discardSample(long sample) { freeSample(sample); }
     private static native void render(long handle, short[] pcm, boolean playing,
-                                      int pads, int jump, boolean rewind, long[] display, int[] midi);
+                                      int pads, int jump, boolean rewind, int preview, long[] display, int[] midi);
 
     private final Thread worker;
     private final int systemBurst;
     private final AtomicInteger pads = new AtomicInteger();
     private final AtomicInteger jump = new AtomicInteger();
+    private final AtomicInteger preview = new AtomicInteger();
     private final AtomicBoolean rewind = new AtomicBoolean();
     private final AtomicLongArray incoming = new AtomicLongArray(Pattern.GROUPS);
     private final AtomicLongArray retired = new AtomicLongArray(Pattern.GROUPS);
@@ -67,6 +68,7 @@ final class TrkrAudio {
 
     void change(Pattern pattern) { pendingSettings = pattern.values.clone(); }
     void playPad(int lane) { pads.getAndUpdate(mask -> mask | (1 << lane)); }
+    void preview(int group, int cell) { preview.set(1 + group * Pattern.CELLS + cell); }
     void jump(int plane, int group, int cell) {
         jump.set(1 + (plane * Pattern.GROUPS + group) * Pattern.CELLS + cell);
     }
@@ -83,6 +85,7 @@ final class TrkrAudio {
             playing = false;
             pads.set(0);
             jump.set(0);
+            preview.set(0);
             midi.silence();
         }
         active = enabled;
@@ -219,7 +222,7 @@ final class TrkrAudio {
             long[] display = history[blocks % HISTORY];
             long then = System.nanoTime();
             render(handle, pcm, playing, pads.getAndSet(0), jump.getAndSet(0), rewind.getAndSet(false),
-                display, events);
+                preview.getAndSet(0), display, events);
             long elapsed = System.nanoTime() - then;
             peakNs = Math.max(peakNs, elapsed);
             histogram[(int) Math.min(histogram.length - 1, elapsed / 50_000)]++;

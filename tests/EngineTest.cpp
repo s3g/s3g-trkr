@@ -60,8 +60,12 @@ struct Fixture {
         if (playing) frame += frames;
     }
     void tick(int t) { render(t * tickFrames - frame + 1); }
-    int position(int p, int g) const { return int(display[1 + p * 3] >> (g * 5)) & 31; }
-    int direction(int p, int g) const { return (display[3 + p * 3] & (1 << g)) ? -1 : 1; }
+    int position(int p, int g) const {
+        return int(display[1 + p * trkr::displayStride] >> (g * 8)) & 255;
+    }
+    int direction(int p, int g) const {
+        return (display[trkr::displayStride * (p + 1)] & (1 << g)) ? -1 : 1;
+    }
     bool audible() const {
         return std::any_of(pcm.begin(), pcm.end(), [](int16_t s) { return s != 0; });
     }
@@ -125,6 +129,22 @@ int main() {
     cross.apply();
     cross.tick(72);
     check(cross.display[2] != 0 && cross.direction(0, 0) == 1, "Cross shows contact and preserves direction");
+
+    Fixture corner;
+    corner.path(0, 0, 24, {240, 255});
+    corner.path(0, 1, 24, {254, 255});
+    corner.group(0, 2) = 3;
+    corner.apply();
+    corner.tick(24);
+    check(corner.position(0, 0) == 255 && corner.position(0, 1) == 255,
+        "the bottom-right cell survives the display encoding");
+    check(static_cast<uint64_t>(corner.display[5]) == (uint64_t(1) << 63)
+            && corner.direction(0, 0) == -1, "the last mask bit records a bottom-right bounce");
+    std::array<int16_t, 128> previewAudio {};
+    corner.engine.render(previewAudio.data(), 64, false, 0, 0, false, corner.display.data(),
+        corner.midi, 1 + 250);
+    check(corner.midi.count == 1 && corner.midi.hits[0].note == 58 && corner.position(0, 0) == 255,
+        "pitch preview reads the touched cell without moving the head");
 
     Fixture sample;
     sample.group(0, 0) = 7;

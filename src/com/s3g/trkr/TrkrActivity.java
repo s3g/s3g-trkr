@@ -54,8 +54,8 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     private final long[] scratch = new long[Pattern.DISPLAY_WORDS];
     Pattern pattern;
     TrkrAudio audio;
-    int group, plane, cell, page, editVersion;
-    boolean jumpArmed;
+    int group, plane, cell, page, editVersion, zoomX, zoomY;
+    boolean jumpArmed, zoom;
 
     private final Runnable update = new Runnable() {
         @Override public void run() {
@@ -217,6 +217,15 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     void selectPlane(int next) {
         plane = next % Pattern.PLANES;
+        invalidateControls();
+    }
+
+    void toggleZoom() {
+        zoom = !zoom;
+        if (zoom) {
+            zoomX = Math.max(0, Math.min(Pattern.COLS - 8, cell % Pattern.COLS - 3));
+            zoomY = Math.max(0, Math.min(Pattern.ROWS - 8, cell / Pattern.COLS - 3));
+        }
         invalidateControls();
     }
 
@@ -400,6 +409,10 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         int x = Math.max(0, Math.min(Pattern.COLS - 1, cell % Pattern.COLS + dx));
         int y = Math.max(0, Math.min(Pattern.ROWS - 1, cell / Pattern.COLS + dy));
         cell = y * Pattern.COLS + x;
+        if (zoom) {
+            zoomX = Math.min(x, Math.max(x - 7, zoomX));
+            zoomY = Math.min(y, Math.max(y - 7, zoomY));
+        }
         invalidateControls();
     }
 
@@ -436,6 +449,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                 return true;
             case KeyEvent.KEYCODE_BUTTON_L1: stickHeld = down; nextValueEdit = 0; return true;
             case KeyEvent.KEYCODE_BUTTON_R1: auditionHeld = down; return true;
+            case KeyEvent.KEYCODE_BUTTON_THUMBR: if (first) toggleZoom(); return true;
             case KeyEvent.KEYCODE_BUTTON_R2:
                 if (first) { audio.jump(plane, group, cell); invalidateControls(); }
                 return true;

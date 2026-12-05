@@ -1,16 +1,21 @@
 package com.s3g.trkr;
 
 import android.content.SharedPreferences;
-import android.util.Base64;
 import java.nio.ByteBuffer;
+import java.util.Base64;
 import java.util.Random;
 
 final class Pattern {
-    static final int COLS = 6, ROWS = 5, CELLS = COLS * ROWS, GROUPS = 4, PLANES = 4;
-    static final int PPQN = 96, POINTS = 64, GROUP_BASE = 2 + PLANES * CELLS;
+    static final int COLS = 16, ROWS = 16, CELLS = COLS * ROWS, GROUPS = 4, PLANES = 4;
+    static final int PPQN = 96, POINTS = 256, GROUP_BASE = 2 + PLANES * CELLS;
     static final int GROUP_WORDS = 6, HEAD_BASE = GROUP_BASE + GROUPS * GROUP_WORDS;
     static final int HEAD_WORDS = 2 + POINTS * 2, WORDS = HEAD_BASE + PLANES * GROUPS * HEAD_WORDS;
-    static final int DISPLAY_WORDS = 1 + PLANES * 3 + GROUPS;
+    static final int MASK_WORDS = CELLS / Long.SIZE, DISPLAY_STRIDE = MASK_WORDS + 2;
+    static final int DISPLAY_WORDS = 1 + PLANES * DISPLAY_STRIDE + GROUPS;
+    private static final int OLD_COLS = 6, OLD_CELLS = 30, OLD_HEAD_WORDS = 130;
+    private static final int OLD_GROUP_BASE = 2 + PLANES * OLD_CELLS;
+    private static final int OLD_HEAD_BASE = OLD_GROUP_BASE + GROUPS * GROUP_WORDS;
+    private static final int OLD_WORDS = OLD_HEAD_BASE + PLANES * GROUPS * OLD_HEAD_WORDS;
     static final String[] PADS = {"A", "B", "X", "Y"};
     static final String[] MODELS = {"KICK", "SNARE", "HAT", "METAL", "TOM", "CLAP", "SAMPLE", "SLICE"};
     static final String[] ROLES = {"PITCH", "VELOCITY", "CHANCE", "FX"};
@@ -23,7 +28,7 @@ final class Pattern {
     };
     private static final int[] MAX = {127, 127, 100, 4};
     final int[] values = new int[WORDS];
-    final int[] locks = new int[PLANES];
+    final long[][] locks = new long[PLANES][MASK_WORDS];
     int bars = 1, pulses = 5, scale = 0, root = 0;
     boolean warp, noteNumbers;
 
@@ -44,15 +49,23 @@ final class Pattern {
             set(2, c, new int[]{100, 80, 100, 55, 90, 65, 75}[c % 7]);
             set(3, c, 0);
         }
-        seedPath(0, 0, 24, 12, 13, 14, 15, 16, 17);
-        seedPath(0, 1, 36, 3, 9, 15, 21, 27);
-        seedPath(0, 2, 48, 2, 8, 14, 20, 26);
-        pin(0, 3, 24, 120);
+        seedPath(0, 0, 24, index(0, 2), index(1, 2), index(2, 2), index(3, 2),
+            index(4, 2), index(5, 2), index(8, 2), index(10, 3));
+        seedPath(0, 1, 36, index(3, 0), index(3, 1), index(3, 2), index(3, 3), index(3, 4));
+        seedPath(0, 2, 48, index(2, 0), index(2, 1), index(2, 2), index(2, 3), index(2, 4));
+        pin(0, 3, index(0, 4), 120);
         seedPath(1, 0, 18, 0, 1, 3, 4, 2, 5, 6);
         seedPath(1, 1, 48, 5, 4, 2);
         seedPath(2, 2, 72, 3, 0, 4, 6);
-        decode(store.getString("values", ""));
-        for (int p = 0; p < PLANES; p++) locks[p] = store.getInt("lock" + p, 0);
+        decode(store.getString("values.16", store.getString("values", "")));
+        for (int p = 0; p < PLANES; p++) {
+            for (int i = 0; i < MASK_WORDS; ++i) locks[p][i] = store.getLong("locks." + p + "." + i, 0L);
+            if (!store.contains("locks." + p + ".0")) {
+                int old = store.getInt("lock" + p, 0);
+                for (int c = 0; c < OLD_CELLS; ++c)
+                    if ((old & (1 << c)) != 0) toggleLock(p, oldCell(c));
+            }
+        }
         warp = store.getBoolean("warp", false);
         noteNumbers = store.getBoolean("noteNumbers", false);
         int storedBars = store.getInt("bars", 1);
@@ -75,8 +88,10 @@ final class Pattern {
     int rate(int p, int g) { return values[head(p, g) + 1]; }
     void cycleRate(int p, int g) { values[head(p, g) + 1] = (rate(p, g) + 1) % 3; }
     int pathCell(int p, int g, int i) { return values[head(p, g) + 2 + i * 2]; }
-    boolean locked(int p, int c) { return (locks[p] & (1 << c)) != 0; }
-    void toggleLock(int p, int c) { locks[p] ^= 1 << c; }
+    private static int index(int column, int row) { return row * COLS + column; }
+    private static int oldCell(int i) { return index(i % OLD_COLS, i / OLD_COLS); }
+    boolean locked(int p, int c) { return (locks[p][c / 64] & (1L << (c % 64))) != 0; }
+    void toggleLock(int p, int c) { locks[p][c / 64] ^= 1L << (c % 64); }
 
     private void seedPath(int p, int g, int duration, int... cells) {
         int h = head(p, g);
@@ -120,12 +135,13 @@ final class Pattern {
 
     void fill(int p, int group, boolean euclid, Random random) {
         int[] order = new int[CELLS];
-        int count = 0, seen = 0;
+        int count = 0;
         if (euclid && length(p, group) > 1) {
+            boolean[] seen = new boolean[CELLS];
             for (int i = 0; i < length(p, group); ++i) {
                 int c = pathCell(p, group, i);
-                if ((seen & (1 << c)) == 0) order[count++] = c;
-                seen |= 1 << c;
+                if (!seen[c]) order[count++] = c;
+                seen[c] = true;
             }
         } else {
             for (int i = 0; i < CELLS; ++i) order[count++] = i;
@@ -134,7 +150,7 @@ final class Pattern {
         for (int i = 0; i < count; i++) {
             int c = order[i];
             if (locked(p, c)) continue;
-            int degree = random == null ? i : random.nextInt(18);
+            int degree = random == null ? (c % COLS) + (c / COLS) * SCALE[scale].length : random.nextInt(18);
             boolean accent = euclid ? (i * n) % count < n : degree % 3 == 0;
             switch (p) {
                 case 0:
@@ -167,23 +183,50 @@ final class Pattern {
     void save(SharedPreferences store) {
         ByteBuffer raw = ByteBuffer.allocate(WORDS * 4);
         for (int value : values) raw.putInt(value);
-        SharedPreferences.Editor e = store.edit().putString("values", Base64.encodeToString(raw.array(), Base64.NO_WRAP))
+        SharedPreferences.Editor e = store.edit().putString("values.16", Base64.getEncoder().encodeToString(raw.array()))
             .putInt("bars", bars).putInt("pulses", pulses).putInt("root", root).putInt("scale", scale)
             .putBoolean("warp", warp).putBoolean("noteNumbers", noteNumbers);
-        for (int p = 0; p < PLANES; p++) e.putInt("lock" + p, locks[p]);
+        for (int p = 0; p < PLANES; p++)
+            for (int i = 0; i < MASK_WORDS; ++i) e.putLong("locks." + p + "." + i, locks[p][i]);
         e.apply();
     }
 
     private void decode(String encoded) {
         if (encoded.isEmpty()) return;
         try {
-            ByteBuffer raw = ByteBuffer.wrap(Base64.decode(encoded, Base64.DEFAULT));
-            if (raw.remaining() != WORDS * 4) return;
-            int[] saved = new int[WORDS];
-            for (int i = 0; i < WORDS; i++) saved[i] = raw.getInt();
-            if (!valid(saved)) return;
+            ByteBuffer raw = ByteBuffer.wrap(Base64.getDecoder().decode(encoded));
+            if (raw.remaining() != WORDS * 4 && raw.remaining() != OLD_WORDS * 4) return;
+            int[] saved = new int[raw.remaining() / 4];
+            for (int i = 0; i < saved.length; i++) saved[i] = raw.getInt();
+            if (saved.length == OLD_WORDS) saved = migrate(saved);
+            if (saved == null || !valid(saved)) return;
             System.arraycopy(saved, 0, values, 0, WORDS);
         } catch (IllegalArgumentException ignored) {}
+    }
+
+    private int[] migrate(int[] saved) {
+        int[] expanded = values.clone();
+        System.arraycopy(saved, 0, expanded, 0, 2);
+        System.arraycopy(saved, OLD_GROUP_BASE, expanded, GROUP_BASE, GROUPS * GROUP_WORDS);
+        for (int p = 0; p < PLANES; ++p) {
+            for (int c = 0; c < OLD_CELLS; ++c)
+                expanded[2 + p * CELLS + oldCell(c)] = saved[2 + p * OLD_CELLS + c];
+            for (int g = 0; g < GROUPS; ++g) {
+                int from = OLD_HEAD_BASE + (p * GROUPS + g) * OLD_HEAD_WORDS;
+                int to = head(p, g);
+                int count = saved[from];
+                if (!in(count, 1, 64)) return null;
+                expanded[to] = count;
+                expanded[to + 1] = saved[from + 1];
+                for (int i = 0; i < count; ++i) {
+                    int address = saved[from + 2 + 2 * i];
+                    if (!in(address, 0, OLD_CELLS - 1)) return null;
+                    expanded[to + 2 + 2 * i] = oldCell(address);
+                    expanded[to + 3 + 2 * i] = saved[from + 3 + 2 * i];
+                }
+            }
+        }
+        return expanded;
     }
 
     private boolean valid(int[] saved) {

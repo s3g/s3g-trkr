@@ -3,11 +3,13 @@ package com.s3g.trkr;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
+import java.util.Arrays;
 
 final class TrkrView extends View {
     static final int BACK = 0xff131614;
@@ -22,13 +24,15 @@ final class TrkrView extends View {
     private final int[] path = new int[Pattern.POINTS];
     private final long[] time = new long[Pattern.POINTS];
     private final long[] collided = new long[Pattern.CELLS];
+    private final long[] previousMask = new long[Pattern.MASK_WORDS];
+    private final int[] pathGroups = new int[Pattern.CELLS];
     private final String[] labels = new String[Pattern.CELLS];
     private int capturePlane, captureGroup, count, capturePointer = -1;
     private int lastPlane = -1, lastGroup = -1, lastEdit = -1, lastCollisionPlane = -1;
-    private int previousMask;
     private boolean captureJump;
     private float scale, x0, y0, previousX, previousY;
     private long previousTime;
+    private long lastPreview;
     private int lastBpm, lastBeat = -1, lastBuffer, lastRate, lastXruns, lastP99;
     private String status = "", meter = "";
 
@@ -38,7 +42,8 @@ final class TrkrView extends View {
         this.upper = upper;
         paint.setTypeface(Typeface.create("monospace", Typeface.NORMAL));
         setBackgroundColor(BACK);
-        setContentDescription(upper ? "TRKR four-plane value grid" : "TRKR head, table and sound controls");
+        setContentDescription(upper ? "TRKR sixteen by sixteen value table. Drag to record a path."
+            : "TRKR head, table and sound controls");
     }
 
     @Override protected void onDraw(Canvas canvas) {
@@ -95,7 +100,8 @@ final class TrkrView extends View {
             lastBpm = pattern.tempo();
             status = lastBpm + " BPM   BEAT " + Math.max(1, beat);
         }
-        text(c, status, 725, 38, 18, DIM);
+        text(c, status, 538, 38, 18, DIM);
+        button(c, owner.zoom ? "8 × 8  ZOOM" : "16 × 16", 804, 13, 132, 32, owner.zoom);
         for (int i = 0; i < Pattern.PLANES; i++) {
             String label = i == 0 && pattern.group(owner.group, 4) == 1 ? "SPEED" : Pattern.ROLES[i];
             button(c, label, 24 + 230 * i, 54, 222, 42, p == i);
@@ -104,7 +110,7 @@ final class TrkrView extends View {
         for (int g = 0; g < Pattern.GROUPS; ++g) {
             float x = 56 + g * 220;
             text(c, Pattern.PADS[g], x, 500, 17, COLORS[g]);
-            int hit = 1 + 3 * Pattern.PLANES + g;
+            int hit = 1 + Pattern.DISPLAY_STRIDE * Pattern.PLANES + g;
             if (owner.readout[hit] != 0) fill(c, x + 18, 485, 5, 17, COLORS[g]);
             text(c, Pattern.MODELS[pattern.group(g, 0)], x + 31, 500, 16, TEXT);
         }
@@ -118,13 +124,15 @@ final class TrkrView extends View {
         }
         text(c, audio.error.isEmpty() ? meter : audio.error, 56, 525, 13,
             audio.error.isEmpty() && lastXruns == 0 ? DIM : COLORS[1]);
-        if (count > 0 && capturePointer != -1) text(c, "RECORD " + count, 728, 525, 14, HIT);
-        else if (owner.jumpArmed) text(c, "JUMP · TAP CELL", 728, 525, 14, HIT);
+        if (count > 0 && capturePointer != -1 && !captureJump)
+            text(c, "REC  " + count + " CELLS  ·  " + (pattern.warp ? "WARP" : "SNAP"), 624, 525, 14, HIT);
+        else if (owner.jumpArmed) text(c, "JUMP · TAP CELL", 624, 525, 14, HIT);
+        else text(c, "TAP PIN  ·  DRAG RECORD", 624, 525, 14, DIM);
     }
 
     private int position(int p, int g) {
         return owner.readout[0] == 0 ? owner.pattern.pathCell(p, g, 0)
-            : (int) (owner.readout[1 + 3 * p] >>> (g * 5)) & 31;
+            : (int) (owner.readout[1 + Pattern.DISPLAY_STRIDE * p] >>> (g * 8)) & 255;
     }
 
     private void drawGrid(Canvas c, int x, int y, int width, int height, boolean axes) {
@@ -136,61 +144,75 @@ final class TrkrView extends View {
             lastEdit = owner.editVersion;
             for (int cell = 0; cell < labels.length; ++cell) labels[cell] = pattern.label(p, cell, selected);
         }
-        int mask = (int) owner.readout[2 + 3 * p];
-        int reverse = (int) owner.readout[3 + 3 * p];
+        int display = 1 + Pattern.DISPLAY_STRIDE * p;
+        int reverse = (int) owner.readout[display + Pattern.DISPLAY_STRIDE - 1];
         long now = SystemClock.uptimeMillis();
         if (lastCollisionPlane != p) {
             lastCollisionPlane = p;
-            previousMask = 0;
+            Arrays.fill(previousMask, 0);
         }
-        float cw = width / (float) Pattern.COLS, ch = height / (float) Pattern.ROWS;
-        for (int cell = 0; cell < Pattern.CELLS; ++cell) {
-            int col = cell % Pattern.COLS, row = cell / Pattern.COLS;
-            float left = x + col * cw, top = y + row * ch;
-            boolean collision = (mask & (1 << cell)) != 0;
-            if (collision && (previousMask & (1 << cell)) == 0) collided[cell] = now;
-            fill(c, left, top, cw - 1, ch - 1, collision ? COLLISION : PANEL);
-            if (collision) {
-                float t = ValueAnimator.areAnimatorsEnabled() ? Math.min(1f, (now - collided[cell]) / 155f) : 1f;
-                float widthBend = 2f + (1f - t) * 8f;
-                box(c, left + 2, top + widthBend, cw - 5, ch - 1 - 2 * widthBend, HIT, 2);
-            }
-        }
-        previousMask = mask;
+        int columns = owner.zoom ? 8 : Pattern.COLS, rows = owner.zoom ? 8 : Pattern.ROWS;
+        int startCol = owner.zoom ? owner.zoomX : 0, startRow = owner.zoom ? owner.zoomY : 0;
+        float cw = width / (float) columns, ch = height / (float) rows;
+        Arrays.fill(pathGroups, 0);
         for (int g = 0; g < Pattern.GROUPS; ++g) {
             boolean capturing = capturePointer != -1 && capturePlane == p && captureGroup == g && !captureJump;
             int n = capturing ? count : pattern.length(p, g);
-            paint.setColor(COLORS[g]);
-            paint.setAlpha(g == selected ? 175 : 98);
-            paint.setStrokeWidth(g == selected ? 2.1f : 1.2f);
-            for (int i = 1; i < n; ++i) {
-                int a = capturing ? path[i - 1] : pattern.pathCell(p, g, i - 1);
-                int b = capturing ? path[i] : pattern.pathCell(p, g, i);
-                float shift = .12f + .04f * g;
-                c.drawLine(x + (a % Pattern.COLS + shift) * cw, y + (a / Pattern.COLS + .80f) * ch,
-                    x + (b % Pattern.COLS + shift) * cw, y + (b / Pattern.COLS + .80f) * ch, paint);
-            }
-            paint.setAlpha(255);
-        }
-        for (int cell = 0; cell < Pattern.CELLS; ++cell) {
-            int col = cell % Pattern.COLS, row = cell / Pattern.COLS;
-            float left = x + col * cw, top = y + row * ch;
-            centered(c, labels[cell], left, top + ch * .55f, cw, axes ? 27 : 21, TEXT);
-            if (cell == owner.cell) box(c, left + 1, top + 1, cw - 3, ch - 3, TEXT, 1.5f);
-            if (pattern.locked(p, cell)) fill(c, left + cw - 9, top + 6, 3, 7, DIM);
-            for (int g = 0; g < Pattern.GROUPS; ++g) {
-                if (position(p, g) != cell) continue;
-                float tag = left + 7 + g * 16;
-                box(c, tag, top + 4, 14, 15, COLORS[g], g == selected ? 1.6f : 1);
-                centered(c, Pattern.PADS[g], tag, top + 16, 14, 11, COLORS[g]);
-                if ((reverse & (1 << g)) != 0) fill(c, tag, top + 19, 6, 1, COLORS[g]);
+            for (int i = 0; i < n; ++i) {
+                int cell = capturing ? path[i] : pattern.pathCell(p, g, i);
+                pathGroups[cell] |= 1 << g;
             }
         }
+        for (int row = 0; row < rows; ++row) {
+            for (int col = 0; col < columns; ++col) {
+                int cell = (row + startRow) * Pattern.COLS + col + startCol;
+                float left = x + col * cw, top = y + row * ch;
+                int bank = cell / Long.SIZE;
+                long bit = 1L << (cell % Long.SIZE);
+                boolean collision = (owner.readout[display + 1 + bank] & bit) != 0;
+                if (collision && (previousMask[bank] & bit) == 0) collided[cell] = now;
+                fill(c, left, top, cw - 1, ch - 1, collision ? COLLISION : PANEL);
+                if (collision) {
+                    float t = ValueAnimator.areAnimatorsEnabled() ? Math.min(1f, (now - collided[cell]) / 155f) : 1f;
+                    float inset = 2f + (1f - t) * ch * .15f;
+                    box(c, left + 2, top + inset, cw - 5, ch - 1 - 2 * inset, HIT, 1.6f);
+                } else if (pathGroups[cell] != 0) {
+                    int segment = 0;
+                    float piece = (cw - 1) / Integer.bitCount(pathGroups[cell]);
+                    for (int g = 0; g < Pattern.GROUPS; ++g) {
+                        if ((pathGroups[cell] & (1 << g)) == 0) continue;
+                        fill(c, left + piece * segment++, top, piece, ch - 1, pathShade(g, g == selected));
+                    }
+                }
+                float size = owner.zoom ? (axes ? 20 : 16) : (axes ? 13 : 10);
+                centered(c, labels[cell], left, top + ch * .78f, cw, size, TEXT);
+                if (cell == owner.cell) box(c, left + 1, top + 1, cw - 3, ch - 3, TEXT, 1.3f);
+                if (pattern.locked(p, cell)) fill(c, left + cw - 5, top + 2, 2, 4, DIM);
+                for (int g = 0; g < Pattern.GROUPS; ++g) {
+                    if (position(p, g) != cell) continue;
+                    float markerW = (cw - 5) / Pattern.GROUPS;
+                    float tag = left + 2 + g * markerW;
+                    float markerH = owner.zoom ? 10 : 7;
+                    fill(c, tag, top + 2, markerW - 1, markerH, COLORS[g]);
+                    centered(c, Pattern.PADS[g], tag, top + markerH + 1, markerW - 1, markerH - 1, BACK);
+                    if ((reverse & (1 << g)) != 0) fill(c, tag, top + markerH + 2, markerW - 1, 1, COLORS[g]);
+                }
+            }
+        }
+        System.arraycopy(owner.readout, display + 1, previousMask, 0, Pattern.MASK_WORDS);
         if (!axes) return;
-        for (int i = 0; i < Pattern.COLS; ++i)
-            centered(c, String.valueOf((char) ('A' + i)), x + i * cw, 114, cw, 14, DIM);
-        for (int i = 0; i < Pattern.ROWS; ++i)
-            text(c, Integer.toString(i + 1), 27, y + (i + .56f) * ch, 16, DIM);
+        for (int i = 0; i < columns; ++i)
+            centered(c, String.valueOf((char) ('A' + i + startCol)), x + i * cw, 114, cw, 13, DIM);
+        for (int i = 0; i < rows; ++i)
+            text(c, Integer.toString(i + 1 + startRow), 27, y + (i + .77f) * ch, 13, DIM);
+    }
+
+    private static int pathShade(int group, boolean selected) {
+        int c = COLORS[group], alpha = selected ? 36 : 25;
+        return Color.rgb(
+            (Color.red(PANEL) * (100 - alpha) + Color.red(c) * alpha) / 100,
+            (Color.green(PANEL) * (100 - alpha) + Color.green(c) * alpha) / 100,
+            (Color.blue(PANEL) * (100 - alpha) + Color.blue(c) * alpha) / 100);
     }
 
     private void drawLower(Canvas c) {
@@ -215,7 +237,8 @@ final class TrkrView extends View {
                 centered(c, p.tempo() + " BPM", 113, 368, 182, 20, TEXT);
                 button(c, "+", 302, 334, 83, 54, false);
                 button(c, "REWIND", 416, 334, 175, 54, false);
-                text(c, "SELECT PLANE   L1 + STICK EDIT   R2 JUMP", 24, 429, 13, DIM);
+                text(c, "UPPER GRID · TAP TO PIN / DRAG TO RECORD", 24, 421, 14, DIM);
+                text(c, "SELECT PLANE   L1 + STICK EDIT   R2 JUMP", 24, 448, 13, DIM);
                 break;
             case 1:
                 text(c, Pattern.ROLES[plane] + "  /  " + (p.warp ? "WARP" : "SNAP"), 24, 142, 17, COLORS[g]);
@@ -268,8 +291,10 @@ final class TrkrView extends View {
         float left = upper ? 56 : 24, top = upper ? 122 : 153;
         float width = upper ? 880 : 567, height = upper ? 351 : 302;
         if (x < left || y < top || x >= left + width || y >= top + height) return -1;
-        return (int) ((y - top) * Pattern.ROWS / height) * Pattern.COLS
-            + (int) ((x - left) * Pattern.COLS / width);
+        int columns = owner.zoom ? 8 : Pattern.COLS, rows = owner.zoom ? 8 : Pattern.ROWS;
+        int row = (owner.zoom ? owner.zoomY : 0) + (int) ((y - top) * rows / height);
+        int column = (owner.zoom ? owner.zoomX : 0) + (int) ((x - left) * columns / width);
+        return row * Pattern.COLS + column;
     }
 
     private void addPoint(float x, float y, long now) {
@@ -278,12 +303,16 @@ final class TrkrView extends View {
         path[count] = cell;
         time[count++] = now;
         owner.cell = cell;
+        if (!captureJump && capturePlane == 0 && !owner.audio.playing && now - lastPreview >= 28) {
+            lastPreview = now;
+            owner.audio.preview(captureGroup, cell);
+        }
     }
 
     private void follow(float screenX, float screenY, long now) {
         float x = (screenX - x0) / scale, y = (screenY - y0) / scale;
-        int segments = Math.max(1, Math.min(48,
-            (int) Math.ceil(Math.max(Math.abs(x - previousX), Math.abs(y - previousY)) / 18)));
+        int segments = Math.max(1, Math.min(256,
+            (int) Math.ceil(Math.max(Math.abs(x - previousX), Math.abs(y - previousY)) / 7)));
         for (int step = 1; step <= segments; ++step) {
             float f = step / (float) segments;
             addPoint(previousX + (x - previousX) * f, previousY + (y - previousY) * f,
@@ -310,6 +339,7 @@ final class TrkrView extends View {
                 previousX = x;
                 previousY = y;
                 previousTime = event.getEventTime();
+                lastPreview = previousTime - 28;
                 addPoint(x, y, previousTime);
                 invalidate();
             }
@@ -336,8 +366,11 @@ final class TrkrView extends View {
                     owner.invalidateControls();
                 } else {
                     owner.pattern.record(capturePlane, captureGroup, path, time, count, event.getEventTime());
+                    if (upper) android.util.Log.i("TRKR", "Upper grid " + Pattern.PADS[captureGroup]
+                        + " " + Pattern.ROLES[capturePlane] + " visits=" + count
+                        + " first=" + coordinate(path[0]) + " last=" + coordinate(path[count - 1]));
                     owner.edited();
-                    if (count == 1 && capturePlane == 0) owner.audio.playPad(captureGroup);
+                    if (count == 1 && capturePlane == 0 && owner.audio.playing) owner.audio.playPad(captureGroup);
                 }
                 count = 0;
             }
@@ -345,7 +378,8 @@ final class TrkrView extends View {
             performClick();
             float x = (event.getX() - x0) / scale, y = (event.getY() - y0) / scale;
             if (upper) {
-                if (x >= 24 && x < 936 && y >= 54 && y < 96) owner.selectPlane((int) (x - 24) / 230);
+                if (x >= 804 && x < 936 && y >= 13 && y < 45) owner.toggleZoom();
+                else if (x >= 24 && x < 936 && y >= 54 && y < 96) owner.selectPlane((int) (x - 24) / 230);
             } else tapLower(x, y);
         }
         return true;

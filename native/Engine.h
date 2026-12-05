@@ -1,15 +1,17 @@
 #pragma once
 
 #include <array>
+#include <bitset>
 #include <cstdint>
 #include <vector>
 
 namespace trkr {
-constexpr int groups = 4, planes = 4, cells = 30, maxPoints = 64, ppqn = 96;
+constexpr int groups = 4, planes = 4, cells = 256, maxPoints = 256, ppqn = 96;
 constexpr int groupOffset = 2 + planes * cells, groupWords = 6;
 constexpr int headOffset = groupOffset + groups * groupWords, headWords = 2 + 2 * maxPoints;
 constexpr int settingsSize = headOffset + planes * groups * headWords;
-constexpr int displaySize = 1 + planes * 3 + groups, blockFrames = 192, midiCapacity = 32;
+constexpr int displayStride = 6;
+constexpr int displaySize = 1 + planes * displayStride + groups, blockFrames = 192, midiCapacity = 32;
 
 struct Sample {
     int rate;
@@ -33,7 +35,7 @@ public:
     Engine& operator=(const Engine&) = delete;
     void configure(const int* words);
     void render(int16_t* stereo, int frames, bool playing, int pads, int jump, bool rewind,
-                int64_t* display, MidiBlock& midi);
+                int64_t* display, MidiBlock& midi, int preview = 0);
     void reopen(int rate);
     Sample* swapSample(int group, Sample* sample);
 
@@ -65,7 +67,7 @@ private:
     void reset();
     void jumpTo(int encoded);
     void step(int pads, int offset, MidiBlock& midi);
-    void hit(int group, int offset, MidiBlock& midi, bool manual);
+    void hit(int group, int offset, MidiBlock& midi, bool manual, int previewCell = -1);
     void fire(int group, Strike strike, int offset, MidiBlock& midi);
     std::array<float, 2> sound(Voice& voice);
     void describe(int64_t* display, bool playing) const;
@@ -79,7 +81,7 @@ private:
     std::array<Group, groups> group_ {};
     std::array<std::array<Voice, 2>, groups> voices_ {};
     std::array<std::array<Repeat, 2>, groups> repeat_ {};
-    std::array<int, planes> contacts_ {};
+    std::array<std::bitset<cells>, planes> contacts_ {};
     std::array<std::array<int64_t, cells>, planes> flashes_ {};
     std::array<int64_t, groups> hits_ {};
     std::array<float, 128> ratios_ {};

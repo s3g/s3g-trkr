@@ -37,7 +37,7 @@ javac --release 8 -encoding UTF-8 -classpath "$android" \
 jar cf "$work/classes.jar" -C "$work/classes" .
 "$tools/d8" --min-api 26 --lib "$android" --output "$work/dex" "$work/classes.jar"
 "$tools/aapt2" link --manifest "$root/AndroidManifest.xml" -I "$android" \
-    --min-sdk-version 26 --target-sdk-version 34 --version-code 2 --version-name 0.2.0 \
+    --min-sdk-version 26 --target-sdk-version 34 --version-code 3 --version-name 0.2.1 \
     -o "$work/trkr.apk"
 cp "$work/dex/classes.dex" "$work/"
 cp "$native/libtrkr.so" "$work/lib/arm64-v8a/"
