@@ -230,8 +230,100 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     void adjust(int amount) {
-        pattern.set(plane, cell, pattern.value(plane, cell) + amount);
+        if (plane == 0 && pattern.group(group, 4) == 2) pattern.setGate(cell, amount > 0);
+        else pattern.set(plane, cell, pattern.value(plane, cell) + amount);
         edited();
+    }
+
+    void toggleHit() {
+        boolean open = !pattern.gate(cell);
+        pattern.setGate(cell, open);
+        edited();
+        if (open && !audio.playing) audio.preview(group, cell);
+    }
+
+    void rhythmFill(boolean euclidean) {
+        if (euclidean) pattern.euclideanRhythm(group);
+        else pattern.randomizeRhythm(group, random);
+        edited();
+        Log.i("TRKR", (euclidean ? "Euclidean" : "Weighted random") + " rhythm "
+            + (pattern.pathScope ? "path" : "table") + " hits=" + pattern.rhythmHits(group)
+            + " cells=" + pattern.rhythmSize(group));
+    }
+
+    void chooseDensity() {
+        chooseNumber("Random density (%)", 100, pattern.density, value -> {
+            pattern.density = value;
+            edited();
+        });
+    }
+
+    void chooseBias() {
+        chooseNumber("Weight every fourth cell (%)", 100, pattern.bias, value -> {
+            pattern.bias = value;
+            edited();
+        });
+    }
+
+    void chooseRhythmPulses() {
+        int limit = pattern.rhythmSize(group);
+        chooseNumber("Euclidean hits / " + limit, limit, Math.min(limit, pattern.rhythmPulses), value -> {
+            pattern.rhythmPulses = value;
+            edited();
+        });
+    }
+
+    void chooseDrumNote() {
+        int g = group;
+        chooseNumber("MIDI drum note", 127, pattern.drumNote(g), value -> {
+            pattern.setDrumNote(g, value);
+            edited();
+        });
+    }
+
+    void choosePitchTable() {
+        LinearLayout choices = new LinearLayout(this);
+        choices.setOrientation(LinearLayout.VERTICAL);
+        int margin = (int) (18 * getResources().getDisplayMetrics().density);
+        choices.setPadding(margin, 0, margin, 0);
+        android.widget.Spinner root = tableChoice(choices, "Root", Pattern.NOTES, pattern.root);
+        android.widget.Spinner scale = tableChoice(choices, "Scale", Pattern.SCALES, pattern.scale);
+        android.widget.Spinner format = tableChoice(choices, "Pitch readout",
+            new String[]{"Note names", "MIDI numbers"}, pattern.noteNumbers ? 1 : 0);
+        Runnable apply = () -> {
+            pattern.root = root.getSelectedItemPosition();
+            pattern.scale = scale.getSelectedItemPosition();
+            pattern.noteNumbers = format.getSelectedItemPosition() != 0;
+        };
+        dialog().setTitle("Pitch values")
+            .setView(choices)
+            .setNeutralButton("Apply", (dialog, which) -> { apply.run(); edited(); })
+            .setNegativeButton("Shuffle pitches", (dialog, which) -> {
+                apply.run();
+                pattern.fill(0, group, false, random);
+                edited();
+            })
+            .setPositiveButton("Fill scale", (dialog, which) -> {
+                apply.run();
+                pattern.fill(0, group, false, null);
+                edited();
+            })
+            .show();
+    }
+
+    private android.widget.Spinner tableChoice(LinearLayout parent, String label, String[] items, int selection) {
+        android.widget.TextView title = new android.widget.TextView(this);
+        title.setText(label);
+        parent.addView(title);
+        android.widget.Spinner picker = new android.widget.Spinner(this);
+        android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<>(this,
+            android.R.layout.simple_spinner_item, items);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        picker.setAdapter(adapter);
+        picker.setSelection(selection);
+        picker.setContentDescription(label);
+        parent.addView(picker);
+        return picker;
     }
 
     void fill(boolean euclid, boolean shuffle) {
@@ -454,9 +546,14 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                 if (first) { audio.jump(plane, group, cell); invalidateControls(); }
                 return true;
             case KeyEvent.KEYCODE_BUTTON_L2:
+                if (first) { pattern.pin(plane, group, cell, Pattern.PPQN); edited(); }
+                return true;
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
-                if (first) { pattern.pin(plane, group, cell, Pattern.PPQN); edited(); }
+                if (first) {
+                    if (page == 2 && plane == 0) toggleHit();
+                    else { pattern.pin(plane, group, cell, Pattern.PPQN); edited(); }
+                }
                 return true;
             case KeyEvent.KEYCODE_DPAD_UP: if (down) move(0, -1, event.getEventTime(), false); return true;
             case KeyEvent.KEYCODE_DPAD_DOWN: if (down) move(0, 1, event.getEventTime(), false); return true;

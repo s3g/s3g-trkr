@@ -61,6 +61,7 @@ bool Engine::Head::advance() {
 void Engine::configure(const int* words) {
     bpm_ = std::clamp(words[0], 40, 240);
     bounce_ = words[1] & 15;
+    for (int c = 0; c < cells; ++c) hitsEnabled_.set(c, words[gateOffset + c] != 0);
     for (int p = 0; p < planes; ++p) {
         for (int c = 0; c < cells; ++c)
             table_[p][c] = std::clamp(words[2 + p * cells + c], 0, limits[p]);
@@ -95,7 +96,8 @@ void Engine::configure(const int* words) {
         const auto* data = words + groupOffset + g * groupWords;
         group_[g] = {std::clamp(data[0], 0, 7), std::clamp(data[1], 0, 100),
                      std::clamp(data[2], 1, 3), std::clamp(data[3], 0, 15),
-                     std::clamp(data[4], 0, 1), std::clamp(data[5], 2, 16), group_[g].sample};
+                     std::clamp(data[4], 0, 2), std::clamp(data[5], 2, 16),
+                     std::clamp(words[drumNoteOffset + g], 0, 127), group_[g].sample};
     }
 }
 
@@ -166,8 +168,10 @@ void Engine::step(int pads, int offset, MidiBlock& midi) {
 }
 
 void Engine::hit(int g, int offset, MidiBlock& midi, bool manual, int previewCell) {
+    int cell = previewCell < 0 ? heads_[0][g].position() : previewCell;
+    if (!hitsEnabled_.test(cell)) return;
     auto read = [&](int p) { return table_[p][heads_[p][g].position()]; };
-    Strike strike {previewCell < 0 ? read(0) : table_[0][previewCell], read(1), read(3)};
+    Strike strike {table_[0][cell], read(1), read(3)};
     if (!manual && (!strike.velocity || int(random(seed_) % 100) >= read(2))) return;
     if (!strike.velocity) strike.velocity = 100;
     repeat_[g] = {};
@@ -184,8 +188,9 @@ void Engine::hit(int g, int offset, MidiBlock& midi, bool manual, int previewCel
 void Engine::fire(int g, Strike strike, int offset, MidiBlock& midi) {
     auto& config = group_[g];
     hits_[g] = frame_ + rate_ / 9;
+    bool drum = config.mode == 2;
     if ((config.output & 2) && midi.count < midiCapacity)
-        midi.hits[midi.count++] = {offset, config.channel, strike.note, strike.velocity};
+        midi.hits[midi.count++] = {offset, config.channel, drum ? config.drumNote : strike.note, strike.velocity};
     if (!(config.output & 1) || (config.model >= 6 && !config.sample)) return;
     auto& pair = voices_[g];
     auto& voice = pair[pair[0].level <= pair[1].level ? 0 : 1];
@@ -193,7 +198,7 @@ void Engine::fire(int g, Strike strike, int offset, MidiBlock& midi) {
     voice.level = .28f * strike.velocity / 127.f;
     voice.model = config.model;
     voice.noise = (uint32_t(frame_) ^ (0x9e3779b9u + g)) | 1u;
-    float ratio = std::clamp(ratios_[strike.note], .0625f, 8.f);
+    float ratio = drum ? 1.f : std::clamp(ratios_[strike.note], .0625f, 8.f);
     if (config.model < 6) {
         voice.step = pitchStep_[config.model] * ratio;
         return;
@@ -201,10 +206,10 @@ void Engine::fire(int g, Strike strike, int offset, MidiBlock& midi) {
     voice.sample = config.sample;
     int length = int(voice.sample->stereo.size() / 2);
     int count = config.model == 7 ? std::min(config.slices, length) : 1;
-    int slice = (strike.note - 48 + 64 * count) % count;
+    int slice = drum ? 0 : (strike.note - 48 + 64 * count) % count;
     voice.start = length * slice / count;
     voice.end = length * (slice + 1) / count;
-    if (config.model == 7 && config.speedMode == 0) ratio = 1.f;
+    if (config.model == 7 && config.mode == 0) ratio = 1.f;
     bool reverse = strike.fx == 1;
     voice.position = reverse ? voice.end - 1 : voice.start;
     voice.speed = ratio * voice.sample->rate / rate_ * (reverse ? -1 : 1);

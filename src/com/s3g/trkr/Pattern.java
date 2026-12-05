@@ -2,6 +2,7 @@ package com.s3g.trkr;
 
 import android.content.SharedPreferences;
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Random;
 
@@ -9,7 +10,8 @@ final class Pattern {
     static final int COLS = 16, ROWS = 16, CELLS = COLS * ROWS, GROUPS = 4, PLANES = 4;
     static final int PPQN = 96, POINTS = 256, GROUP_BASE = 2 + PLANES * CELLS;
     static final int GROUP_WORDS = 6, HEAD_BASE = GROUP_BASE + GROUPS * GROUP_WORDS;
-    static final int HEAD_WORDS = 2 + POINTS * 2, WORDS = HEAD_BASE + PLANES * GROUPS * HEAD_WORDS;
+    static final int HEAD_WORDS = 2 + POINTS * 2, GATE_BASE = HEAD_BASE + PLANES * GROUPS * HEAD_WORDS;
+    static final int DRUM_NOTE_BASE = GATE_BASE + CELLS, WORDS = DRUM_NOTE_BASE + GROUPS;
     static final int MASK_WORDS = CELLS / Long.SIZE, DISPLAY_STRIDE = MASK_WORDS + 2;
     static final int DISPLAY_WORDS = 1 + PLANES * DISPLAY_STRIDE + GROUPS;
     private static final int OLD_COLS = 6, OLD_CELLS = 30, OLD_HEAD_WORDS = 130;
@@ -20,6 +22,7 @@ final class Pattern {
     static final String[] MODELS = {"KICK", "SNARE", "HAT", "METAL", "TOM", "CLAP", "SAMPLE", "SLICE"};
     static final String[] ROLES = {"PITCH", "VELOCITY", "CHANCE", "FX"};
     static final String[] OUTPUTS = {"INT", "MIDI", "BOTH"};
+    static final String[] MODES = {"NOTE", "SPEED", "DRUM"};
     static final String[] FX = {"—", "REV", "RPT2", "RPT3", "CUT"};
     static final String[] NOTES = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
     static final String[] SCALES = {"MINOR", "MAJOR", "PENTA"};
@@ -30,17 +33,22 @@ final class Pattern {
     final int[] values = new int[WORDS];
     final long[][] locks = new long[PLANES][MASK_WORDS];
     int bars = 1, pulses = 5, scale = 0, root = 0;
-    boolean warp, noteNumbers;
+    int density = 50, bias = 0, rhythmPulses = 64;
+    boolean warp, noteNumbers, pathScope;
 
     Pattern(SharedPreferences store) {
         setTempo(124);
         values[1] = 1;
+        Arrays.fill(values, GATE_BASE, DRUM_NOTE_BASE, 1);
+        int[] drumNotes = {36, 38, 42, 46};
         for (int g = 0; g < GROUPS; g++) {
             setGroup(g, 0, g);
             setGroup(g, 1, g < 2 ? 90 : 65);
             setGroup(g, 2, 1);
             setGroup(g, 3, 9 + g);
+            setGroup(g, 4, 2);
             setGroup(g, 5, 8);
+            values[DRUM_NOTE_BASE + g] = drumNotes[g];
             for (int p = 0; p < PLANES; p++) pin(p, g, g, PPQN);
         }
         fill(0, 0, false, null);
@@ -57,7 +65,7 @@ final class Pattern {
         seedPath(1, 0, 18, 0, 1, 3, 4, 2, 5, 6);
         seedPath(1, 1, 48, 5, 4, 2);
         seedPath(2, 2, 72, 3, 0, 4, 6);
-        decode(store.getString("values.16", store.getString("values", "")));
+        decode(store.getString("values.16.rhythm", store.getString("values.16", store.getString("values", ""))));
         for (int p = 0; p < PLANES; p++) {
             for (int i = 0; i < MASK_WORDS; ++i) locks[p][i] = store.getLong("locks." + p + "." + i, 0L);
             if (!store.contains("locks." + p + ".0")) {
@@ -73,6 +81,10 @@ final class Pattern {
         root = Math.max(0, Math.min(11, store.getInt("root", 0)));
         scale = Math.max(0, Math.min(SCALES.length - 1, store.getInt("scale", 0)));
         pulses = Math.max(0, Math.min(CELLS, store.getInt("pulses", 5)));
+        density = Math.max(0, Math.min(100, store.getInt("density", 50)));
+        bias = Math.max(0, Math.min(100, store.getInt("beatBias", 0)));
+        rhythmPulses = Math.max(0, Math.min(CELLS, store.getInt("rhythmPulses", 64)));
+        pathScope = store.getBoolean("pathScope", false);
     }
 
     int tempo() { return values[0]; }
@@ -92,6 +104,78 @@ final class Pattern {
     private static int oldCell(int i) { return index(i % OLD_COLS, i / OLD_COLS); }
     boolean locked(int p, int c) { return (locks[p][c / 64] & (1L << (c % 64))) != 0; }
     void toggleLock(int p, int c) { locks[p][c / 64] ^= 1L << (c % 64); }
+    boolean gate(int cell) { return values[GATE_BASE + cell] != 0; }
+    void setGate(int cell, boolean open) { values[GATE_BASE + cell] = open ? 1 : 0; }
+    int drumNote(int group) { return values[DRUM_NOTE_BASE + group]; }
+    void setDrumNote(int group, int note) { values[DRUM_NOTE_BASE + group] = Math.max(0, Math.min(127, note)); }
+
+    String role(int plane, int group) {
+        if (plane != 0) return ROLES[plane];
+        int mode = group(group, 4);
+        return mode == 1 ? "SPEED" : mode == 2 ? "RHYTHM" : "PITCH";
+    }
+
+    private int[] rhythmOrder(int group) {
+        int[] order = new int[CELLS];
+        if (!pathScope) {
+            for (int i = 0; i < CELLS; i++) order[i] = i;
+            return order;
+        }
+        boolean[] seen = new boolean[CELLS];
+        int count = 0;
+        for (int i = 0; i < length(0, group); ++i) {
+            int cell = pathCell(0, group, i);
+            if (!seen[cell]) order[count++] = cell;
+            seen[cell] = true;
+        }
+        return Arrays.copyOf(order, count);
+    }
+
+    int rhythmSize(int group) { return rhythmOrder(group).length; }
+
+    int rhythmHits(int group) {
+        int count = 0;
+        for (int cell : rhythmOrder(group)) if (gate(cell)) ++count;
+        return count;
+    }
+
+    void euclideanRhythm(int group) {
+        int[] order = rhythmOrder(group);
+        int hits = Math.min(rhythmPulses, order.length);
+        for (int i = 0; i < order.length; ++i) {
+            int cell = order[i];
+            if (!locked(0, cell)) setGate(cell, (i * hits) % order.length < hits);
+        }
+    }
+
+    void randomizeRhythm(int group, Random random) {
+        int[] order = rhythmOrder(group), weights = new int[order.length];
+        int available = 0, totalWeight = 0;
+        int needed = (order.length * density + 50) / 100;
+        for (int i = 0; i < order.length; ++i) {
+            int cell = order[i];
+            if (locked(0, cell)) {
+                if (gate(cell)) --needed;
+            } else {
+                setGate(cell, false);
+                int weight = 100 + (i % 4 == 0 ? 4 * bias : 0);
+                weights[i] = weight;
+                totalWeight += weight;
+                ++available;
+            }
+        }
+        for (int drawn = 0; drawn < Math.min(needed, available); ++drawn) {
+            int ticket = random.nextInt(totalWeight);
+            for (int i = 0; i < weights.length; ++i) {
+                ticket -= weights[i];
+                if (ticket >= 0) continue;
+                setGate(order[i], true);
+                totalWeight -= weights[i];
+                weights[i] = 0;
+                break;
+            }
+        }
+    }
 
     private void seedPath(int p, int g, int duration, int... cells) {
         int h = head(p, g);
@@ -166,6 +250,14 @@ final class Pattern {
     }
 
     String label(int p, int c, int g) {
+        if (p == 0) {
+            if (!gate(c)) return "---";
+            if (group(g, 4) == 2) return "X";
+        }
+        return valueLabel(p, c, g);
+    }
+
+    String valueLabel(int p, int c, int g) {
         int v = value(p, c);
         switch (p) {
             case 0:
@@ -183,9 +275,10 @@ final class Pattern {
     void save(SharedPreferences store) {
         ByteBuffer raw = ByteBuffer.allocate(WORDS * 4);
         for (int value : values) raw.putInt(value);
-        SharedPreferences.Editor e = store.edit().putString("values.16", Base64.getEncoder().encodeToString(raw.array()))
+        SharedPreferences.Editor e = store.edit().putString("values.16.rhythm", Base64.getEncoder().encodeToString(raw.array()))
             .putInt("bars", bars).putInt("pulses", pulses).putInt("root", root).putInt("scale", scale)
-            .putBoolean("warp", warp).putBoolean("noteNumbers", noteNumbers);
+            .putBoolean("warp", warp).putBoolean("noteNumbers", noteNumbers).putBoolean("pathScope", pathScope)
+            .putInt("density", density).putInt("beatBias", bias).putInt("rhythmPulses", rhythmPulses);
         for (int p = 0; p < PLANES; p++)
             for (int i = 0; i < MASK_WORDS; ++i) e.putLong("locks." + p + "." + i, locks[p][i]);
         e.apply();
@@ -195,10 +288,16 @@ final class Pattern {
         if (encoded.isEmpty()) return;
         try {
             ByteBuffer raw = ByteBuffer.wrap(Base64.getDecoder().decode(encoded));
-            if (raw.remaining() != WORDS * 4 && raw.remaining() != OLD_WORDS * 4) return;
+            if (raw.remaining() != WORDS * 4 && raw.remaining() != GATE_BASE * 4
+                && raw.remaining() != OLD_WORDS * 4) return;
             int[] saved = new int[raw.remaining() / 4];
             for (int i = 0; i < saved.length; i++) saved[i] = raw.getInt();
             if (saved.length == OLD_WORDS) saved = migrate(saved);
+            else if (saved.length == GATE_BASE) {
+                int[] expanded = values.clone();
+                System.arraycopy(saved, 0, expanded, 0, saved.length);
+                saved = expanded;
+            }
             if (saved == null || !valid(saved)) return;
             System.arraycopy(saved, 0, values, 0, WORDS);
         } catch (IllegalArgumentException ignored) {}
@@ -246,8 +345,10 @@ final class Pattern {
             int base = GROUP_BASE + g * GROUP_WORDS;
             if (!in(saved[base], 0, 7) || !in(saved[base + 1], 0, 100)
                 || !in(saved[base + 2], 1, 3) || !in(saved[base + 3], 0, 15)
-                || !in(saved[base + 4], 0, 1) || !in(saved[base + 5], 2, 16)) return false;
+                || !in(saved[base + 4], 0, 2) || !in(saved[base + 5], 2, 16)
+                || !in(saved[DRUM_NOTE_BASE + g], 0, 127)) return false;
         }
+        for (int c = 0; c < CELLS; ++c) if (!in(saved[GATE_BASE + c], 0, 1)) return false;
         return true;
     }
 

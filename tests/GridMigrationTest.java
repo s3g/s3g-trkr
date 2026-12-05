@@ -82,6 +82,51 @@ public final class GridMigrationTest {
             "whole-table path survives reload");
         check(reopened.locked(0, 255) && reopened.value(0, 255) == 127, "bottom-right value and lock survive reload");
         check(data.get("values").equals(old), "original settings stay available");
-        System.out.println("TRKR 16 × 16 migration and recall checks passed");
+        check(reopened.gate(255), "legacy cells remain playable");
+
+        Map<String, Object> recent = new HashMap<>();
+        ByteBuffer prior = ByteBuffer.allocate(Pattern.GATE_BASE * 4);
+        for (int i = 0; i < Pattern.GATE_BASE; ++i) prior.putInt(reopened.values[i]);
+        recent.put("values.16", Base64.getEncoder().encodeToString(prior.array()));
+        Pattern rhythm = new Pattern(store(recent));
+        check(rhythm.value(0, 255) == 127 && rhythm.gate(255) && rhythm.length(0, 1) == 256,
+            "0.2.1 cells, paths and pitch recall under the gate mask");
+        rhythm.pathScope = true;
+        int[] loop = {5, 63, 67, 92, 105, 112, 204, 255, 5};
+        rhythm.record(0, 0, loop, time, loop.length, 800);
+        rhythm.rhythmPulses = 3;
+        rhythm.euclideanRhythm(0);
+        check(rhythm.rhythmSize(0) == 8 && rhythm.rhythmHits(0) == 3,
+            "Euclidean rhythm targets unique visits");
+        for (int i = 0; i < 8; ++i)
+            check(rhythm.gate(loop[i]) == (i == 0 || i == 3 || i == 6), "3 hits across 8 cells");
+        check(rhythm.gate(0) && rhythm.value(0, 255) == 127, "path fill preserves outside cells and pitch");
+        rhythm.setGroup(0, 4, 2);
+        check(rhythm.label(0, 5, 0).equals("X") && rhythm.label(0, 63, 0).equals("---"),
+            "drum notation distinguishes hits from rests");
+        rhythm.setGroup(0, 4, 0);
+        check(rhythm.label(0, 63, 0).equals("---") && !rhythm.valueLabel(0, 63, 0).equals("---"),
+            "pitch stays editable behind a rest");
+        rhythm.toggleLock(0, 5);
+        rhythm.toggleLock(0, 63);
+        rhythm.pathScope = false;
+        rhythm.density = 25;
+        int plain = 0, biased = 0;
+        for (int round = 0; round < 40; ++round) {
+            rhythm.bias = 0;
+            rhythm.randomizeRhythm(0, new java.util.Random(round));
+            for (int c = 0; c < 256; c += 4) if (rhythm.gate(c)) ++plain;
+            rhythm.bias = 100;
+            rhythm.randomizeRhythm(0, new java.util.Random(round));
+            for (int c = 0; c < 256; c += 4) if (rhythm.gate(c)) ++biased;
+            check(rhythm.rhythmHits(0) == 64, "weighted fill keeps count");
+            check(rhythm.gate(5) && !rhythm.gate(63), "weighted fill preserves locked hit and rest");
+        }
+        check(biased > plain * 2, "bias favors the fourth-cell anchors");
+        rhythm.save(store(recent));
+        Pattern recalled = new Pattern(store(recent));
+        check(recalled.gate(5) && !recalled.gate(63) && recalled.density == 25 && recalled.bias == 100,
+            "hit mask and fill controls persist");
+        System.out.println("TRKR grid migration, recall and rhythm fill checks passed");
     }
 }

@@ -1,12 +1,10 @@
 package com.s3g.trkr;
 
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
-import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 import java.util.Arrays;
@@ -14,7 +12,7 @@ import java.util.Arrays;
 final class TrkrView extends View {
     static final int BACK = 0xff131614;
     private static final int PANEL = 0xff1d231e, LINE = 0xff3a453b, DIM = 0xffa4b1a5;
-    private static final int TEXT = 0xffeaf0e5, HIT = 0xffd8f1a6, COLLISION = 0xff53683a;
+    private static final int TEXT = 0xffeaf0e5, HIT = 0xffd8f1a6;
     private static final int[] COLORS = {0xffabebc1, 0xfff5b181, 0xffbfc9f5, 0xffefd980};
     private static final String[] PAGES = {"HEAD", "GRID", "TABLE", "SOUND"};
     private static final String[] RATES = {"½×", "1×", "2×"};
@@ -23,13 +21,11 @@ final class TrkrView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int[] path = new int[Pattern.POINTS];
     private final long[] time = new long[Pattern.POINTS];
-    private final long[] collided = new long[Pattern.CELLS];
-    private final long[] previousMask = new long[Pattern.MASK_WORDS];
     private final int[] pathGroups = new int[Pattern.CELLS];
     private final String[] labels = new String[Pattern.CELLS];
     private int capturePlane, captureGroup, count, capturePointer = -1;
-    private int lastPlane = -1, lastGroup = -1, lastEdit = -1, lastCollisionPlane = -1;
-    private boolean captureJump;
+    private int lastPlane = -1, lastGroup = -1, lastEdit = -1;
+    private boolean captureJump, editOnTap;
     private float scale, x0, y0, previousX, previousY;
     private long previousTime;
     private long lastPreview;
@@ -103,7 +99,7 @@ final class TrkrView extends View {
         text(c, status, 538, 38, 18, DIM);
         button(c, owner.zoom ? "8 × 8  ZOOM" : "16 × 16", 804, 13, 132, 32, owner.zoom);
         for (int i = 0; i < Pattern.PLANES; i++) {
-            String label = i == 0 && pattern.group(owner.group, 4) == 1 ? "SPEED" : Pattern.ROLES[i];
+            String label = pattern.role(i, owner.group);
             button(c, label, 24 + 230 * i, 54, 222, 42, p == i);
         }
         drawGrid(c, 56, 122, 880, 351, true);
@@ -127,6 +123,8 @@ final class TrkrView extends View {
         if (count > 0 && capturePointer != -1 && !captureJump)
             text(c, "REC  " + count + " CELLS  ·  " + (pattern.warp ? "WARP" : "SNAP"), 624, 525, 14, HIT);
         else if (owner.jumpArmed) text(c, "JUMP · TAP CELL", 624, 525, 14, HIT);
+        else if (owner.page == 2) text(c, p == 0 ? "TAP HIT / REST  ·  DRAG RECORD"
+            : "TAP SELECT  ·  DRAG RECORD", 624, 525, 14, DIM);
         else text(c, "TAP PIN  ·  DRAG RECORD", 624, 525, 14, DIM);
     }
 
@@ -146,11 +144,6 @@ final class TrkrView extends View {
         }
         int display = 1 + Pattern.DISPLAY_STRIDE * p;
         int reverse = (int) owner.readout[display + Pattern.DISPLAY_STRIDE - 1];
-        long now = SystemClock.uptimeMillis();
-        if (lastCollisionPlane != p) {
-            lastCollisionPlane = p;
-            Arrays.fill(previousMask, 0);
-        }
         int columns = owner.zoom ? 8 : Pattern.COLS, rows = owner.zoom ? 8 : Pattern.ROWS;
         int startCol = owner.zoom ? owner.zoomX : 0, startRow = owner.zoom ? owner.zoomY : 0;
         float cw = width / (float) columns, ch = height / (float) rows;
@@ -170,41 +163,45 @@ final class TrkrView extends View {
                 int bank = cell / Long.SIZE;
                 long bit = 1L << (cell % Long.SIZE);
                 boolean collision = (owner.readout[display + 1 + bank] & bit) != 0;
-                if (collision && (previousMask[bank] & bit) == 0) collided[cell] = now;
-                fill(c, left, top, cw - 1, ch - 1, collision ? COLLISION : PANEL);
-                if (collision) {
-                    float t = ValueAnimator.areAnimatorsEnabled() ? Math.min(1f, (now - collided[cell]) / 155f) : 1f;
-                    float inset = 2f + (1f - t) * ch * .15f;
-                    box(c, left + 2, top + inset, cw - 5, ch - 1 - 2 * inset, HIT, 1.6f);
-                } else if (pathGroups[cell] != 0) {
+                if (pathGroups[cell] == 0) {
+                    fill(c, left, top, cw - 1, ch - 1, invertIf(PANEL, collision));
+                } else {
                     int segment = 0;
                     float piece = (cw - 1) / Integer.bitCount(pathGroups[cell]);
                     for (int g = 0; g < Pattern.GROUPS; ++g) {
                         if ((pathGroups[cell] & (1 << g)) == 0) continue;
-                        fill(c, left + piece * segment++, top, piece, ch - 1, pathShade(g, g == selected));
+                        fill(c, left + piece * segment++, top, piece, ch - 1,
+                            invertIf(pathShade(g, g == selected), collision));
                     }
                 }
                 float size = owner.zoom ? (axes ? 20 : 16) : (axes ? 13 : 10);
-                centered(c, labels[cell], left, top + ch * .78f, cw, size, TEXT);
-                if (cell == owner.cell) box(c, left + 1, top + 1, cw - 3, ch - 3, TEXT, 1.3f);
-                if (pattern.locked(p, cell)) fill(c, left + cw - 5, top + 2, 2, 4, DIM);
+                int ink = p == 0 && !pattern.gate(cell) && !collision ? DIM : TEXT;
+                centered(c, labels[cell], left, top + ch * .78f, cw, size, invertIf(ink, collision));
+                if (cell == owner.cell)
+                    box(c, left + 1, top + 1, cw - 3, ch - 3, invertIf(TEXT, collision), 1.3f);
+                if (pattern.locked(p, cell)) fill(c, left + cw - 5, top + 2, 2, 4, invertIf(DIM, collision));
                 for (int g = 0; g < Pattern.GROUPS; ++g) {
                     if (position(p, g) != cell) continue;
                     float markerW = (cw - 5) / Pattern.GROUPS;
                     float tag = left + 2 + g * markerW;
                     float markerH = owner.zoom ? 10 : 7;
-                    fill(c, tag, top + 2, markerW - 1, markerH, COLORS[g]);
-                    centered(c, Pattern.PADS[g], tag, top + markerH + 1, markerW - 1, markerH - 1, BACK);
-                    if ((reverse & (1 << g)) != 0) fill(c, tag, top + markerH + 2, markerW - 1, 1, COLORS[g]);
+                    int marker = invertIf(COLORS[g], collision);
+                    fill(c, tag, top + 2, markerW - 1, markerH, marker);
+                    centered(c, Pattern.PADS[g], tag, top + markerH + 1, markerW - 1, markerH - 1,
+                        invertIf(BACK, collision));
+                    if ((reverse & (1 << g)) != 0) fill(c, tag, top + markerH + 2, markerW - 1, 1, marker);
                 }
             }
         }
-        System.arraycopy(owner.readout, display + 1, previousMask, 0, Pattern.MASK_WORDS);
         if (!axes) return;
         for (int i = 0; i < columns; ++i)
             centered(c, String.valueOf((char) ('A' + i + startCol)), x + i * cw, 114, cw, 13, DIM);
         for (int i = 0; i < rows; ++i)
             text(c, Integer.toString(i + 1 + startRow), 27, y + (i + .77f) * ch, 13, DIM);
+    }
+
+    private static int invertIf(int color, boolean inverted) {
+        return inverted ? color ^ 0x00ffffff : color;
     }
 
     private static int pathShade(int group, boolean selected) {
@@ -224,7 +221,7 @@ final class TrkrView extends View {
         int plane = owner.plane, g = owner.group;
         switch (owner.page) {
             case 0:
-                text(c, Pattern.PADS[g] + "  /  " + Pattern.ROLES[plane], 24, 153, 24, COLORS[g]);
+                text(c, Pattern.PADS[g] + "  /  " + p.role(plane, g), 24, 153, 24, COLORS[g]);
                 int size = p.length(plane, g);
                 text(c, size == 1 ? "PINNED" : size + " CELLS", 425, 152, 17, DIM);
                 button(c, p.warp ? "WARP" : "SNAP", 24, 178, 175, 58, false);
@@ -241,25 +238,20 @@ final class TrkrView extends View {
                 text(c, "SELECT PLANE   L1 + STICK EDIT   R2 JUMP", 24, 448, 13, DIM);
                 break;
             case 1:
-                text(c, Pattern.ROLES[plane] + "  /  " + (p.warp ? "WARP" : "SNAP"), 24, 142, 17, COLORS[g]);
+                text(c, p.role(plane, g) + "  /  " + (p.warp ? "WARP" : "SNAP"), 24, 142, 17, COLORS[g]);
                 drawGrid(c, 24, 153, 567, 302, false);
                 break;
             case 2:
+                if (plane == 0) { drawRhythm(c); break; }
                 text(c, Pattern.ROLES[plane] + "  " + coordinate(owner.cell), 24, 149, 22, COLORS[g]);
                 button(c, "−", 24, 172, 83, 54, false);
                 centered(c, p.label(plane, owner.cell, g), 114, 208, 156, 23, TEXT);
                 button(c, "+", 276, 172, 83, 54, false);
                 button(c, "LOCK CELL", 391, 172, 200, 54, p.locked(plane, owner.cell));
-                String fill = plane == 0 ? "FILL SCALE" : "FILL VALUES";
-                button(c, fill, 24, 244, 175, 52, false);
+                button(c, "FILL VALUES", 24, 244, 175, 52, false);
                 button(c, "SHUFFLE", 220, 244, 175, 52, false);
                 button(c, "EUCLID", 416, 244, 175, 52, false);
                 button(c, "PULSES " + p.pulses, 24, 313, 175, 51, false);
-                if (plane == 0) {
-                    button(c, "CYCLE " + Pattern.SCALES[p.scale], 220, 313, 175, 51, false);
-                    button(c, "ROOT " + Pattern.NOTES[p.root], 416, 313, 175, 51, false);
-                    button(c, p.noteNumbers ? "MIDI NUMBERS" : "NOTE NAMES", 24, 385, 175, 51, false);
-                }
                 break;
             default:
                 int model = p.group(g, 0);
@@ -267,16 +259,40 @@ final class TrkrView extends View {
                 button(c, "OUT " + Pattern.OUTPUTS[p.group(g, 2) - 1], 316, 135, 275, 54, false);
                 button(c, "LEVEL " + p.group(g, 1), 24, 204, 175, 52, false);
                 button(c, "MIDI CH " + (p.group(g, 3) + 1), 220, 204, 175, 52, false);
-                button(c, p.group(g, 4) == 0 ? "PITCH" : "SPEED", 416, 204, 175, 52, false);
+                button(c, Pattern.MODES[p.group(g, 4)], 416, 204, 175, 52, false);
                 button(c, "LOAD WAV", 24, 275, 175, 52, false);
                 button(c, "MIDI PORT", 220, 275, 175, 52, false);
                 if (model == 7) button(c, "SLICES " + p.group(g, 5), 416, 275, 175, 52, false);
+                if (p.group(g, 4) == 2) button(c, "DRUM NOTE " + p.drumNote(g), 24, 340, 175, 48, false);
                 text(c, crop(owner.sampleName[g].isEmpty() ? "NO WAV" : owner.sampleName[g], 43),
-                    24, 370, 17, TEXT);
-                text(c, crop(owner.audio.midi.name, 43), 24, 402, 17, DIM);
+                    24, 419, 17, TEXT);
+                text(c, crop(owner.audio.midi.name, 43), 24, 447, 17, DIM);
                 break;
         }
         button(c, owner.audio.playing ? "PAUSE" : "PLAY", 24, 475, 567, 48, true);
+    }
+
+    private void drawRhythm(Canvas c) {
+        Pattern p = owner.pattern;
+        int g = owner.group, cell = owner.cell;
+        text(c, p.role(0, g) + "  " + coordinate(cell), 24, 146, 22, COLORS[g]);
+        text(c, p.rhythmHits(g) + " / " + p.rhythmSize(g) + " HITS", 393, 145, 15, DIM);
+        button(c, p.gate(cell) ? "X" : "---", 24, 163, 175, 50, p.gate(cell));
+        button(c, "MODE " + Pattern.MODES[p.group(g, 4)], 220, 163, 175, 50, false);
+        button(c, "LOCK CELL", 416, 163, 175, 50, p.locked(0, cell));
+        button(c, "RANDOM", 24, 228, 175, 50, false);
+        button(c, "EUCLID", 220, 228, 175, 50, false);
+        button(c, "SCOPE " + (p.pathScope ? "PATH" : "TABLE"), 416, 228, 175, 50, false);
+        button(c, "DENS " + p.density + "%", 24, 292, 175, 50, false);
+        button(c, "BIAS " + p.bias + "%", 220, 292, 175, 50, false);
+        button(c, "PULSES " + Math.min(p.rhythmPulses, p.rhythmSize(g)), 416, 292, 175, 50, false);
+        if (p.group(g, 4) != 2) {
+            button(c, "−", 24, 358, 67, 50, false);
+            centered(c, p.valueLabel(0, cell, g), 96, 389, 120, 20, TEXT);
+            button(c, "+", 220, 358, 67, 50, false);
+        }
+        button(c, "PITCH FILL", 416, 358, 175, 50, false);
+        text(c, "UPPER GRID  ·  TAP HIT / REST  ·  DRAG RECORD", 24, 448, 13, DIM);
     }
 
     private static String crop(String text, int length) {
@@ -303,7 +319,8 @@ final class TrkrView extends View {
         path[count] = cell;
         time[count++] = now;
         owner.cell = cell;
-        if (!captureJump && capturePlane == 0 && !owner.audio.playing && now - lastPreview >= 28) {
+        if (!captureJump && (!editOnTap || count > 1) && capturePlane == 0
+            && !owner.audio.playing && now - lastPreview >= 28) {
             lastPreview = now;
             owner.audio.preview(captureGroup, cell);
         }
@@ -336,6 +353,7 @@ final class TrkrView extends View {
                 capturePlane = owner.plane;
                 captureGroup = owner.group;
                 captureJump = owner.jumpArmed;
+                editOnTap = upper && owner.page == 2;
                 previousX = x;
                 previousY = y;
                 previousTime = event.getEventTime();
@@ -364,6 +382,9 @@ final class TrkrView extends View {
                     owner.audio.jump(capturePlane, captureGroup, path[0]);
                     if (capturePlane == 0 && !owner.audio.playing) owner.audio.playPad(captureGroup);
                     owner.invalidateControls();
+                } else if (editOnTap && count == 1) {
+                    if (capturePlane == 0) owner.toggleHit();
+                    else owner.invalidateControls();
                 } else {
                     owner.pattern.record(capturePlane, captureGroup, path, time, count, event.getEventTime());
                     if (upper) android.util.Log.i("TRKR", "Upper grid " + Pattern.PADS[captureGroup]
@@ -418,6 +439,7 @@ final class TrkrView extends View {
                 else return;
             } else return;
         } else if (owner.page == 2) {
+            if (plane == 0) { tapRhythm(x, y); return; }
             if (y >= 172 && y < 226) {
                 if (x < 107) { owner.adjust(-1); return; }
                 if (x >= 276 && x < 359) { owner.adjust(1); return; }
@@ -432,11 +454,8 @@ final class TrkrView extends View {
                 if (x < 199) {
                     owner.choosePulses();
                     return;
-                } else if (plane == 0 && x >= 220 && x < 395) p.scale = (p.scale + 1) % Pattern.SCALES.length;
-                else if (plane == 0 && x >= 416) p.root = (p.root + 1) % 12;
-                else return;
-            } else if (plane == 0 && y >= 385 && y < 436 && x < 199) p.noteNumbers = !p.noteNumbers;
-            else return;
+                } else return;
+            } else return;
         } else if (owner.page == 3) {
             if (y >= 135 && y < 189) {
                 if (x < 297) { owner.chooseEngine(); return; }
@@ -445,15 +464,43 @@ final class TrkrView extends View {
             } else if (y >= 204 && y < 256) {
                 if (x < 199) { owner.chooseLevel(); return; }
                 if (x >= 220 && x < 395) p.setGroup(g, 3, (p.group(g, 3) + 1) % 16);
-                else if (x >= 416) p.setGroup(g, 4, 1 - p.group(g, 4));
+                else if (x >= 416) p.setGroup(g, 4, (p.group(g, 4) + 1) % Pattern.MODES.length);
                 else return;
             } else if (y >= 275 && y < 327) {
                 if (x < 199) { owner.loadSample(); return; }
                 if (x >= 220 && x < 395) { owner.chooseMidiPort(); return; }
                 if (x >= 416 && p.group(g, 0) == 7) p.setGroup(g, 5, p.group(g, 5) == 16 ? 2 : p.group(g, 5) + 1);
                 else return;
+            } else if (y >= 340 && y < 388 && x < 199 && p.group(g, 4) == 2) {
+                owner.chooseDrumNote();
+                return;
             } else return;
         } else return;
         owner.edited();
+    }
+
+    private void tapRhythm(float x, float y) {
+        Pattern p = owner.pattern;
+        int column = x < 199 ? 0 : x >= 220 && x < 395 ? 1 : x >= 416 ? 2 : -1;
+        if (column < 0) return;
+        if (y >= 163 && y < 213) {
+            if (column == 0) { owner.toggleHit(); return; }
+            if (column == 1) p.setGroup(owner.group, 4, (p.group(owner.group, 4) + 1) % Pattern.MODES.length);
+            else p.toggleLock(0, owner.cell);
+            owner.edited();
+        } else if (y >= 228 && y < 278) {
+            if (column == 2) { p.pathScope = !p.pathScope; owner.edited(); }
+            else owner.rhythmFill(column == 1);
+        } else if (y >= 292 && y < 342) {
+            if (column == 0) owner.chooseDensity();
+            else if (column == 1) owner.chooseBias();
+            else owner.chooseRhythmPulses();
+        } else if (y >= 358 && y < 408) {
+            if (column == 2) owner.choosePitchTable();
+            else if (p.group(owner.group, 4) != 2) {
+                if (x < 91) owner.adjust(-1);
+                else if (x >= 220 && x < 287) owner.adjust(1);
+            }
+        }
     }
 }

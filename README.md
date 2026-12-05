@@ -7,24 +7,42 @@ pages. On a single display, the controls sit beside the upper grid.
 ## Four planes
 
 Each plane has a 16 × 16 table and four independent heads. Heads sharing
-an ABXY letter form a group. A visit by the Pitch/Speed head triggers the group
-and takes a snapshot of its current Velocity, Chance, and FX values. A pinned
-pitch head repeats its value once per beat at 1×. A pinned modifier holds its
+an ABXY letter form a group. A visit by the first head can trigger the group
+and read its current Velocity, Chance, and FX values. A pinned trigger head
+repeats once per beat at 1× when its cell is a hit. A pinned modifier holds its
 value while other heads move.
 
 | Plane | Cell meaning |
 | --- | --- |
-| Pitch / Speed | MIDI note or playback ratio, with MIDI note 48 at 1× |
+| Pitch / Speed / Rhythm | Shared hit mask with a stored pitch behind each cell. |
 | Velocity | Strike strength 0–127. Zero makes a rest. |
 | Chance | Probability 0–100% per sequenced hit |
 | FX | Blank, sample reverse, two or three strikes, or choke before the new hit |
 
 The recorded path fills its cells with the group's color. Shared path cells
 split their background between the groups. Set each plane to **Bounce** or
-**Cross**. A new shared cell between moving
-heads flashes. Bounce reverses those heads on their paths. Cross leaves their
-directions alone. Positions are taken from the audio clock and the flash uses
-the existing cell bounds.
+**Cross**. A new shared cell between moving heads inverts its path colors,
+labels, and markers for about 200 ms. Bounce reverses those heads on their
+paths. Cross leaves their directions alone. Rest cells still participate in
+collisions and use the same playback clock.
+
+## Hit mask and fills
+
+On the trigger plane's lower **TABLE** page, select **DRUM** for `X` hits and
+`---` rests. The group's internal engine plays at its reference tuning, and
+MIDI uses the fixed **DRUM NOTE** in SOUND. **NOTE** displays the stored pitch
+on hits, while **SPEED** displays its playback ratio. Both show `---` on rests.
+You can reveal a rest's value on the lower table controls and edit it there.
+All heads read the same hit mask.
+
+- Tap the upper grid with TABLE open to toggle hits and rests. Drag to record
+  a path in any page. On other pages, a single tap still pins the head.
+- **RANDOM** fills to **DENS** where locks permit. **BIAS** raises the weight
+  of every fourth cell above its neighbors without raising the hit count.
+- **EUCLID** spreads **PULSES** through the scope. **TABLE** reads left to
+  right, top to bottom. **PATH** follows the selected trigger head's recorded
+  order and counts a revisited cell once. Both fills preserve locked cells and
+  stored pitches. **PITCH FILL** edits pitches while keeping the mask.
 
 ## Play and edit
 
@@ -46,10 +64,8 @@ the existing cell bounds.
   map their original timing and release into the selected 1, 2, or 4 bars.
   Playback runs on a 96-tick-per-quarter-note grid. The selected head has a
   half, normal, or double rate. **REWIND** restores the saved path starts.
-- On **TABLE**, edit values or lock cells against fills. Pitch fill and shuffle
-  use the selected root and scale. The Euclidean fill visits unique cells in
-  the selected head's path, or row order when the head is pinned. It distributes
-  accents on Velocity, gates on Chance, repeats on FX, or octave accents on Pitch.
+- On other **TABLE** planes, edit values or lock cells against fills. Euclidean
+  fill distributes accents on Velocity, gates on Chance, or repeats on FX.
 
 ## Sound and MIDI
 
@@ -68,8 +84,9 @@ for timing when available. The MIDI port is selected per session.
 
 Patterns persist locally. The 6 × 5 tables from 0.2.0 open in the top-left of
 the 16 × 16 tables with existing paths, timing and locks mapped onto the same
-coordinates. New edits use a separate data key. WAV references use Android's
-document permissions.
+coordinates. Earlier versions' cells open as hits, preserving their pitch
+and playback mode. Rhythm edits use a separate data key. WAV references use
+Android's document permissions.
 
 ## Build and test
 
@@ -110,6 +127,12 @@ The 0.2.1 Thor check recorded all 16 cells of an A16–P16 swipe through the
 upper Android touch input, with the full row tinted in head A's color. The
 8 × 8 zoom kept P16 in view, and host tests checked migration and collision
 encoding at that corner.
+
+The 0.2.2 Thor check recorded 64 Euclidean hits and 128 hits at 50% random
+density in the full table. A captured frame shows heads A and B inverting
+their shared cell D3. Host checks cover both formats of older grid data,
+locked hits and rests, scope, random weighting, persisted controls, and a
+silent rest that the head still visits.
 
 The first 0.2.0 Thor run verified both displays and live path drawing. The
 built-in speaker route at 48 kHz and 960 frames logged over 80 seconds of

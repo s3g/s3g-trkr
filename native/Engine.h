@@ -9,7 +9,8 @@ namespace trkr {
 constexpr int groups = 4, planes = 4, cells = 256, maxPoints = 256, ppqn = 96;
 constexpr int groupOffset = 2 + planes * cells, groupWords = 6;
 constexpr int headOffset = groupOffset + groups * groupWords, headWords = 2 + 2 * maxPoints;
-constexpr int settingsSize = headOffset + planes * groups * headWords;
+constexpr int gateOffset = headOffset + planes * groups * headWords;
+constexpr int drumNoteOffset = gateOffset + cells, settingsSize = drumNoteOffset + groups;
 constexpr int displayStride = 6;
 constexpr int displaySize = 1 + planes * displayStride + groups, blockFrames = 192, midiCapacity = 32;
 
@@ -49,7 +50,7 @@ private:
         bool advance();
     };
     struct Group {
-        int model = 0, gain = 80, output = 1, channel = 9, speedMode = 0, slices = 8;
+        int model = 0, gain = 80, output = 1, channel = 9, mode = 0, slices = 8, drumNote = 36;
         Sample* sample = nullptr;
     };
     struct Voice {
@@ -77,6 +78,7 @@ private:
     int64_t tick_ = -1, frame_ = 0;
     uint32_t seed_ = 0xf67c924bu;
     std::array<std::array<int, cells>, planes> table_ {};
+    std::bitset<cells> hitsEnabled_;
     std::array<std::array<Head, groups>, planes> heads_ {};
     std::array<Group, groups> group_ {};
     std::array<std::array<Voice, 2>, groups> voices_ {};

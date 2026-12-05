@@ -37,6 +37,7 @@ struct Fixture {
             group(g, 5) = 8;
         }
         for (int c = 0; c < trkr::cells; ++c) {
+            settings[trkr::gateOffset + c] = 1;
             cell(0, c) = 48 + c % 12;
             cell(1, c) = 80 + c;
             cell(2, c) = c < 2 ? 100 : 0;
@@ -121,6 +122,29 @@ int main() {
     check(filtered.midi.count == 0 && !filtered.audible(), "zero chance suppresses sequenced hits");
     filtered.render(512, false, 1);
     check(filtered.midi.count == 1 && !filtered.audible(), "MIDI audition is independent of chance and audio");
+
+    Fixture rhythm;
+    rhythm.path(0, 0, 24, {0, 1, 2});
+    rhythm.group(0, 2) = 3;
+    rhythm.group(0, 4) = 2;
+    rhythm.settings[trkr::drumNoteOffset] = 36;
+    rhythm.settings[trkr::gateOffset + 1] = 0;
+    rhythm.cell(2, 1) = 0;
+    rhythm.cell(0, 0) = 71;
+    rhythm.apply();
+    rhythm.tick(0);
+    check(rhythm.midi.count == 1 && rhythm.midi.hits[0].note == 36,
+        "an X uses the group's fixed MIDI note in Drum mode");
+    rhythm.tick(24);
+    check(rhythm.position(0, 0) == 1 && rhythm.midi.count == 0,
+        "a rest suppresses the event without stopping the head");
+    rhythm.render(32, false, 1);
+    check(rhythm.midi.count == 0, "a rest does not audition the previous or stored note");
+    rhythm.group(0, 4) = 0;
+    rhythm.apply();
+    rhythm.tick(48);
+    check(rhythm.midi.count == 1 && rhythm.midi.hits[0].note == 50,
+        "switching back to Note mode reads the original pitch payload");
 
     Fixture cross;
     cross.path(0, 0, 24, {12, 13, 14, 15, 16});
