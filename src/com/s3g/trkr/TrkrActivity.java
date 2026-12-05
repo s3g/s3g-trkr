@@ -36,7 +36,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class TrkrActivity extends Activity implements DisplayManager.DisplayListener {
-    private static final int LOAD_WAV = 100;
+    private static final int LOAD_WAV = 100, SAVE_MARKED_WAV = 103;
     static final int HEAD = 0, TABLE = 1, SOUND = 2, ENVELOPE = 3, MIXER = 4, SONG = 5;
     private SharedPreferences store;
     private DisplayManager displays;
@@ -51,6 +51,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     private final Handler ui = new Handler();
     private final ExecutorService files = Executors.newSingleThreadExecutor();
     private final int[] sampleGeneration = new int[Pattern.GROUPS];
+    private SliceEditor pendingSliceSave;
     final String[] sampleName = {"", "", "", ""};
     final long[] readout = new long[Pattern.DISPLAY_WORDS];
     private final long[] scratch = new long[Pattern.DISPLAY_WORDS];
@@ -59,7 +60,8 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     SongDesk song;
     int group, plane, cell, page, editVersion, zoomX, zoomY;
     boolean jumpArmed, zoom;
-    int envelopePage;
+    int envelopePage, envelopeFocus;
+    boolean envelopeEditing;
 
     private final Runnable update = new Runnable() {
         @Override public void run() {
@@ -239,12 +241,13 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         edited();
     }
 
-    void restoreProject(Pattern next, File[] media, String libraryKey, String libraryState) {
+    void restoreProject(Pattern next, File[] media, int fileSlices, String libraryKey, String libraryState) {
         SharedPreferences.Editor editor = store.edit().putString(libraryKey, libraryState);
         next.writePreferences(editor);
         for (int g = 0; g < media.length; ++g) {
             if (media[g] == null) editor.remove("wav." + g);
             else editor.putString("wav." + g, Uri.fromFile(media[g]).toString());
+            editor.putBoolean("wav.cues." + g, (fileSlices & (1 << g)) != 0);
         }
         editor.apply();
         audio.playing = false;
@@ -476,6 +479,15 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == SAVE_MARKED_WAV) {
+            SliceEditor job = pendingSliceSave;
+            pendingSliceSave = null;
+            if (result == RESULT_OK && data != null && data.getData() != null) {
+                if (job != null) saveMarkedWav(job, data);
+                else toast("WAV export was interrupted");
+            }
+            return;
+        }
         if (request == SongDesk.SAVE_ARCHIVE || request == SongDesk.OPEN_ARCHIVE) {
             song.result(request, result == RESULT_OK && data != null ? data.getData() : null);
             return;
@@ -491,11 +503,52 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     private void load(int g, Uri uri, boolean selected) {
+        load(g, uri, selected, selected || fileSlices(g), false);
+    }
+
+    boolean fileSlices(int g) { return store.getBoolean("wav.cues." + g, false); }
+
+    int fileSliceMask() {
+        int mask = 0;
+        for (int g = 0; g < Pattern.GROUPS; ++g) if (fileSlices(g)) mask |= 1 << g;
+        return mask;
+    }
+
+    void toggleFileSlices() {
+        String source = store.getString("wav." + group, "");
+        if (source.isEmpty()) { toast("Load a WAV first"); return; }
+        load(group, Uri.parse(source), false, !fileSlices(group), true);
+    }
+
+    void chooseEqualSliceCount() {
+        int target = group;
+        String[] counts = new String[15];
+        for (int i = 0; i < counts.length; ++i) counts[i] = (i + 2) + " slices";
+        dialog().setTitle("Equal slice count").setSingleChoiceItems(counts, pattern.group(target, 5) - 2, (d, i) -> {
+            pattern.setGroup(target, 5, i + 2);
+            edited();
+            d.dismiss();
+        }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void load(int g, Uri uri, boolean selected, boolean readCues, boolean changeMode) {
         int generation = ++sampleGeneration[g];
         files.execute(() -> {
             try {
                 Wav wav = Wav.read(getContentResolver().openInputStream(uri));
-                long sample = TrkrAudio.prepareSample(wav.rate, wav.stereo);
+                int[] cuts = null;
+                if (readCues) {
+                    try {
+                        byte[] bytes = WavCues.readBytes(getContentResolver().openInputStream(uri));
+                        java.util.List<WavCues.Cue> cues = WavCues.read(bytes, wav.stereo.length / 2);
+                        if (!cues.isEmpty()) cuts = cues.stream().mapToInt(cue -> cue.frame).toArray();
+                    } catch (IOException unavailable) {
+                        Log.i("TRKR", "Using equal slices for " + Pattern.PADS[g], unavailable);
+                    }
+                }
+                final boolean marked = cuts != null;
+                if (readCues && changeMode && !marked) throw new IOException("This WAV has no usable cue markers");
+                long sample = TrkrAudio.prepareSample(wav.rate, wav.stereo, cuts);
                 if (sample == 0) throw new IOException("Sample could not be prepared");
                 String name = "file".equals(uri.getScheme()) ? new File(uri.getPath()).getName() : sampleTitle(uri);
                 ui.post(() -> {
@@ -507,19 +560,107 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                     sampleName[g] = name;
                     if (selected) {
                         if (pattern.group(g, 0) < 6) pattern.setGroup(g, 0, 6);
-                        store.edit().putString("wav." + g, uri.toString()).apply();
+                        store.edit().putString("wav." + g, uri.toString()).putBoolean("wav.cues." + g, marked).apply();
                         edited();
-                    } else invalidateControls();
+                    } else {
+                        if (changeMode) store.edit().putBoolean("wav.cues." + g, marked).apply();
+                        invalidateControls();
+                    }
                 });
             } catch (IOException | SecurityException failure) {
                 ui.post(() -> {
                     if (destroyed || generation != sampleGeneration[g]) return;
-                    if (selected) toast(failure.getMessage());
+                    if (selected || changeMode) toast(failure.getMessage());
                     else {
                         sampleName[g] = "RELINK WAV";
                         invalidateControls();
                     }
                 });
+            }
+        });
+    }
+
+    void editSlices() {
+        int target = group, generation = sampleGeneration[target];
+        String source = store.getString("wav." + target, "");
+        if (source.isEmpty()) { toast("Load a WAV first"); return; }
+        Uri uri = Uri.parse(source);
+        int equalCount = pattern.group(target, 5);
+        files.execute(() -> {
+            try {
+                byte[] bytes = WavCues.readBytes(getContentResolver().openInputStream(uri));
+                Wav wav = Wav.read(new java.io.ByteArrayInputStream(bytes));
+                java.util.List<WavCues.Cue> cues = WavCues.read(bytes, wav.stereo.length / 2);
+                SliceEditor.Source wave = new SliceEditor.Source(target, generation, uri, bytes, wav, cues, equalCount);
+                ui.post(() -> {
+                    if (!destroyed && visible && sampleGeneration[target] == generation)
+                        new SliceEditor(this, wave).show();
+                });
+            } catch (IOException | SecurityException failure) {
+                ui.post(() -> { if (!destroyed) toast(failure.getMessage()); });
+            }
+        });
+    }
+
+    void analyseSliceDraft(SliceEditor editor, int sensitivity) {
+        files.execute(() -> {
+            int[] cuts = TrkrAudio.detectSlices(editor.source.wav.rate, editor.source.wav.stereo, sensitivity);
+            ui.post(() -> { if (!destroyed) editor.showAnalysis(cuts); });
+        });
+    }
+
+    void previewSlice(SliceEditor.Source source, int start, int end) {
+        if (sampleGeneration[source.group] != source.generation) {
+            toast("The loaded sample changed. Reopen Slice Edit.");
+            return;
+        }
+        audio.previewSlice(source.group, start, end);
+    }
+
+    void createMarkedWav(SliceEditor editor) {
+        if (pendingSliceSave != null) return;
+        if (sampleGeneration[editor.source.group] != editor.source.generation) {
+            toast("The loaded sample changed. Reopen Slice Edit.");
+            return;
+        }
+        pendingSliceSave = editor;
+        String name = sampleName[editor.source.group].replaceFirst("(?i)\\.wav$", "");
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("audio/wav")
+            .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, name + " marked.wav");
+        try { startActivityForResult(intent, SAVE_MARKED_WAV); }
+        catch (android.content.ActivityNotFoundException failure) {
+            pendingSliceSave = null;
+            toast("No file picker");
+        }
+    }
+
+    private void saveMarkedWav(SliceEditor editor, Intent result) {
+        Uri destination = result.getData();
+        SliceEditor.Source source = editor.source;
+        if (source.uri.equals(destination)) { toast("Choose a new WAV copy"); return; }
+        int granted = result.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
+        if (granted != 0) {
+            try { getContentResolver().takePersistableUriPermission(destination, granted); }
+            catch (SecurityException temporary) { Log.i("TRKR", "Temporary WAV access"); }
+        }
+        java.util.List<WavCues.Cue> draft = editor.markerCopy();
+        files.execute(() -> {
+            try {
+                try (java.io.OutputStream output = getContentResolver().openOutputStream(destination, "wt")) {
+                    WavCues.write(source.bytes, output, draft, source.frames);
+                }
+                ui.post(() -> {
+                    if (destroyed) return;
+                    if (sampleGeneration[source.group] != source.generation) {
+                        toast("Marked copy saved");
+                        return;
+                    }
+                    editor.dismiss();
+                    load(source.group, destination, true);
+                    toast("Marked WAV saved");
+                });
+            } catch (IOException | SecurityException failure) {
+                ui.post(() -> { if (!destroyed) toast(failure.getMessage()); });
             }
         });
     }
@@ -589,13 +730,53 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     void mixChanged() { audio.change(pattern); }
 
-    void saveMix() { pattern.save(store); }
+    void saveWorkspace() { pattern.save(store); }
+
+    int envelopeMode() {
+        return envelopePage == 2 && pattern.group(group, 0) >= VoicePatch.SYNTHS ? 0 : envelopePage;
+    }
+
+    int focusedEnvelopeField() {
+        int[] fields = VoicePatch.ENV_FIELDS[envelopeMode()];
+        return fields[Math.min(envelopeFocus, fields.length - 1)];
+    }
+
+    void selectEnvelopeMode(int mode) {
+        envelopePage = mode;
+        envelopeFocus = 0;
+        envelopeEditing = false;
+    }
+
+    private void moveEnvelope(int dx, int dy) {
+        int[] fields = VoicePatch.ENV_FIELDS[envelopeMode()];
+        int current = Math.min(envelopeFocus, fields.length - 1);
+        if (envelopeEditing) {
+            int field = fields[current], model = pattern.group(group, 0);
+            pattern.setVoice(group, model, field, pattern.voice(group, model, field) + dx - 10 * dy);
+            audio.change(pattern);
+            pattern.save(store);
+        } else if (dy != 0) {
+            int row = dy < 0 ? 0 : 4;
+            envelopeFocus = Math.min(fields.length - 1, row + current % 4);
+        } else {
+            int begin = current / 4 * 4, end = Math.min(begin + 3, fields.length - 1);
+            envelopeFocus = Math.max(begin, Math.min(end, current + dx));
+        }
+        invalidateControls();
+    }
+
+    void resetEnvelopeField() {
+        int field = focusedEnvelopeField(), model = pattern.group(group, 0);
+        pattern.setVoice(group, model, field, VoicePatch.DEFAULTS[model][field]);
+        edited();
+    }
+
 
     void toggleMixerButton(int strip, boolean solo) {
         if (solo) pattern.toggleSolo(strip);
         else pattern.toggleMute(strip);
         audio.changeMixer(pattern);
-        if (!solo) saveMix();
+        if (!solo) saveWorkspace();
         invalidateControls();
     }
 
@@ -674,13 +855,26 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                 case KeyEvent.KEYCODE_BUTTON_R2: return true;
             }
         }
+        if (page == ENVELOPE) {
+            switch (code) {
+                case KeyEvent.KEYCODE_DPAD_LEFT: if (down) moveEnvelope(-1, 0); return true;
+                case KeyEvent.KEYCODE_DPAD_RIGHT: if (down) moveEnvelope(1, 0); return true;
+                case KeyEvent.KEYCODE_DPAD_UP: if (down) moveEnvelope(0, -1); return true;
+                case KeyEvent.KEYCODE_DPAD_DOWN: if (down) moveEnvelope(0, 1); return true;
+            }
+        }
         switch (code) {
             case KeyEvent.KEYCODE_BUTTON_START:
             case KeyEvent.KEYCODE_SPACE: if (first) togglePlay(); return true;
             case KeyEvent.KEYCODE_BUTTON_SELECT:
                 if (first) { selectHeld = true; selectChord = false; }
                 else if (!down && selectHeld) {
-                    if (!selectChord && !event.isCanceled()) selectPlane(plane + 1);
+                    if (!selectChord && !event.isCanceled()) {
+                        if (page == ENVELOPE) {
+                            envelopeEditing = !envelopeEditing;
+                            invalidateControls();
+                        } else selectPlane(plane + 1);
+                    }
                     selectHeld = false;
                 }
                 return true;
@@ -721,6 +915,13 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         int dy = Math.round(event.getAxisValue(MotionEvent.AXIS_HAT_Y));
         if (page == SONG) {
             if (dy != hatY && dy != 0) song.moveCursor(song.cursor + dy);
+            hatY = dy;
+            return true;
+        }
+        if (page == ENVELOPE) {
+            if (dx != hatX && dx != 0) moveEnvelope(dx, 0);
+            if (dy != hatY && dy != 0) moveEnvelope(0, dy);
+            hatX = dx;
             hatY = dy;
             return true;
         }

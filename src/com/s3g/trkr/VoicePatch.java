@@ -8,6 +8,11 @@ final class VoicePatch {
     static final int SYNTHS = 6, DRUM_WORDS = 8;
     static final int BEND = 14, SWEEP = 15, RATIO = 16, INDEX = 17,
         FM_DECAY = 18, IMPACT = 19, NOISE = 20, NOISE_DECAY = 21;
+    static final int[][] ENV_FIELDS = {
+        {ATTACK, DECAY, SUSTAIN, RELEASE, GATE, TUNE},
+        {F_ATTACK, F_DECAY, F_SUSTAIN, F_RELEASE, CUTOFF, RESONANCE, AMOUNT},
+        {BEND, SWEEP, RATIO, INDEX, FM_DECAY, IMPACT, NOISE, NOISE_DECAY}
+    };
     static final int[] GM = {36, 38, 42, 51, 45, 39, 36, 36};
     static final String[] LABELS = {
         "Drum note", "Attack", "Decay", "Sustain", "Release", "Gate", "Tune", "Cutoff",
@@ -34,6 +39,25 @@ final class VoicePatch {
     };
 
     private VoicePatch() {}
+
+    static int dragValue(int field, int initial, float travel) {
+        int min = MIN[field], max = MAX[field];
+        if (travel == 0f) return initial;
+        double t = (initial - min) / (double) (max - min);
+        if (field == CUTOFF) {
+            double span = Math.log((double) max / min);
+            return (int) Math.round(min * Math.exp(span * unit(Math.log((double) initial / min) / span + travel)));
+        }
+        if (max > 500) {
+            t = unit(Math.cbrt(t) + travel);
+            return min + (int) Math.round((max - min) * t * t * t);
+        }
+        return min + (int) Math.round((max - min) * unit(t + travel));
+    }
+
+    private static double unit(double t) {
+        return Math.max(0, Math.min(1, t));
+    }
 
     static String display(int field, int value) {
         if (field == RATIO || field == INDEX)

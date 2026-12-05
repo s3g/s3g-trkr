@@ -353,7 +353,8 @@ final class SongDesk {
     private void export(boolean backup, boolean[] include, boolean kit, boolean wav) {
         try {
             JSONObject manifest = library.encode(backup, include).put("kind", backup ? "song" : "pack");
-            if (kit) manifest.put("kit", owner.pattern.snapshot()).put("mutes", owner.pattern.mutedGroups());
+            if (kit) manifest.put("kit", owner.pattern.snapshot()).put("mutes", owner.pattern.mutedGroups())
+                .put("fileSlices", owner.fileSliceMask());
             if (backup) manifest.put("draft", owner.pattern.snapshot());
             String[] media = new String[Pattern.GROUPS];
             for (int g = 0; g < media.length; ++g) media[g] = store.getString("wav." + g, "");
@@ -475,7 +476,7 @@ final class SongDesk {
                         String state = next.encode(true, null).toString();
                         library = next;
                         if (draft != null) cursor = scroll = 0;
-                        owner.restoreProject(pattern, installed, STORAGE, state);
+                        owner.restoreProject(pattern, installed, archive.manifest.optInt("fileSlices", 0), STORAGE, state);
                     } catch (JSONException invalid) {
                         for (File wav : installed) if (wav != null) wav.delete();
                         owner.toast("Could not restore the project");

@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include "SliceAnalysis.h"
 
 #include <jni.h>
 #include <memory>
@@ -36,7 +37,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setMixer(
 }
 
 extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_prepareSample(
-        JNIEnv* env, jclass, jint rate, jshortArray pcm) {
+        JNIEnv* env, jclass, jint rate, jshortArray pcm, jintArray cuts) {
     auto count = env->GetArrayLength(pcm);
     if (rate < 8000 || rate > 96000 || count < 2 || count % 2 != 0 || count > rate * 30 * 2)
         return 0;
@@ -44,12 +45,51 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_prepareSample(
     try {
         sample = new Sample {rate, std::vector<int16_t>(count)};
         env->GetShortArrayRegion(pcm, 0, count, sample->stereo.data());
-        if (!env->ExceptionCheck()) return reinterpret_cast<jlong>(sample);
+        if (!env->ExceptionCheck()) {
+            int markers = cuts ? env->GetArrayLength(cuts) : 0;
+            if (markers <= 128) {
+                if (markers) {
+                    sample->cuts.resize(markers);
+                    env->GetIntArrayRegion(cuts, 0, markers, sample->cuts.data());
+                }
+                bool valid = !markers || sample->cuts[0] == 0;
+                for (int i = 0; i < markers; ++i)
+                    valid &= sample->cuts[i] < count / 2 && (!i || sample->cuts[i] > sample->cuts[i - 1]);
+                if (valid && !env->ExceptionCheck()) return reinterpret_cast<jlong>(sample);
+            }
+        }
     } catch (const std::bad_alloc&) {}
     delete sample;
     return 0;
 }
 
+extern "C" JNIEXPORT jintArray JNICALL Java_com_s3g_trkr_TrkrAudio_detectSlices(
+        JNIEnv* env, jclass, jint rate, jshortArray pcm, jint sensitivity) {
+    int count = env->GetArrayLength(pcm);
+    if (rate < 8000 || rate > 96000 || count < 2 || count % 2 != 0 || count > rate * 30 * 2) return nullptr;
+    try {
+        std::vector<int16_t> stereo(count);
+        env->GetShortArrayRegion(pcm, 0, count, stereo.data());
+        if (env->ExceptionCheck()) return nullptr;
+        auto cuts = trkr::detectSlices(stereo, rate, sensitivity);
+        auto result = env->NewIntArray(cuts.size());
+        if (result) env->SetIntArrayRegion(result, 0, cuts.size(), cuts.data());
+        return result;
+    } catch (const std::bad_alloc&) { return nullptr; }
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_com_s3g_trkr_TrkrAudio_usesFluCoMa(JNIEnv*, jclass) {
+#ifdef TRKR_USE_FLUCOMA
+    return true;
+#else
+    return false;
+#endif
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setSlicePreview(
+        JNIEnv*, jclass, jlong handle, jint group, jint start, jint end) {
+    reinterpret_cast<Engine*>(handle)->previewSlice(group, start, end);
+}
 extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_swapSample(
         JNIEnv*, jclass, jlong handle, jint group, jlong sample) {
     return reinterpret_cast<jlong>(reinterpret_cast<Engine*>(handle)->swapSample(

@@ -30,6 +30,7 @@ constexpr int displaySize = displaySong + 1, blockFrames = 192, midiCapacity = 6
 struct Sample {
     int rate;
     std::vector<int16_t> stereo;
+    std::vector<int> cuts {};
 };
 
 struct MidiHit {
@@ -61,6 +62,7 @@ public:
                 int64_t* display, MidiBlock& midi, int preview = 0, int queue = 0);
     void reopen(int rate);
     Sample* swapSample(int group, Sample* sample);
+    void previewSlice(int group, int start, int end);
     Song* swapSong(Song* song);
 
 private:
@@ -105,7 +107,7 @@ private:
         uint32_t noise = 1;
         int age = 0, model = 0;
         const Sample* sample = nullptr;
-        int start = 0, end = 0;
+        int start = 0, end = 0, edgeFade = 8;
         double position = 0, speed = 0;
     };
     struct Strike { int note, velocity, fx, transpose = 0; };
@@ -137,6 +139,7 @@ private:
     std::array<std::array<Head, groups>, planes> heads_ {};
     std::array<Group, groups> group_ {};
     std::array<std::array<Voice, 2>, groups> voices_ {};
+    Voice slicePreview_ {};
     std::array<std::array<Repeat, burstEvents>, groups> repeat_ {};
     std::array<std::array<int, burstWords>, burstSlots> bursts_ {};
     std::array<std::bitset<cells>, planes> contacts_ {};

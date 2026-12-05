@@ -24,20 +24,28 @@ javac -version
 
 build="$root/build"
 native="$build/android-arm64"
+analysis_deps="${TRKR_ANALYSIS_DEPS:-$root/../s3g-thru/third_party}"
 cmake -S "$root" -B "$native" -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static \
-    -DCMAKE_BUILD_TYPE=Release
+    -DCMAKE_BUILD_TYPE=Release -DTRKR_ANALYSIS_DEPS="$analysis_deps"
 cmake --build "$native" --parallel
 
 work=$(mktemp -d "$build/apk.XXXXXXXX")
 trap 'rm -r -- "$work"' EXIT
 mkdir -p "$work/classes" "$work/dex" "$work/lib/arm64-v8a"
+cp -R "$root/assets" "$work/assets"
+if [[ -f "$analysis_deps/flucoma-core/include/flucoma/algorithms/public/MelBands.hpp" &&
+      -f "$analysis_deps/eigen/Eigen/Core" ]]; then
+    mkdir -p "$work/assets/licenses"
+    cp "$analysis_deps/flucoma-core/LICENSE.md" "$work/assets/licenses/FluCoMa-LICENSE.txt"
+    for license in "$analysis_deps"/eigen/COPYING.*; do cp "$license" "$work/assets/licenses/Eigen-${license##*/}"; done
+fi
 javac --release 8 -encoding UTF-8 -classpath "$android" \
     -d "$work/classes" "$root"/src/com/s3g/trkr/*.java
 jar cf "$work/classes.jar" -C "$work/classes" .
 "$tools/d8" --min-api 26 --lib "$android" --output "$work/dex" "$work/classes.jar"
-"$tools/aapt2" link --manifest "$root/AndroidManifest.xml" -I "$android" -A "$root/assets" \
-    --min-sdk-version 26 --target-sdk-version 34 --version-code 9 --version-name 0.4.2 \
+"$tools/aapt2" link --manifest "$root/AndroidManifest.xml" -I "$android" -A "$work/assets" \
+    --min-sdk-version 26 --target-sdk-version 34 --version-code 10 --version-name 0.5.0 \
     -o "$work/trkr.apk"
 cp "$work/dex/classes.dex" "$work/"
 cp "$native/libtrkr.so" "$work/lib/arm64-v8a/"

@@ -31,6 +31,7 @@ void Engine::reopen(int rate) {
     rate_ = rate;
     mixerReady_ = false;
     voices_ = {};
+    slicePreview_ = {};
     repeat_ = {};
     flashes_ = {};
     for (int m = 0; m < drumModels; ++m) pitchStep_[m] = frequency[m] / rate_;
@@ -82,7 +83,34 @@ Sample* Engine::swapSample(int group, Sample* next) {
     if (old)
         for (auto& voice : voices_[group])
             if (voice.sample == old) voice = {};
+    if (old && slicePreview_.sample == old) slicePreview_ = {};
     return old;
+}
+
+void Engine::previewSlice(int group, int start, int end) {
+    if (group < 0 || group >= groups || !group_[group].sample) {
+        auto& envelope = slicePreview_.amplitude;
+        envelope.atRelease = envelope.at(slicePreview_.age);
+        envelope.gate = slicePreview_.age;
+        envelope.release = std::max(1, rate_ / 200);
+        return;
+    }
+    auto* sample = group_[group].sample;
+    int frames = int(sample->stereo.size() / 2);
+    if (start < 0 || start >= end || end > frames) return;
+    auto& v = slicePreview_;
+    v = {};
+    v.sample = sample;
+    v.start = start;
+    v.end = end;
+    v.position = start;
+    v.speed = double(sample->rate) / rate_;
+    v.edgeFade = std::max(8, rate_ / 400);
+    v.level = .42f;
+    v.amplitude.attack = std::max(1, rate_ / 400);
+    v.amplitude.decay = 0;
+    v.amplitude.sustain = 1;
+    v.amplitude.gate = 30 * rate_ + 1;
 }
 
 int Engine::Head::duration() const {
@@ -377,10 +405,12 @@ void Engine::fire(int g, Strike strike, int offset, MidiBlock& midi) {
     }
     voice.sample = config.sample;
     int length = int(voice.sample->stereo.size() / 2);
-    int count = config.model == 7 ? std::min(config.slices, length) : 1;
+    const auto& cuts = voice.sample->cuts;
+    bool marked = config.model == 7 && !cuts.empty();
+    int count = marked ? int(cuts.size()) : config.model == 7 ? std::min(config.slices, length) : 1;
     int slice = drum ? 0 : (note - 48 + 64 * count) % count;
-    voice.start = length * slice / count;
-    voice.end = length * (slice + 1) / count;
+    voice.start = marked ? cuts[slice] : length * slice / count;
+    voice.end = marked ? (slice + 1 < count ? cuts[slice + 1] : length) : length * (slice + 1) / count;
     if (config.model == 7 && config.mode == 0) ratio = 1.f;
     bool reverse = strike.fx == 1;
     voice.position = reverse ? voice.end - 1 : voice.start;
@@ -400,7 +430,7 @@ std::array<float, 2> Engine::sound(Voice& v) {
         int i = int(v.position), next = std::min(i + 1, v.end - 1);
         float f = float(v.position - i);
         float end = float(v.speed > 0 ? v.end - v.position : v.position - v.start + 1);
-        float fade = std::min(1.f, end / (8.f * float(std::abs(v.speed))));
+        float fade = std::min(1.f, end / (v.edgeFade * float(std::abs(v.speed))));
         const auto& pcm = v.sample->stereo;
         v.position += v.speed;
         signal = {float(pcm[2 * i] + f * (pcm[2 * next] - pcm[2 * i])) / 32768.f,
@@ -527,6 +557,9 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, int jum
                 right += sample[1] * mix.right;
             }
         }
+        auto audition = sound(slicePreview_);
+        left += audition[0];
+        right += audition[1];
         stereo[i * 2] = int16_t(std::clamp(left, -1.f, 1.f) * 32767.f);
         stereo[i * 2 + 1] = int16_t(std::clamp(right, -1.f, 1.f) * 32767.f);
     }

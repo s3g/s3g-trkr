@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 
 final class TrkrAudio {
@@ -28,7 +29,10 @@ final class TrkrAudio {
     private static native void reopen(long handle, int rate);
     private static native void configure(long handle, int[] settings);
     private static native void setMixer(long handle, int muted, int soloed);
-    static native long prepareSample(int rate, short[] pcm);
+    static native long prepareSample(int rate, short[] pcm, int[] cuts);
+    static native int[] detectSlices(int rate, short[] pcm, int sensitivity);
+    static native boolean usesFluCoMa();
+    private static native void setSlicePreview(long handle, int group, int start, int end);
     private static native long swapSample(long handle, int group, long sample);
     private static native void freeSample(long sample);
     private static native long prepareSong(int[][] patterns, int[] rows, int token, boolean loop);
@@ -43,6 +47,7 @@ final class TrkrAudio {
     private final AtomicInteger pads = new AtomicInteger();
     private final AtomicInteger jump = new AtomicInteger();
     private final AtomicInteger preview = new AtomicInteger();
+    private final AtomicReference<int[]> slicePreview = new AtomicReference<>();
     private final AtomicBoolean rewind = new AtomicBoolean();
     private final AtomicLong songIncoming = new AtomicLong();
     private final AtomicInteger songQueue = new AtomicInteger();
@@ -101,6 +106,8 @@ final class TrkrAudio {
     }
     private static void releaseSong(long song) { if (song != 0 && song != -1) freeSong(song); }
     void preview(int group, int cell) { preview.set(1 + group * Pattern.CELLS + cell); }
+    void previewSlice(int group, int start, int end) { slicePreview.set(new int[]{group, start, end}); }
+    void stopSlicePreview() { previewSlice(-1, 0, 0); }
     void auditionEngine(int group) { preview.set(1 + Pattern.GROUPS * Pattern.CELLS + group); }
     void jump(int plane, int group, int cell) {
         jump.set(1 + (plane * Pattern.GROUPS + group) * Pattern.CELLS + cell);
@@ -120,6 +127,7 @@ final class TrkrAudio {
             pads.set(0);
             jump.set(0);
             preview.set(0);
+            slicePreview.set(null);
             midi.silence();
         }
         active = enabled;
@@ -266,6 +274,8 @@ final class TrkrAudio {
                 long sample = incoming.getAndSet(g, 0);
                 if (sample != 0) retired.set(g, swapSample(handle, g, sample == -1 ? 0 : sample));
             }
+            int[] region = slicePreview.getAndSet(null);
+            if (region != null) setSlicePreview(handle, region[0], region[1], region[2]);
             long[] display = history[blocks % HISTORY];
             long then = System.nanoTime();
             render(handle, pcm, playing, pads.getAndSet(0), jump.getAndSet(0), rewind.getAndSet(false),

@@ -8,7 +8,15 @@ target_compile_options(trkr_core PRIVATE -Wall -Wextra)
 
 if(ANDROID)
     set_target_properties(trkr_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
-    add_library(trkr SHARED native/Jni.cpp)
+    add_library(trkr SHARED native/Jni.cpp native/SliceAnalysis.cpp)
+    set(TRKR_ANALYSIS_DEPS "" CACHE PATH "Directory containing Thru's flucoma-core and eigen")
+    if(EXISTS "${TRKR_ANALYSIS_DEPS}/flucoma-core/include/flucoma/algorithms/public/MelBands.hpp"
+        AND EXISTS "${TRKR_ANALYSIS_DEPS}/eigen/Eigen/Core")
+        target_include_directories(trkr SYSTEM PRIVATE
+            "${TRKR_ANALYSIS_DEPS}/flucoma-core/include" "${TRKR_ANALYSIS_DEPS}/eigen")
+        target_compile_definitions(trkr PRIVATE TRKR_USE_FLUCOMA=1 EIGEN_MPL2_ONLY)
+        message(STATUS "TRKR onset analysis uses FluCoMa MelBands")
+    endif()
     target_link_libraries(trkr PRIVATE trkr_core)
     target_link_options(trkr PRIVATE "-Wl,-z,max-page-size=16384")
 else()

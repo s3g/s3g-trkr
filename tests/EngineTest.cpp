@@ -328,6 +328,25 @@ int main() {
     sample.render(32, false, 1);
     check(!sample.audible(), "replaced media cannot leave a dangling voice");
 
+    Fixture marked;
+    marked.group(0, 0) = 7;
+    marked.cell(0, 0) = 49;
+    marked.apply();
+    auto* unequal = new trkr::Sample {Fixture::rate, std::vector<int16_t>(512, 9000), {0, 38, 105}};
+    std::fill(unequal->stereo.begin() + 76, unequal->stereo.begin() + 210, -12000);
+    marked.engine.swapSample(0, unequal);
+    marked.render(32, false, 1);
+    check(marked.pcm.back() < 0, "slice playback addresses a WAV's unequal cue boundaries");
+    delete marked.engine.swapSample(0, nullptr);
+    marked.engine.swapSample(0, new trkr::Sample {Fixture::rate, std::vector<int16_t>(512, 12000)});
+    marked.engine.setMixer(15, 0);
+    marked.engine.previewSlice(0, 110, 170);
+    marked.render(32, false);
+    check(marked.audible() && marked.midi.count == 0, "draft preview uses the specified PCM region and sends no MIDI");
+    marked.engine.previewSlice(-1, 0, 0);
+    marked.render(60, false);
+    check(marked.pcm.back() == 0, "stop ends draft audition");
+
     Fixture mixer;
     mixer.group(0, 2) = 3;
     mixer.settings[trkr::panOffset] = -100;

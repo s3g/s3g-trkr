@@ -78,7 +78,8 @@ the stored pitch and **SPEED** displays its playback ratio. All three show
 
 Each group can play a synthesized kick, snare, hat, metal, tom or clap. **SAMPLE**
 loads one WAV per group. **SLICE** reads 2–16 equal regions from that WAV,
-addressed by note relative to 48. Its Pitch mode keeps slices at their original
+or up to 128 regions from WAV cue markers. Slices are addressed by note
+relative to 48. Its Pitch mode keeps slices at their original
 rate, and Speed mode applies the ratio in the cell. **LOAD WAV** accepts mono
 or stereo 16-bit PCM WAV, 8–96 kHz, up to 30 seconds, through the Android file
 picker.
@@ -99,6 +100,27 @@ is a rest.
 bend and sweep time, FM ratio, index and decay, impact, and noise level and
 decay. Each engine has a different body and noise mix. Edits apply to the
 next hit. The amp and filter envelopes shape the result.
+
+**SOUND → EDIT HIT** goes straight to the drum controls. On **ENV**, drag
+a parameter box sideways or up and down. The D-pad moves focus between
+boxes. Press **Select** to adjust the focused box with the D-pad. Left/right
+move one unit and up/down move ten. Press Select again to return to navigation.
+**RESET** restores the focused value's factory setting.
+
+### Wave markers
+
+Choose **SLICE** as the engine, load a PCM WAV, then open **SLICE EDIT**
+from SOUND. **START FROM** can use the file's cues, equal divisions, or
+detected transients. Tap the waveform to position the cursor, **+ CUT** to
+insert a marker, and drag a marker to move it. **POSITION** sets an exact
+time and **LABEL** names a slice. **DELETE**, **CLEAR CUTS**, and **UNDO**
+edit the draft. Use **ZOOM** and its scroll control for closely spaced cuts.
+
+**AUDITION** plays the selected draft region once. **Save WAV copy** writes
+standard RIFF cue points and labels, then loads the copy. It retains the
+source PCM and the other non-marker chunks byte for byte. SOUND lets you
+switch between **MAP FILE** and **MAP EQUAL**. The equal count remains
+editable in MAP EQUAL.
 
 **MIX** gives A, B, X, and Y their own live level fader and stereo pan.
 Drag the fader vertically and the pan control horizontally. The pan control
@@ -174,6 +196,13 @@ same engine and MIDI route as the parent.
 
 Use CMake, JDK 17, Android Platform and Build Tools 34, and NDK 30.0.16248370.
 
+For FluCoMa analysis, the Android build looks for a sibling `s3g-thru`
+checkout's `third_party` directory. Set `TRKR_ANALYSIS_DEPS` to another
+directory containing Thru's FluCoMa and Eigen headers if needed. It uses the
+FluCoMa Core MelBands code vendored by Thru, with a spectral flux detector
+on the file worker. Builds without those headers compute flux from FFT bins.
+The build includes the dependency licenses with the APK when FluCoMa is used.
+
 ```sh
 cmake -S . -B build/host -DCMAKE_BUILD_TYPE=Release
 cmake --build build/host
@@ -192,8 +221,10 @@ buffer, underruns, render deadline misses, and the render p99 bucket.
 The portable WAV reader check can also be run with JDK 17:
 
 ```sh
-javac -d build/java-test src/com/s3g/trkr/Wav.java tests/WavTest.java
+javac -d build/java-test src/com/s3g/trkr/Wav.java src/com/s3g/trkr/WavCues.java \
+  src/com/s3g/trkr/VoicePatch.java tests/WavTest.java tests/WavCuesTest.java
 java -cp build/java-test com.s3g.trkr.WavTest
+java -cp build/java-test com.s3g.trkr.WavCuesTest
 ```
 
 To check grid migration and recall off-device, point `ANDROID_JAR` at

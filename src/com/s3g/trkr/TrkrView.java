@@ -38,6 +38,10 @@ final class TrkrView extends View {
     private int capturePlane, captureGroup, count, capturePointer = -1;
     private int mixPointer = -1, mixGroup;
     private boolean mixPan, mixDirty;
+    private int envelopePointer = -1, dragField, dragGroup, dragModel, dragInitial;
+    private boolean envelopeDirty;
+    private float paramX, paramY;
+    private Pattern dragPattern;
     private int lastPlane = -1, lastGroup = -1, lastEdit = -1;
     private Pattern lastPattern;
     private boolean captureJump, editOnTap;
@@ -296,13 +300,17 @@ final class TrkrView extends View {
                 button(c, Pattern.MODES[p.group(g, 4)], 316, 204, 275, 52, false);
                 button(c, "LOAD WAV", 24, 275, 175, 52, false);
                 button(c, "MIDI PORT", 220, 275, 175, 52, false);
-                if (model == 7) button(c, "SLICES " + p.group(g, 5), 416, 275, 175, 52, false);
+                if (model == 7) button(c, "SLICE EDIT", 416, 275, 175, 52, false);
                 String drums = p.voice(g, model, VoicePatch.NOTE) < 0 ? "GM NOTE " : "MIDI NOTE ";
                 button(c, drums + p.drumNote(g), 24, 340, 175, 48, false);
                 button(c, "AUDITION", 220, 340, 175, 48, false);
-                text(c, crop(owner.sampleName[g].isEmpty() ? "NO WAV" : owner.sampleName[g], 43),
+                if (model == 7) button(c, owner.fileSlices(g) ? "MAP FILE" : "MAP EQUAL", 416, 340, 175, 48, false);
+                if (model < VoicePatch.SYNTHS) button(c, "EDIT HIT", 416, 340, 175, 48, false);
+                if (model == 7 && !owner.fileSlices(g))
+                    button(c, "COUNT " + p.group(g, 5), 416, 401, 175, 46, false);
+                text(c, crop(owner.sampleName[g].isEmpty() ? "NO WAV" : owner.sampleName[g], model == 7 ? 35 : 43),
                     24, 419, 17, TEXT);
-                text(c, crop(owner.audio.midi.name, 43), 24, 447, 17, DIM);
+                text(c, crop(owner.audio.midi.name, model == 7 ? 35 : 43), 24, 447, 17, DIM);
                 break;
             case TrkrActivity.ENVELOPE:
                 drawEnvelope(c, p, g);
@@ -514,13 +522,14 @@ final class TrkrView extends View {
 
     private void finishMix() {
         mixPointer = -1;
-        if (mixDirty) owner.saveMix();
+        if (mixDirty) owner.saveWorkspace();
         mixDirty = false;
     }
 
     @Override protected void onDetachedFromWindow() {
         cancelCellHold();
         finishMix();
+        finishEnvelope();
         super.onDetachedFromWindow();
     }
 
@@ -545,14 +554,16 @@ final class TrkrView extends View {
     private void drawEnvelope(Canvas c, Pattern p, int g) {
         int model = p.group(g, 0);
         boolean synth = model < VoicePatch.SYNTHS;
-        boolean filter = owner.envelopePage == 1;
+        int mode = owner.envelopeMode();
+        boolean filter = mode == 1;
         int start = filter ? VoicePatch.F_ATTACK : VoicePatch.ATTACK;
         button(c, "AMP ADSR", 24, 130, 137, 42, !filter && (!synth || owner.envelopePage == 0));
         button(c, "FILTER ADSR", 169, 130, 137, 42, filter);
         if (synth) button(c, "HIT", 314, 130, 137, 42, owner.envelopePage == 2);
         button(c, "AUDITION", 459, 130, 132, 42, false);
-        if (synth && owner.envelopePage == 2) {
+        if (mode == 2) {
             drawHitControls(c, p, g, model);
+            drawEnvelopeHelp(c);
             return;
         }
         int gate = p.voice(g, model, VoicePatch.GATE);
@@ -563,17 +574,18 @@ final class TrkrView extends View {
         for (int stage = 0; stage < stages.length; ++stage) {
             int left = 24 + stage * 145;
             text(c, stages[stage], left, 296, 13, DIM);
-            button(c, VoicePatch.display(start + stage, p.voice(g, model, start + stage)), left, 308, 137, 50, false);
+            envelopeBox(c, VoicePatch.display(start + stage, p.voice(g, model, start + stage)), left, 308, 137, 50, stage);
         }
         if (filter) {
-            button(c, "CUT " + p.voice(g, model, VoicePatch.CUTOFF), 24, 397, 175, 51, false);
-            button(c, "RES " + p.voice(g, model, VoicePatch.RESONANCE) + "%", 220, 397, 175, 51, false);
-            button(c, "ENV " + p.voice(g, model, VoicePatch.AMOUNT) + "%", 416, 397, 175, 51, false);
+            envelopeBox(c, "CUT " + p.voice(g, model, VoicePatch.CUTOFF), 24, 397, 175, 51, 4);
+            envelopeBox(c, "RES " + p.voice(g, model, VoicePatch.RESONANCE) + "%", 220, 397, 175, 51, 5);
+            envelopeBox(c, "ENV " + p.voice(g, model, VoicePatch.AMOUNT) + "%", 416, 397, 175, 51, 6);
         } else {
-            button(c, "GATE " + p.voice(g, model, VoicePatch.GATE) + "ms", 24, 397, 175, 51, false);
-            button(c, "TUNE " + p.voice(g, model, VoicePatch.TUNE) + "st", 220, 397, 175, 51, false);
+            envelopeBox(c, "GATE " + p.voice(g, model, VoicePatch.GATE) + "ms", 24, 397, 175, 51, 4);
+            envelopeBox(c, "TUNE " + p.voice(g, model, VoicePatch.TUNE) + "st", 220, 397, 175, 51, 5);
             text(c, Pattern.MODELS[model], 430, 426, 17, COLORS[g]);
         }
+        drawEnvelopeHelp(c);
     }
 
     private void drawHitControls(Canvas c, Pattern p, int g, int model) {
@@ -582,8 +594,90 @@ final class TrkrView extends View {
             int x = 24 + (i % 4) * 145, y = i < 4 ? 246 : 350;
             int field = VoicePatch.BEND + i;
             text(c, HIT_FIELDS[i], x, y, 13, DIM);
-            button(c, VoicePatch.display(field, p.voice(g, model, field)), x, y + 12, 137, 54, false);
+            envelopeBox(c, VoicePatch.display(field, p.voice(g, model, field)), x, y + 12, 137, 54, i);
         }
+    }
+
+    private void envelopeBox(Canvas c, String value, int x, int y, int w, int h, int index) {
+        int count = VoicePatch.ENV_FIELDS[owner.envelopeMode()].length;
+        boolean focused = index == Math.min(owner.envelopeFocus, count - 1);
+        button(c, value, x, y, w, h, focused && owner.envelopeEditing);
+        if (focused && !owner.envelopeEditing) box(c, x, y, w, h, HIT, 1.5f);
+    }
+
+    private void drawEnvelopeHelp(Canvas c) {
+        text(c, owner.envelopeEditing ? "D-PAD ADJUST  ·  SELECT DONE" : "DRAG VALUE  ·  SELECT EDIT", 24, 468, 12, DIM);
+        button(c, "RESET", 491, 451, 100, 21, false);
+    }
+
+    private int envelopeIndexAt(float x, float y) {
+        if (x < 24 || x >= 591) return -1;
+        int col = (int) (x - 24) / 145;
+        boolean inside = (x - 24) % 145 < 137;
+        int mode = owner.envelopeMode();
+        if (mode == 2) {
+            if (inside && y >= 258 && y < 312) return col;
+            if (inside && y >= 362 && y < 416) return 4 + col;
+        } else {
+            if (inside && y >= 308 && y < 358) return col;
+            if (y >= 397 && y < 448) {
+                if (x < 199) return 4;
+                if (x >= 220 && x < 395) return 5;
+                if (mode == 1 && x >= 416) return 6;
+            }
+        }
+        return -1;
+    }
+
+    private boolean touchEnvelope(MotionEvent e) {
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            if (owner.page != TrkrActivity.ENVELOPE) return false;
+            int index = envelopeIndexAt((e.getX() - x0) / scale, (e.getY() - y0) / scale);
+            if (index < 0) return false;
+            owner.envelopeFocus = index;
+            owner.envelopeEditing = false;
+            envelopePointer = e.getPointerId(0);
+            dragPattern = owner.pattern;
+            dragGroup = owner.group;
+            dragModel = dragPattern.group(dragGroup, 0);
+            dragField = owner.focusedEnvelopeField();
+            dragInitial = dragPattern.voice(dragGroup, dragModel, dragField);
+            paramX = e.getX();
+            paramY = e.getY();
+            invalidate();
+            return true;
+        }
+        if (envelopePointer < 0) return false;
+        if (action == MotionEvent.ACTION_CANCEL || dragPattern != owner.pattern) {
+            finishEnvelope();
+            return true;
+        }
+        int pointer = e.findPointerIndex(envelopePointer);
+        if (pointer < 0) return true;
+        boolean released = action == MotionEvent.ACTION_UP
+            || (action == MotionEvent.ACTION_POINTER_UP && pointer == e.getActionIndex());
+        if (action == MotionEvent.ACTION_MOVE || released) {
+            float dx = e.getX(pointer) - paramX, dy = paramY - e.getY(pointer);
+            float delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+            float travel = Math.abs(delta) <= 4 * scale ? 0 : delta / (280 * scale);
+            int value = VoicePatch.dragValue(dragField, dragInitial, travel);
+            if (value != dragPattern.voice(dragGroup, dragModel, dragField)) {
+                dragPattern.setVoice(dragGroup, dragModel, dragField, value);
+                owner.audio.change(dragPattern);
+                envelopeDirty = true;
+                invalidate();
+            }
+        }
+        if (released) finishEnvelope();
+        return true;
+    }
+
+    private void finishEnvelope() {
+        if (envelopeDirty && dragPattern == owner.pattern) owner.saveWorkspace();
+        envelopePointer = -1;
+        dragPattern = null;
+        envelopeDirty = false;
     }
 
     private void drawAdsrCurve(Canvas c, int group, int attack, int decay, int sustain, int release, int gate) {
@@ -701,7 +795,7 @@ final class TrkrView extends View {
             holdConsumed = true;
             invalidate();
         }
-        if (!upper && touchMixer(event)) return true;
+        if (!upper && (touchEnvelope(event) || touchMixer(event))) return true;
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) holdConsumed = false;
         if (holdConsumed) return true;
@@ -783,6 +877,7 @@ final class TrkrView extends View {
             int tab = (int) (x - 24) / TAB_STRIDE;
             if (owner.song.active() || x - 24 - tab * TAB_STRIDE >= TAB_WIDTH) return;
             owner.page = tab;
+            owner.envelopeEditing = false;
             owner.invalidateControls();
             return;
         }
@@ -848,11 +943,20 @@ final class TrkrView extends View {
             } else if (y >= 275 && y < 327) {
                 if (x < 199) { owner.loadSample(); return; }
                 if (x >= 220 && x < 395) { owner.chooseMidiPort(); return; }
-                if (x >= 416 && p.group(g, 0) == 7) p.setGroup(g, 5, p.group(g, 5) == 16 ? 2 : p.group(g, 5) + 1);
+                if (x >= 416 && p.group(g, 0) == 7) { owner.editSlices(); return; }
                 else return;
             } else if (y >= 340 && y < 388) {
                 if (x < 199) owner.chooseVoiceField(VoicePatch.NOTE);
                 else if (x >= 220 && x < 395) owner.audio.auditionEngine(g);
+                else if (x >= 416 && p.group(g, 0) == 7) owner.toggleFileSlices();
+                else if (x >= 416 && p.group(g, 0) < VoicePatch.SYNTHS) {
+                    owner.page = TrkrActivity.ENVELOPE;
+                    owner.selectEnvelopeMode(2);
+                    owner.invalidateControls();
+                }
+                return;
+            } else if (y >= 401 && y < 447 && x >= 416 && p.group(g, 0) == 7 && !owner.fileSlices(g)) {
+                owner.chooseEqualSliceCount();
                 return;
             } else return;
         } else {
@@ -885,27 +989,12 @@ final class TrkrView extends View {
 
     private void tapEnvelope(float x, float y) {
         boolean synth = owner.pattern.group(owner.group, 0) < VoicePatch.SYNTHS;
-        boolean filter = owner.envelopePage == 1;
         if (y >= 130 && y < 172) {
-            if (x < 161) owner.envelopePage = 0;
-            else if (x >= 169 && x < 306) owner.envelopePage = 1;
-            else if (x >= 314 && x < 451 && synth) owner.envelopePage = 2;
+            if (x < 161) owner.selectEnvelopeMode(0);
+            else if (x >= 169 && x < 306) owner.selectEnvelopeMode(1);
+            else if (x >= 314 && x < 451 && synth) owner.selectEnvelopeMode(2);
             else if (x >= 459) owner.audio.auditionEngine(owner.group);
             owner.invalidateControls();
-        } else if (synth && owner.envelopePage == 2) {
-            int col = (int) (x - 24) / 145;
-            if (x - 24 - col * 145 >= 137) return;
-            if (y >= 258 && y < 312) owner.chooseVoiceField(VoicePatch.BEND + col);
-            else if (y >= 362 && y < 416) owner.chooseVoiceField(VoicePatch.FM_DECAY + col);
-        } else if (y >= 308 && y < 358) {
-            int stage = (int) (x - 24) / 145;
-            if (x - 24 - stage * 145 < 137)
-                owner.chooseVoiceField((filter ? VoicePatch.F_ATTACK : VoicePatch.ATTACK) + stage);
-        } else if (y >= 397 && y < 448) {
-            if (x < 199) owner.chooseVoiceField(filter ? VoicePatch.CUTOFF : VoicePatch.GATE);
-            else if (x >= 220 && x < 395)
-                owner.chooseVoiceField(filter ? VoicePatch.RESONANCE : VoicePatch.TUNE);
-            else if (x >= 416 && filter) owner.chooseVoiceField(VoicePatch.AMOUNT);
-        }
+        } else if (x >= 491 && y >= 451 && y < 473) owner.resetEnvelopeField();
     }
 }
