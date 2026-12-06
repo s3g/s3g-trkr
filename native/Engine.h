@@ -69,6 +69,7 @@ public:
     void reopen(int rate);
     Sample* swapSample(int group, Sample* sample);
     void previewSlice(int group, int start, int end);
+    void previewPreset(int group, int model, int synthesis, int mode, int slices, int cueEnd, const int* patch);
     Song* swapSong(Song* song);
 
 private:
@@ -141,6 +142,7 @@ private:
     void step(int pads, int offset, MidiBlock& midi);
     void hit(int group, int offset, MidiBlock& midi, bool manual, int previewCell = -1);
     void fire(int group, const Strike& strike, int offset, MidiBlock& midi);
+    void startVoice(Voice& voice, const Group& config, const Strike& strike, int group, int note, int cueEnd = -1);
     void prepareVoice(Group& group) const;
     std::array<float, 2> sound(Voice& voice);
     float drum(Voice& voice, int age);
@@ -167,6 +169,7 @@ private:
     std::array<Group, groups> group_ {};
     std::array<std::array<Voice, 2>, groups> voices_ {};
     Voice slicePreview_ {};
+    Voice presetPreview_ {};
     std::array<std::array<Repeat, burstEvents>, groups> repeat_ {};
     std::array<std::array<int, burstWords>, burstSlots> bursts_ {};
     std::array<std::bitset<cells>, planes> contacts_ {};

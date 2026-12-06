@@ -32,6 +32,7 @@ void Engine::reopen(int rate) {
     mixerReady_ = false;
     voices_ = {};
     slicePreview_ = {};
+    presetPreview_ = {};
     repeat_ = {};
     flashes_ = {};
     for (int m = 0; m < drumModels; ++m) pitchStep_[m] = frequency[m] / rate_;
@@ -84,6 +85,7 @@ Sample* Engine::swapSample(int group, Sample* next) {
         for (auto& voice : voices_[group])
             if (voice.sample == old) voice = {};
     if (old && slicePreview_.sample == old) slicePreview_ = {};
+    if (old && presetPreview_.sample == old) presetPreview_ = {};
     return old;
 }
 
@@ -456,12 +458,42 @@ void Engine::fire(int g, const Strike& strike, int offset, MidiBlock& midi) {
         }
         if (changed) prepareVoice(config);
     }
-    int length = config.sample ? int(config.sample->stereo.size() / 2) : 0;
-    bool marked = config.model == sliceModel && !config.sample->cuts.empty();
-    int count = marked ? int(config.sample->cuts.size()) : config.model == sliceModel ? std::min(config.slices, length) : 1;
-    if (addressed && strike.slice >= count) return;
     auto& pair = voices_[g];
     auto& voice = pair[pair[0].lastAmp <= pair[1].lastAmp ? 0 : 1];
+    startVoice(voice, config, strike, g, note);
+}
+
+void Engine::previewPreset(int g, int model, int synthesis, int mode, int slices, int cueEnd, const int* patch) {
+    if (g < 0) {
+        auto& envelope = presetPreview_.amplitude;
+        envelope.atRelease = envelope.at(presetPreview_.age);
+        envelope.gate = presetPreview_.age;
+        envelope.release = std::min(envelope.release, std::max(1, rate_ / 100));
+        return;
+    }
+    if (g >= groups || model < 0 || model >= engineCount) return;
+    Group config;
+    config.model = model;
+    config.mode = mode;
+    config.slices = std::clamp(slices, 2, 16);
+    config.synthesis = static_cast<Synthesis>(std::clamp(synthesis, 0, 2));
+    config.sample = model >= drumModels ? group_[g].sample : nullptr;
+    if (model >= drumModels && !config.sample) return;
+    std::copy_n(patch, voiceWords, config.patch.begin());
+    std::copy_n(patch + voiceWords, synthesisWords, config.tone.begin());
+    prepareVoice(config);
+    Strike strike {48, 112, 0};
+    if (model == sliceModel) strike.slice = 0;
+    startVoice(presetPreview_, config, strike, g, 48, cueEnd);
+}
+
+void Engine::startVoice(Voice& voice, const Group& config, const Strike& strike, int g, int note, int cueEnd) {
+    bool drum = config.mode == 2;
+    bool addressed = config.model == sliceModel && strike.slice >= 0;
+    int length = config.sample ? int(config.sample->stereo.size() / 2) : 0;
+    bool marked = config.model == sliceModel && cueEnd < 0 && !config.sample->cuts.empty();
+    int count = marked ? int(config.sample->cuts.size()) : config.model == sliceModel ? std::min(config.slices, length) : 1;
+    if (addressed && strike.slice >= count) return;
     voice = {};
     voice.level = .34f * strike.velocity / 127.f;
     voice.model = config.model;
@@ -487,6 +519,7 @@ void Engine::fire(int g, const Strike& strike, int offset, MidiBlock& midi) {
     int slice = addressed ? strike.slice : drum ? 0 : (note - 48 + 64 * count) % count;
     voice.start = marked ? cuts[slice] : length * slice / count;
     voice.end = marked ? (slice + 1 < count ? cuts[slice + 1] : length) : length * (slice + 1) / count;
+    if (config.model == sliceModel && cueEnd > 0) voice.end = std::min(cueEnd, length);
     if (config.model == sliceModel && config.mode == 0) ratio = 1.f;
     bool reverse = strike.fx == 1;
     voice.position = reverse ? voice.end - 1 : voice.start;
@@ -678,8 +711,9 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, int jum
             }
         }
         auto audition = sound(slicePreview_);
-        left += audition[0];
-        right += audition[1];
+        auto preset = sound(presetPreview_);
+        left += audition[0] + preset[0];
+        right += audition[1] + preset[1];
         stereo[i * 2] = int16_t(std::clamp(left, -1.f, 1.f) * 32767.f);
         stereo[i * 2 + 1] = int16_t(std::clamp(right, -1.f, 1.f) * 32767.f);
     }

@@ -18,95 +18,177 @@ final class SoundPresets {
             withDefault(preset("Sub Drop", "Low body and a long pitch fall", TUNE, -9, DECAY, 380, GATE, 425,
                     BEND, 43, SWEEP, 108, IMPACT, 8, CUTOFF, 2200),
                 preset("Dry Punch", "Short body with a hard front", DECAY, 96, GATE, 125, RELEASE, 26,
-                    BEND, 19, SWEEP, 32, IMPACT, 57, INDEX, 92)),
+                    BEND, 19, SWEEP, 32, IMPACT, 57, INDEX, 92),
+                preset("Rubber Boot", "Rounded kick with a soft thud", TUNE, -4, DECAY, 205, CUTOFF, 1600, NOISE, 3,
+                    IMPACT, 11),
+                preset("Click Sub", "Hard click over a low note", TUNE, -10, ATTACK, 1, DECAY, 193, IMPACT, 83,
+                    BEND, 46, SWEEP, 29)),
             withDefault(preset("Wire Snap", "Bright wire noise and a fast tail", DECAY, 98, INDEX, 318,
                     NOISE, 92, NOISE_DECAY, 135, CUTOFF, 8300, IMPACT, 63),
                 preset("Paper Crack", "Short, papery body", TUNE, 4, DECAY, 54, GATE, 82,
-                    INDEX, 66, NOISE, 48, NOISE_DECAY, 74, CUTOFF, 3100)),
+                    INDEX, 66, NOISE, 48, NOISE_DECAY, 74, CUTOFF, 3100),
+                preset("Deep Wire", "Low shell with a wire tail", TUNE, -5, DECAY, 223, NOISE_DECAY, 390, GATE, 315,
+                    NOISE, 94),
+                preset("Bright Rim", "Metal rim with a short strike", DECAY, 52, RATIO, 333, INDEX, 274, IMPACT, 72,
+                    NOISE, 39)),
             withDefault(preset("Tin Tick", "Tight, pitched tick", DECAY, 34, GATE, 52, RATIO, 287,
                     INDEX, 230, NOISE, 27, IMPACT, 32),
                 preset("Air Wash", "Long, airy noise", DECAY, 200, GATE, 230, RELEASE, 88,
-                    NOISE, 98, NOISE_DECAY, 430, CUTOFF, 11300, INDEX, 61)),
+                    NOISE, 98, NOISE_DECAY, 430, CUTOFF, 11300, INDEX, 61),
+                preset("Grain Tick", "High tick with a coarse front", TUNE, 8, DECAY, 45, INDEX, 357, RATIO, 440,
+                    IMPACT, 63),
+                preset("Half Open", "Bright noise with a medium tail", DECAY, 116, GATE, 155, CUTOFF, 9500, NOISE, 91,
+                    NOISE_DECAY, 210)),
             withDefault(preset("Steel Ping", "Singing metal with a sharp onset", TUNE, 5, DECAY, 430, GATE, 460,
                     RATIO, 242, INDEX, 390, IMPACT, 44, NOISE, 9),
                 preset("Brake Dust", "Low, noisy metal scrape", TUNE, -7, DECAY, 170, INDEX, 510,
-                    NOISE, 83, NOISE_DECAY, 160, CUTOFF, 4100)),
+                    NOISE, 83, NOISE_DECAY, 160, CUTOFF, 4100),
+                preset("Signal Bell", "Bright pitched ring", TUNE, 9, DECAY, 570, GATE, 590, RATIO, 205,
+                    INDEX, 202, NOISE, 3),
+                preset("Worn Gong", "Low, dark metal with a long decay", TUNE, -8, DECAY, 795, GATE, 825, RATIO, 172,
+                    INDEX, 315, CUTOFF, 2100)),
             withDefault(preset("Low Hide", "Low tom with a long body", TUNE, -8, DECAY, 370, GATE, 410,
                     BEND, 19, SWEEP, 88, NOISE, 4, CUTOFF, 2400),
                 preset("Rim Knock", "Higher pitch and a tight decay", TUNE, 7, DECAY, 65, GATE, 90,
-                    BEND, 4, INDEX, 192, IMPACT, 62)),
+                    BEND, 4, INDEX, 192, IMPACT, 62),
+                preset("Club Tom", "Solid mid tom with a quick drop", DECAY, 140, GATE, 172, BEND, 32, SWEEP, 43,
+                    IMPACT, 36),
+                preset("Deep Membrane", "Soft deep tom with a long sweep", TUNE, -11, DECAY, 485, GATE, 540, SWEEP, 150,
+                    CUTOFF, 1700)),
             withDefault(preset("Hand Stack", "Dense, bright air", DECAY, 150, NOISE, 96, NOISE_DECAY, 295,
                     CUTOFF, 7000, INDEX, 174),
                 preset("Short Slap", "Dry transient with a narrow tail", DECAY, 68, GATE, 100, RELEASE, 39,
-                    NOISE, 62, NOISE_DECAY, 90, IMPACT, 71))
+                    NOISE, 62, NOISE_DECAY, 90, IMPACT, 71),
+                preset("Tape Hands", "Darker clap with a longer tail", CUTOFF, 2380, NOISE_DECAY, 340, NOISE, 86, RELEASE, 175,
+                    DECAY, 225),
+                preset("Bright Stack", "Wide noise and a hard front", CUTOFF, 10500, INDEX, 190, IMPACT, 67, NOISE, 98,
+                    DECAY, 165))
         },
         {
             withDefault(preset("Floor Cavity", "Low, ringing shell", TUNE, -6, DECAY, 480, GATE, 490,
                     RING, 1050, DAMP, 26, BRIGHT, 26, STRIKE, 30, POSITION, 32),
                 preset("Felt Beater", "Damped shell and soft impact", DECAY, 165, GATE, 210,
-                    RING, 340, DAMP, 85, BRIGHT, 24, STRIKE, 18, CUTOFF, 2600)),
+                    RING, 340, DAMP, 85, BRIGHT, 24, STRIKE, 18, CUTOFF, 2600),
+                preset("Deep Drum", "Large shell and low damping", TUNE, -11, DAMP, 32, RING, 1180, DECAY, 435,
+                    GATE, 485),
+                preset("Short Port", "Close, sharp low-shell strike", DAMP, 84, RING, 240, STRIKE, 75, POSITION, 38,
+                    GATE, 130, DECAY, 102)),
             withDefault(preset("Room Wire", "Open shell and loose wire", DECAY, 235, GATE, 280,
                     RING, 475, DAMP, 39, BRIGHT, 80, RES_NOISE, 89, CUTOFF, 7500),
                 preset("Pressed Skin", "Damped snare with a tight pop", DECAY, 90, GATE, 120,
-                    RING, 130, DAMP, 92, STRIKE, 77, RES_NOISE, 39, TUNE, 3)),
+                    RING, 130, DAMP, 92, STRIKE, 77, RES_NOISE, 39, TUNE, 3),
+                preset("Slack Snare", "Soft return with a deep tail", TUNE, -7, RING, 830, STRIKE, 35, RES_NOISE, 83,
+                    DECAY, 285, GATE, 330),
+                preset("Rim Wire", "Bright, off-center wired strike", RING, 251, DAMP, 71, BRIGHT, 95, POSITION, 88,
+                    STRIKE, 84)),
             withDefault(preset("Pinch Hat", "Very short and bright", DECAY, 32, GATE, 46, RELEASE, 22,
                     RING, 50, DAMP, 91, BRIGHT, 100, POSITION, 73),
                 preset("Loose Foil", "Light ringing metal tail", DECAY, 270, GATE, 310,
-                    RING, 490, DAMP, 32, POSITION, 62, RES_NOISE, 81, STRETCH, 127)),
+                    RING, 490, DAMP, 32, POSITION, 62, RES_NOISE, 81, STRETCH, 127),
+                preset("Flat Cap", "Short, damped cymbal tick", DAMP, 97, RING, 77, RES_NOISE, 40, CUTOFF, 4900,
+                    DECAY, 45),
+                preset("Bright Air", "Long bright cymbal wash", DAMP, 35, RING, 480, BRIGHT, 100, RES_NOISE, 94,
+                    DECAY, 192, GATE, 240)),
             withDefault(preset("Glass Bell", "Long bright modes", DECAY, 620, GATE, 650,
                     RING, 1420, BRIGHT, 94, DAMP, 18, RES_NOISE, 9, TUNE, 4),
                 preset("Bent Plate", "Darker, stretched metal", DECAY, 300, GATE, 345,
-                    RING, 610, BRIGHT, 46, STRETCH, 149, POSITION, 83, TUNE, -5)),
+                    RING, 610, BRIGHT, 46, STRETCH, 149, POSITION, 83, TUNE, -5),
+                preset("Copper Pan", "Dark pitched plate", BODY, 6, BRIGHT, 57, POSITION, 74, TUNE, -7,
+                    RING, 780, DECAY, 385, GATE, 425),
+                preset("High Chime", "Clear, long upper modes", BODY, 4, BRIGHT, 96, TUNE, 12, RES_NOISE, 3,
+                    RING, 1700, DECAY, 850, GATE, 950)),
             withDefault(preset("Hollow Skin", "Deep shell with round decay", TUNE, -7, DECAY, 485, GATE, 490,
                     RING, 980, DAMP, 28, STRIKE, 23, POSITION, 12),
                 preset("Stick Rim", "Very short, off-center strike", TUNE, 8, DECAY, 74, GATE, 110,
-                    POSITION, 88, RING, 180, BRIGHT, 85, STRIKE, 88)),
+                    POSITION, 88, RING, 180, BRIGHT, 85, STRIKE, 88),
+                preset("Frame Tom", "Soft attack with exposed modes", RING, 670, DAMP, 37, STRIKE, 30, POSITION, 56,
+                    DECAY, 275, GATE, 340),
+                preset("Damped Head", "Tight, low and short", TUNE, -5, RING, 205, DAMP, 91, DECAY, 120,
+                    GATE, 155)),
             withDefault(preset("Room Hands", "Short shell with spreading noise", DECAY, 220, GATE, 260,
                     RING, 300, BRIGHT, 80, RES_NOISE, 96, POSITION, 62),
                 preset("Dry Palms", "High damping and a fast slap", DECAY, 82, GATE, 110, RELEASE, 48,
-                    RING, 95, DAMP, 94, STRIKE, 78, RES_NOISE, 63))
+                    RING, 95, DAMP, 94, STRIKE, 78, RES_NOISE, 63),
+                preset("Slap Room", "Long, loose clap shell", RING, 475, DAMP, 44, STRIKE, 58, RES_NOISE, 96,
+                    DECAY, 300, GATE, 365),
+                preset("Thin Hands", "Bright strike with little body", BODY, 5, BRIGHT, 95, DAMP, 87, RING, 107,
+                    RES_NOISE, 94))
         },
         {
             withDefault(preset("Sine Thump", "Clean sub and a short attack", BANK, 0, SHAPE, 4, SCAN, 8,
                     TUNE, -7, DECAY, 370, GATE, 400, WT_IMPACT, 16, WT_NOISE, 0),
                 preset("Saw Punch", "Grainy attack and fast scan", BANK, 2, SHAPE, 27, SCAN, 85,
-                    SCAN_DECAY, 52, WT_BEND, 36, DECAY, 105, GATE, 140, CUTOFF, 5400)),
+                    SCAN_DECAY, 52, WT_BEND, 36, DECAY, 105, GATE, 140, CUTOFF, 5400),
+                preset("Clean Pulse", "Round bass with a quick drop", BANK, 1, SHAPE, 15, WT_BEND, 23, WT_SWEEP, 34,
+                    DECAY, 111, WT_IMPACT, 6),
+                preset("Hollow Kick", "Low kick with a hollow scan", BANK, 6, SHAPE, 66, SCAN, -59, TUNE, -5,
+                    GATE, 285, DECAY, 235)),
             withDefault(preset("Odd Wire", "Hollow harmonics and strong noise", BANK, 3, SHAPE, 47, SCAN, 77,
                     SCAN_DECAY, 140, WT_NOISE, 93, WT_IMPACT, 59, CUTOFF, 6500),
                 preset("Form Snap", "Formant sweep through a dry body", BANK, 5, SHAPE, 54, SCAN, -45,
-                    SCAN_DECAY, 68, WT_NOISE, 36, DECAY, 87, GATE, 115)),
+                    SCAN_DECAY, 68, WT_NOISE, 36, DECAY, 87, GATE, 115),
+                preset("Dry Glass", "Thin, bright snap", BANK, 7, SHAPE, 52, SCAN, 39, WT_NOISE, 65,
+                    CUTOFF, 8300, DECAY, 86),
+                preset("Dust Snare", "Darker tail with coarse noise", BANK, 1, SHAPE, 36, TUNE, -5, CUTOFF, 2750,
+                    WT_NOISE, 93, DECAY, 231, GATE, 250)),
             withDefault(preset("Glass Fleck", "Tiny glass-like accent", BANK, 7, SHAPE, 40, SCAN, 39,
                     GATE, 45, DECAY, 37, WT_NOISE, 44, WT_SWEEP, 29),
                 preset("Hollow Air", "Noisy hat with a receding scan", BANK, 6, SHAPE, 82, SCAN, -71,
-                    SCAN_DECAY, 230, WT_NOISE, 90, DECAY, 193, GATE, 230)),
+                    SCAN_DECAY, 230, WT_NOISE, 90, DECAY, 193, GATE, 230),
+                preset("Sharp Fleck", "Bright scan with a tight tail", BANK, 2, SHAPE, 68, SCAN, 51, SCAN_DECAY, 30,
+                    GATE, 62, DECAY, 39),
+                preset("Cloud Hat", "Soft onset with a long air tail", BANK, 5, ATTACK, 7, WT_NOISE, 97, DECAY, 261,
+                    GATE, 340, CUTOFF, 7200)),
             withDefault(preset("Chrome Sweep", "Bright wave scan through ringing modes", BANK, 4, SHAPE, 16,
                     SCAN, 100, SCAN_DECAY, 390, WT_NOISE, 14, DECAY, 500, GATE, 540),
                 preset("Fractured Glass", "Short, rough glass hit", BANK, 7, SHAPE, 64, SCAN, -60,
-                    SCAN_DECAY, 124, WT_IMPACT, 61, WT_NOISE, 50, DECAY, 151)),
+                    SCAN_DECAY, 124, WT_IMPACT, 61, WT_NOISE, 50, DECAY, 151),
+                preset("Quiet Bell", "Soft glass-like tone", BANK, 7, SHAPE, 20, WT_NOISE, 0, WT_IMPACT, 4,
+                    SCAN, -29, DECAY, 695, GATE, 730),
+                preset("Metal Reed", "Falling scrape with a hard front", BANK, 4, SHAPE, 59, SCAN, -87, SCAN_DECAY, 208,
+                    WT_IMPACT, 75, TUNE, -4)),
             withDefault(preset("Round Shell", "Rounded low tom with a deep drop", BANK, 1, SHAPE, 14, WT_BEND, 29,
                     WT_SWEEP, 150, TUNE, -8, DECAY, 300, GATE, 345),
                 preset("Hollow Tap", "Short, high knock", BANK, 6, SHAPE, 68, SCAN, -33,
-                    SCAN_DECAY, 53, TUNE, 7, DECAY, 64, GATE, 95, WT_IMPACT, 65)),
+                    SCAN_DECAY, 53, TUNE, 7, DECAY, 64, GATE, 95, WT_IMPACT, 65),
+                preset("Soft Skin", "Round tom with a soft onset", BANK, 0, SHAPE, 21, ATTACK, 7, WT_BEND, 21,
+                    WT_IMPACT, 7, DECAY, 245, GATE, 270),
+                preset("Odd Rim", "Bright off-center knock", BANK, 3, SHAPE, 67, SCAN, 61, WT_BEND, 5,
+                    WT_IMPACT, 82, DECAY, 74, GATE, 103)),
             withDefault(preset("Diffuse Hands", "A wide scan and a noisy tail", BANK, 5, SHAPE, 21, SCAN, 78,
                     SCAN_DECAY, 230, WT_NOISE, 93, DECAY, 189, GATE, 240),
                 preset("Odd Slap", "Short, coarse clap", BANK, 3, SHAPE, 78, SCAN, -64,
-                    SCAN_DECAY, 63, WT_NOISE, 57, WT_IMPACT, 70, GATE, 112, DECAY, 88))
+                    SCAN_DECAY, 63, WT_NOISE, 57, WT_IMPACT, 70, GATE, 112, DECAY, 88),
+                preset("Palm Grain", "Rough clap with a fast tail", BANK, 2, SHAPE, 58, WT_NOISE, 78, DECAY, 85,
+                    GATE, 120, RELEASE, 46),
+                preset("Glass Hands", "Bright, spreading clap tail", BANK, 7, SHAPE, 63, SCAN, -89, SCAN_DECAY, 202,
+                    WT_NOISE, 87, DECAY, 217, GATE, 250))
         }
     };
     private static final Preset[][] SAMPLES = {
         withDefault(preset("Short Gate", "A tight percussion envelope", GATE, 155, RELEASE, 30),
-            preset("Muted Hit", "Dark, short playback", GATE, 260, RELEASE, 66, CUTOFF, 2350)),
+            preset("Muted Hit", "Dark, short playback", GATE, 260, RELEASE, 66, CUTOFF, 2350),
+            preset("Soft Strike", "Small fade-in for sharp hits", ATTACK, 12, GATE, 900, RELEASE, 90),
+            preset("Low Knock", "Lower tuning with short decay", TUNE, -7, DECAY, 215, SUSTAIN, 0, CUTOFF, 5100)),
         withDefault(preset("Soft Fade", "Gentle attack and a longer release", ATTACK, 45, RELEASE, 310, CUTOFF, 9800),
-            preset("Filtered Note", "Voiced sample with a soft filter", CUTOFF, 2700, RESONANCE, 17, RELEASE, 185)),
+            preset("Filtered Note", "Voiced sample with a soft filter", CUTOFF, 2700, RESONANCE, 17, RELEASE, 185),
+            preset("Air Sustain", "Slow onset and an open tail", ATTACK, 80, RELEASE, 440, GATE, 1200),
+            preset("Low Pass Key", "Deep tuning with a held tone", TUNE, -12, CUTOFF, 4300, RESONANCE, 26, RELEASE, 210)),
         withDefault(preset("Tape Tail", "Rolled-off tone and a long release", ATTACK, 8, CUTOFF, 3400, RELEASE, 430),
-            preset("Chop Gate", "Fast cutoff for stuttered playback", GATE, 98, RELEASE, 24, CUTOFF, 12100))
+            preset("Chop Gate", "Fast cutoff for stuttered playback", GATE, 98, RELEASE, 24, CUTOFF, 12100),
+            preset("Double Speed", "One octave up with a tight tail", TUNE, 12, GATE, 520, RELEASE, 45),
+            preset("Half Speed", "One octave down with a slow fade", TUNE, -12, RELEASE, 535, ATTACK, 13))
     };
     private static final Preset[][] SLICE_PRESETS = {
         {EIGHT_SLICES,
             slices("Four Quarters", "Four broad cuts with a short release", 4, RELEASE, 65),
-            slices("Sixteen Grid", "Sixteen tight cuts", 16, GATE, 150, RELEASE, 28, CUTOFF, 12800)},
+            slices("Sixteen Grid", "Sixteen tight cuts", 16, GATE, 150, RELEASE, 28, CUTOFF, 12800),
+            slices("Six Cuts", "Six cuts with a soft onset", 6, ATTACK, 10, RELEASE, 82),
+            slices("Twelve Cuts", "Twelve bright, short cuts", 12, CUTOFF, 9500, GATE, 205, RELEASE, 35)},
         withDefault(preset("Marker Stab", "Short marked slice envelope", GATE, 118, RELEASE, 23),
-            preset("Marker Soft", "Gentle front and a longer tail", ATTACK, 20, RELEASE, 260, CUTOFF, 8500))
+            preset("Marker Soft", "Gentle front and a longer tail", ATTACK, 20, RELEASE, 260, CUTOFF, 8500),
+            preset("Marker Cut", "Low-pass filter through each cue", CUTOFF, 3300, RESONANCE, 20, RELEASE, 95),
+            preset("Marker Lift", "Higher tuning and a short tail", TUNE, 5, GATE, 225, RELEASE, 42))
     };
 
     static final class Preset {
@@ -121,7 +203,7 @@ final class SoundPresets {
             this.changes = changes;
         }
 
-        private int value(int model, int field) {
+        int value(int model, int field) {
             for (int i = 0; i < changes.length; i += 2)
                 if (changes[i] == field) return changes[i + 1];
             return defaultFor(model, field);
@@ -155,7 +237,9 @@ final class SoundPresets {
         return new Preset(name, detail, count, changes);
     }
 
-    private static Preset[] withDefault(Preset first, Preset second) { return new Preset[]{DEFAULT, first, second}; }
+    private static Preset[] withDefault(Preset first, Preset second, Preset third, Preset fourth) {
+        return new Preset[]{DEFAULT, first, second, third, fourth};
+    }
 
     static int engine(Pattern pattern, int head) {
         int model = pattern.group(head, 0);
@@ -189,6 +273,54 @@ final class SoundPresets {
         for (Preset preset : options(engine, type))
             if (preset.matches(pattern, head, engine, model(engine, type))) return preset.name;
         return "Edited";
+    }
+
+    static int playbackMode(int engine, int type) {
+        if (engine == SAMPLE) return SAMPLE_MODES[type];
+        if (engine == SLICE) return Pattern.SLICE_MODE;
+        return 2;
+    }
+
+    static int[] preview(Pattern pattern, int head, int engine, int type, Preset preset, int cueEnd) {
+        int[] request = new int[6 + WORDS + SYNTH_WORDS];
+        request[0] = head;
+        request[1] = model(engine, type);
+        request[2] = engine < SAMPLE ? engine : FM;
+        request[3] = playbackMode(engine, type);
+        request[4] = preset != null && preset.sliceCount != 0 ? preset.sliceCount : pattern.group(head, 5);
+        request[5] = cueEnd;
+        int[] patch = voiceValues(pattern, head, engine, type, preset);
+        System.arraycopy(patch, 0, request, 6, patch.length);
+        return request;
+    }
+
+    static int[] voiceValues(Pattern pattern, int head, int engine, int type, Preset preset) {
+        int model = model(engine, type);
+        int[] words = new int[WORDS + SYNTH_WORDS];
+        words[NOTE] = -1;
+        for (int field = ATTACK; field < WORDS; ++field)
+            words[field] = preset == null ? pattern.voice(head, model, field) : preset.value(model, field);
+        if (engine < SAMPLE) {
+            int[] fields = ENV_FIELDS[2 + engine];
+            for (int i = 0; i < fields.length; ++i)
+                words[WORDS + i] = preset == null ? pattern.voice(head, model, fields[i]) : preset.value(model, fields[i]);
+        }
+        return words;
+    }
+
+    static Preset userPreset(String name, int engine, int type, int count, int[] words) {
+        boolean equal = engine == SLICE && type == 0;
+        if ((equal ? count < 2 || count > 16 : count != 0) || words.length != WORDS + SYNTH_WORDS) return null;
+        int[] changes = new int[2 * (WORDS - ATTACK + (engine < SAMPLE ? SYNTH_WORDS : 0))];
+        for (int i = 0; i < changes.length / 2; ++i) {
+            int index = i + ATTACK;
+            int field = index < WORDS ? index : ENV_FIELDS[2 + engine][index - WORDS];
+            int value = words[index];
+            if (value < MIN[field] || value > MAX[field]) return null;
+            changes[2 * i] = field;
+            changes[2 * i + 1] = value;
+        }
+        return new Preset(name, "User preset", count, changes);
     }
 
     static void apply(Pattern pattern, int head, int engine, int type, Preset preset) {

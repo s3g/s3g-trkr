@@ -89,6 +89,41 @@ struct Fixture {
     }
 };
 
+void presetAudition() {
+    Fixture f;
+    f.group(0, 2) = 2;
+    f.cell(2, 1) = 0;
+    f.engine.setMixer(1, 0);
+    f.apply();
+    std::array<int, trkr::voiceWords + trkr::synthesisWords> patch {};
+    std::copy_n(&f.patch(0, 0, 0), trkr::voiceWords, patch.begin());
+    for (int synth = 0; synth < 3; ++synth) {
+        f.engine.previewPreset(0, 1, synth, 2, 8, 0, patch.data());
+        f.render(96, false);
+        check(f.audible() && f.midi.count == 0 && f.position(0, 0) == 0,
+            "browser synth auditions use a separate audio voice with no MIDI or path advance");
+    }
+    f.engine.previewPreset(-1, 0, 0, 0, 0, 0, nullptr);
+    f.render(192, false);
+    check(f.pcm.back() == 0, "leaving the browser stops audition with a short release");
+    f.render(1, true);
+    check(!f.audible() && f.midi.count == 1 && f.midi.hits[0].note == 48,
+        "preset audition leaves the sequencer routing and patch active");
+
+    std::copy_n(&f.patch(0, trkr::sliceModel, 0), trkr::voiceWords, patch.begin());
+    auto* wave = new trkr::Sample {Fixture::rate, std::vector<int16_t>(512, 12000), {0, 12}};
+    f.engine.swapSample(0, wave);
+    f.engine.previewPreset(0, trkr::sliceModel, 0, trkr::sliceMode, 4, 0, patch.data());
+    f.render(32, false);
+    check(f.pcm.back() != 0, "equal preset can ignore an existing WAV cue map");
+    f.engine.previewPreset(0, trkr::sliceModel, 0, trkr::sliceMode, 4, 12, patch.data());
+    f.render(32, false);
+    check(f.audible() && f.pcm.back() == 0, "cue audition ends at the next embedded marker");
+    delete f.engine.swapSample(0, nullptr);
+    f.render(96, false);
+    check(!f.audible(), "replacing a WAV clears its preview voice");
+}
+
 void cellModes() {
     Fixture grid;
     grid.path(0, 0, 24, {0, 8, 17, 255});
@@ -171,6 +206,7 @@ void cellModes() {
 }
 
 int main() {
+    presetAudition();
     cellModes();
     Fixture dual;
     dual.path(0, 0, 24, {12, 13, 14, 15, 16, 17});

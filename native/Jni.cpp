@@ -90,6 +90,19 @@ extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setSlicePreview(
         JNIEnv*, jclass, jlong handle, jint group, jint start, jint end) {
     reinterpret_cast<Engine*>(handle)->previewSlice(group, start, end);
 }
+
+extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setPresetPreview(
+        JNIEnv* env, jclass, jlong handle, jintArray request) {
+    auto& engine = *reinterpret_cast<Engine*>(handle);
+    if (env->GetArrayLength(request) == 0) {
+        engine.previewPreset(-1, 0, 0, 0, 0, 0, nullptr);
+        return;
+    }
+    std::array<jint, 6 + trkr::voiceWords + trkr::synthesisWords> words;
+    env->GetIntArrayRegion(request, 0, words.size(), words.data());
+    if (!env->ExceptionCheck())
+        engine.previewPreset(words[0], words[1], words[2], words[3], words[4], words[5], words.data() + 6);
+}
 extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_swapSample(
         JNIEnv*, jclass, jlong handle, jint group, jlong sample) {
     return reinterpret_cast<jlong>(reinterpret_cast<Engine*>(handle)->swapSample(

@@ -33,6 +33,7 @@ final class TrkrAudio {
     static native int[] detectSlices(int rate, short[] pcm, int sensitivity);
     static native boolean usesFluCoMa();
     private static native void setSlicePreview(long handle, int group, int start, int end);
+    private static native void setPresetPreview(long handle, int[] request);
     private static native long swapSample(long handle, int group, long sample);
     private static native void freeSample(long sample);
     private static native long prepareSong(int[][] patterns, int[] rows, int token, boolean loop);
@@ -48,6 +49,7 @@ final class TrkrAudio {
     private final AtomicInteger jump = new AtomicInteger();
     private final AtomicInteger preview = new AtomicInteger();
     private final AtomicReference<int[]> slicePreview = new AtomicReference<>();
+    private final AtomicReference<int[]> presetPreview = new AtomicReference<>();
     private final AtomicBoolean rewind = new AtomicBoolean();
     private final AtomicLong songIncoming = new AtomicLong();
     private final AtomicInteger songQueue = new AtomicInteger();
@@ -108,6 +110,8 @@ final class TrkrAudio {
     void preview(int group, int cell) { preview.set(1 + group * Pattern.CELLS + cell); }
     void previewSlice(int group, int start, int end) { slicePreview.set(new int[]{group, start, end}); }
     void stopSlicePreview() { previewSlice(-1, 0, 0); }
+    void previewPreset(int[] request) { presetPreview.set(request); }
+    void stopPresetPreview() { previewPreset(new int[0]); }
     void auditionEngine(int group) { preview.set(1 + Pattern.GROUPS * Pattern.CELLS + group); }
     void jump(int plane, int group, int cell) {
         jump.set(1 + (plane * Pattern.GROUPS + group) * Pattern.CELLS + cell);
@@ -128,6 +132,7 @@ final class TrkrAudio {
             jump.set(0);
             preview.set(0);
             slicePreview.set(null);
+            presetPreview.set(null);
             midi.silence();
         }
         active = enabled;
@@ -276,6 +281,8 @@ final class TrkrAudio {
             }
             int[] region = slicePreview.getAndSet(null);
             if (region != null) setSlicePreview(handle, region[0], region[1], region[2]);
+            int[] preset = presetPreview.getAndSet(null);
+            if (preset != null) setPresetPreview(handle, preset);
             long[] display = history[blocks % HISTORY];
             long then = System.nanoTime();
             render(handle, pcm, playing, pads.getAndSet(0), jump.getAndSet(0), rewind.getAndSet(false),

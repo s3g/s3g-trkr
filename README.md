@@ -2,7 +2,7 @@
 
 A percussion-oriented value-grid sequencer for the AYN Thor. The upper display
 shows the active plane and records touch paths. The lower display has HEAD,
-TABLE, SOUND, ENV, MIX, and SONG pages. On a single display, these controls sit
+TABLE, ENGINE, EDIT, MIX, and SONG pages. On a single display, these controls sit
 beside the upper grid.
 
 ## Four planes
@@ -31,12 +31,12 @@ collisions and use the same playback clock.
 ## Hit mask and fills
 
 On **TABLE**, **DRUM** shows `X` on hits and `---` on rests. Choose the
-assigned MIDI note in **SOUND**. The internal engine uses its own tuning. **NOTE** displays
+assigned MIDI note in **ENGINE**. The internal engine uses its own tuning. **NOTE** displays
 the stored pitch and **SPEED** displays its playback ratio. All three show
 `---` on rests and use the same hit mask.
 
 - Tap the upper grid with TABLE open to toggle hits and rests. Hold a cell to
-  edit its value. In DRUM mode, holding a cell opens SOUND. Drag to record a
+  edit its value. In DRUM mode, holding a cell opens ENGINE. Drag to record a
   path on any page. On other pages, a single tap
   pins the head.
 - **RANDOM** fills to **DENS** where locks permit. **BIAS** raises the weight
@@ -100,28 +100,33 @@ uses note 48 for `S01`, advancing one note per slice and wrapping after 127.
 or stereo 16-bit PCM WAV, 8–96 kHz, up to 30 seconds, through the Android file
 picker.
 
-In DRUM mode, **SOUND** displays the instrument's General MIDI default:
+In DRUM mode, **ENGINE** displays the instrument's General MIDI default:
 kick 36, snare 38, closed hat 42, ride 51, low tom 45, and clap 39. Sample
 and Slice start at 36. Tap **GM NOTE** or **MIDI NOTE** to assign a different
 note for the selected group's current engine. Use the GM button in the
 editor to restore its default. New groups start on MIDI channel 10.
 
-**ENV** has amp and filter ADSR, plus gate length, tuning, cutoff, resonance,
+**EDIT** has amp and filter ADSR, plus gate length, tuning, cutoff, resonance,
 and bipolar filter envelope amount. Each group remembers these controls and
 its MIDI note override separately for each engine. **AUDITION** plays the
 current engine through its configured output, even when the selected cell
 is a rest.
 
-In **SOUND**, tap **BROWSE** and choose **FM**, **RESON**, **WAVETABLE**,
+In **ENGINE**, tap **BROWSE** and choose **FM**, **RESON**, **WAVETABLE**,
 **SAMPLE**, or **SLICE**. The next filter shows drum types for the synths,
 one-shot, pitched or speed playback for SAMPLE, and equal divisions or
 WAV cue markers for SLICE. Choose **Default** or a named preset and tap
-**Use Sound**. **Keep settings** recalls the selected engine and type with
-its stored parameter values. On the controller, **L1/R1** selects the engine,
-left/right selects the next filter, up/down selects the preset, and
-**A/B** applies or cancels. WAV-based presets shape the WAV loaded on the head.
+**Use Sound**. Swipe the list or use its arrows to see more presets.
+**Keep settings** recalls the selected engine and type with its stored
+parameter values. On the controller, **L1/R1** selects the engine,
+left/right selects the filter, up/down selects the preset, and **A/B**
+applies or cancels. Press **X** or tap **AUDITION** to hear the selected
+preset. **Y** toggles **AUTO**, which auditions as you browse.
+The browser previews through the internal audio output without applying the
+preset or sending MIDI. WAV-based presets use the WAV loaded on the head.
+SLICE previews the first slice of the selected map.
 
-Loaded sounds are editable in **ENV**. Synth families retain their HIT
+Loaded sounds are editable in **EDIT**. Synth families retain their HIT
 controls independently for each drum type. The amp and filter envelopes
 and tuning are shared across families for the same drum type. Presets leave
 the head's MIDI note override, output routing, levels, paths and locks in place.
@@ -132,23 +137,26 @@ the head's MIDI note override, output routing, levels, paths and locks in place.
 | RESON | Eight Thru modal bodies, with ring time, damping, brightness, strike, position, noise and modal stretch. |
 | WAVETABLE | Eight Thru WT Drum wave families, with shape, sweep through shapes, scan decay, pitch bend and time, impact and noise. |
 
-**EDIT SOUND** opens the relevant **ENV** page. For SLICE, use **ENV** for
+**EDIT SOUND** opens the relevant **EDIT** page. For SLICE, use **EDIT** for
 the sound and **SLICE EDIT** for the waveform and cue markers.
-Edits apply to the next hit. On **ENV**, drag
+Edits apply to the next hit. On **EDIT**, drag
 a parameter box sideways or up and down. The D-pad moves focus between
 boxes. Press **Select** to adjust the focused box with the D-pad. Left/right
 move one unit and up/down move ten. Press Select again to return to navigation.
-**RESET** restores the focused value's factory setting.
+**RESET** restores the focused value's factory setting. Tap **SAVE PRESET**
+to name the base sound and add it to the current engine and filter in the
+browser. The preset library is local to TRKR. SAMPLE and SLICE presets save
+parameter settings, and equal SLICE presets also save the slice count.
 
 ### Trig locks
 
-Tap **LOCKS** on the upper screen, then hold or tap a cell and edit an **ENV**
-parameter below. The lock applies to the selected head when it triggers at
-that cell. Amp and filter envelopes, tuning and FM, RESON and WAVETABLE HIT
+Tap **LOCKS** on the upper screen, then hold or tap a cell and adjust a
+parameter in **EDIT** below. The lock applies to the selected head when it
+triggers at that cell. Amp and filter envelopes, tuning and FM, RESON and WAVETABLE HIT
 parameters can be locked. A Burst keeps the lock values it started with.
 The **ALL** selector switches between lock abbreviations and values for
 the focused parameter. **PLAY CELL** auditions the selected hit while
-stopped. In **ENV**, a locked parameter shows its active value and the
+stopped. In **EDIT**, a locked parameter shows its active value and the
 base value beneath it. **AMP ADSR** and **FILTER ADSR** overlay the active
 and reference curves on a shared time scale when a lock changes the shape.
 **BYPASS** shows and plays the kit values with the saved lock values as
@@ -159,7 +167,7 @@ drag. The locks and bypass state are saved with the pattern.
 ### Wave markers
 
 Choose **SLICE** as the engine, load a PCM WAV, then open **SLICE EDIT**
-from SOUND. **START FROM** can use the file's cues, equal divisions, or
+from ENGINE. **START FROM** can use the file's cues, equal divisions, or
 detected transients. Tap the waveform to position the cursor, **+ CUT** to
 insert a marker, and drag a marker to move it. **POSITION** sets an exact
 time and **LABEL** names a slice. **DELETE**, **CLEAR CUTS**, and **UNDO**
@@ -167,7 +175,7 @@ edit the draft. Use **ZOOM** and its scroll control for closely spaced cuts.
 
 **AUDITION** plays the selected draft region once. **Save WAV copy** writes
 standard RIFF cue points and labels, then loads the copy. It retains the
-source PCM and the other non-marker chunks byte for byte. SOUND lets you
+source PCM and the other non-marker chunks byte for byte. ENGINE lets you
 switch between **MAP FILE** and **MAP EQUAL**. The equal count remains
 editable in MAP EQUAL.
 
@@ -179,7 +187,7 @@ muted group stays silent even if soloed. Mutes save with the kit, and solos
 clear when you reopen the app. The mixer leaves MIDI playback running.
 
 Set each group's output to **INT**, **MIDI**, or **BOTH**. Choose a MIDI
-destination and channel on SOUND. MIDI notes carry the raw pitch and velocity
+destination and channel on ENGINE. MIDI notes carry the raw pitch and velocity
 from the same resolved strike used by the internal engine. A separate output
 thread sends MIDI 1.0 note ons and offs. It uses the AudioTrack frame clock
 for timing when available. The MIDI port is selected per session.
@@ -219,7 +227,7 @@ hit counts. It honors the scope and locked cells. **Export pattern pack**
 exports selected patterns to `.trkrpack`, optionally with the active kit
 and WAVs. Import adds new slots with fresh IDs. A bundled kit is applied
 only if you choose **Use pack kit**. When restoring a kit, sample slots
-with no bundled WAV can be relinked in SOUND.
+with no bundled WAV can be relinked in ENGINE.
 
 **Back up song** writes a `.trkr` archive with the working pattern, complete
 bank, song arrangement, kit, and its accessible WAVs. Opening a song backup
@@ -251,7 +259,7 @@ to 64 files or 256 MiB.
 
 On the Thor, open **Web sharing → Received files** and choose a head for a
 WAV or follow the archive import prompt. If the inbox contains WAVs,
-**SOUND → LOAD WAV** shows them for the selected head. **Browse device**
+**ENGINE → LOAD WAV** shows them for the selected head. **Browse device**
 opens the Android file picker. Received files stay in the inbox until
 discarded or sharing stops. **Clear inbox** frees space while keeping
 loaded samples and imported projects. Use **Stop sharing** to end the

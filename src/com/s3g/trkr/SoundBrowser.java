@@ -1,41 +1,72 @@
 package com.s3g.trkr;
 
+import java.util.function.BiFunction;
+
 final class SoundBrowser {
+    static final int VISIBLE_ROWS = 4;
     final Pattern pattern;
     final int head;
     private final int[] filters = new int[SoundPresets.ENGINES.length];
+    private final BiFunction<Integer, Integer, SoundPresets.Preset[]> options;
+    private SoundPresets.Preset[] presets;
+    private int scroll;
     int engine, cursor;
+    boolean autoplay;
 
-    SoundBrowser(Pattern pattern, int head, boolean fileCues) {
+    SoundBrowser(Pattern pattern, int head, boolean fileCues, boolean autoplay,
+                 BiFunction<Integer, Integer, SoundPresets.Preset[]> options) {
         this.pattern = pattern;
         this.head = head;
+        this.autoplay = autoplay;
+        this.options = options;
         engine = SoundPresets.engine(pattern, head);
         for (int i = 0; i < filters.length; ++i) filters[i] = SoundPresets.type(pattern, head, i, fileCues);
+        refresh();
     }
 
     int type() { return filters[engine]; }
     String[] types() { return SoundPresets.types(engine); }
-    SoundPresets.Preset[] presets() { return SoundPresets.options(engine, type()); }
-    SoundPresets.Preset selected() { return cursor == 0 ? null : presets()[cursor - 1]; }
+    SoundPresets.Preset preset(int row) { return row == 0 ? null : presets[row - 1]; }
+    SoundPresets.Preset selected() { return preset(cursor); }
+    int rows() { return presets.length + 1; }
+    int scroll() { return scroll; }
+    int lastScroll() { return Math.max(0, rows() - VISIBLE_ROWS); }
 
-    void selectEngine(int index) {
-        if (engine == index) return;
+    private void refresh() {
+        presets = options.apply(engine, type());
+        cursor = scroll = 0;
+    }
+
+    void scrollTo(int first) { scroll = Math.max(0, Math.min(lastScroll(), first)); }
+
+    boolean selectPreset(int index) {
+        int previous = cursor;
+        cursor = Math.max(0, Math.min(rows() - 1, index));
+        if (cursor < scroll) scrollTo(cursor);
+        else if (cursor >= scroll + VISIBLE_ROWS) scrollTo(cursor - VISIBLE_ROWS + 1);
+        return previous != cursor;
+    }
+
+    boolean selectEngine(int index) {
+        if (engine == index) return false;
         engine = index;
-        cursor = 0;
+        refresh();
+        return true;
     }
 
-    void selectType(int index) {
-        if (type() == index) return;
+    boolean selectType(int index) {
+        if (type() == index) return false;
         filters[engine] = index;
-        cursor = 0;
+        refresh();
+        return true;
     }
 
-    void move(int dx, int dy) {
-        if (dx != 0) selectType((type() + dx + types().length) % types().length);
-        if (dy != 0) cursor = Math.max(0, Math.min(presets().length, cursor + dy));
+    boolean move(int dx, int dy) {
+        if (dx != 0) return selectType((type() + dx + types().length) % types().length);
+        return selectPreset(cursor + dy);
     }
 
-    void cycleEngine(int delta) {
-        selectEngine((engine + delta + filters.length) % filters.length);
+    boolean cycleEngine(int delta) {
+        return selectEngine((engine + delta + filters.length) % filters.length);
     }
 }
