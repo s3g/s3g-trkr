@@ -71,7 +71,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     TrkrAudio audio;
     SongDesk song;
     int group, plane, cell, page, editVersion;
-    boolean jumpArmed, locksView, lockValueView;
+    boolean locksView, lockValueView;
     int envelopePage, envelopeFocus;
     boolean envelopeEditing;
     private LockUndo lockUndo;
@@ -330,7 +330,6 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         if (locksView) {
             plane = 0;
             page = EDIT;
-            jumpArmed = false;
             envelopeEditing = false;
         }
         invalidateControls();

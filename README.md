@@ -60,10 +60,11 @@ the stored pitch and **SPEED** displays its playback ratio. All three show
   **R2** jumps to the cursor. A jump to a stored path cell resumes from that
   cell. An off-path jump reads the cell for one dwell, then rejoins the path.
 - Drag directly on the upper value table to record up to 256 cell visits in
-  order.
+  order. To record a jump, keep the drawing finger down, put another finger
+  on the destination cell, then lift the first finger. Continue drawing from
+  the second finger. Lifting the last finger saves the full path.
   On the pitch plane, touching cells while stopped auditions them during the
-  gesture. Tap once to pin. Press **JUMP** on HEAD to make the next tap jump
-  without replacing the path.
+  gesture. Tap once to pin.
 - Tap the size in the upper header or press the right stick to cycle
   through 8 × 8, 12 × 12, and 16 × 16. Heads skip visits outside the
   active area, A1–H8 or A1–L12 on the smaller grids.

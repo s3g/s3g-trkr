@@ -72,7 +72,7 @@ final class TrkrView extends View {
     private int lastPlane = -1, lastGroup = -1, lastEdit = -1, lastLockField = Pattern.NO_LOCK;
     private boolean lastLocksView;
     private Pattern lastPattern;
-    private boolean captureJump, editOnTap;
+    private boolean editOnTap;
     private boolean holdingCell, holdConsumed;
     private Pattern capturePattern;
     private float downX, downY;
@@ -191,9 +191,8 @@ final class TrkrView extends View {
             text(c, "SONG  " + (row >= 0 ? "ROW " + (row + 1) : ""), 624, 525, 14, HIT);
         } else if (locks) text(c, "LOCK " + Pattern.PADS[owner.group] + " " + coordinate(owner.cell)
             + (pattern.locksBypassed() ? "  ·  BYPASSED" : "  ·  EDIT PARAM"), 624, 525, 14, HIT);
-        else if (count > 0 && capturePointer != -1 && !captureJump && !holdingCell)
+        else if (count > 0 && capturePointer != -1 && !holdingCell)
             text(c, "REC  " + count + " CELLS", 624, 525, 14, HIT);
-        else if (owner.jumpArmed) text(c, "JUMP · TAP CELL", 624, 525, 14, HIT);
         else if (p == 3) text(c, owner.page == TrkrActivity.TABLE ? "TAP SELECT  ·  HOLD FX"
             : "DRAG PATH  ·  HOLD BURST", 624, 525, 14, DIM);
         else if (owner.page == TrkrActivity.TABLE) text(c, p == 0 ? "TAP HIT / REST  ·  HOLD VALUE"
@@ -233,8 +232,7 @@ final class TrkrView extends View {
         Arrays.fill(pathGroups, 0);
         for (int g = 0; g < Pattern.GROUPS; ++g) {
             headPositions[g] = position(p, g);
-            boolean capturing = capturePointer != -1 && capturePlane == p && captureGroup == g
-                && !captureJump && !holdingCell;
+            boolean capturing = capturePointer != -1 && capturePlane == p && captureGroup == g && !holdingCell;
             int n = capturing ? count : pattern.length(p, g);
             boolean visible = false;
             for (int i = 0; i < n; ++i) {
@@ -329,9 +327,8 @@ final class TrkrView extends View {
                 if (size > 1) centered(c, STEP_LABELS[rate], 24, 203, 175, 17, DIM);
                 button(c, "RATE " + RATES[rate], 220, 172, 175, 50, false);
                 button(c, p.bounce(plane) ? "BOUNCE" : "CROSS", 416, 172, 175, 50, p.bounce(plane));
-                button(c, "JUMP", 24, 234, 175, 50, owner.jumpArmed);
-                button(c, "PLAY HIT", 220, 234, 175, 50, false);
-                button(c, "REWIND", 416, 234, 175, 50, false);
+                button(c, "PLAY HIT", 24, 234, 273, 50, false);
+                button(c, "REWIND", 316, 234, 275, 50, false);
                 button(c, "−", 24, 296, 83, 50, false);
                 centered(c, p.tempo() + " BPM", 113, 327, 182, 20, TEXT);
                 button(c, "+", 302, 296, 83, 50, false);
@@ -1140,7 +1137,7 @@ final class TrkrView extends View {
         path[count] = cell;
         time[count++] = now;
         owner.cell = cell;
-        if (!captureJump && (!editOnTap || count > 1) && capturePlane == 0
+        if ((!editOnTap || count > 1) && capturePlane == 0
             && !owner.audio.playing && now - lastPreview >= 28) {
             lastPreview = now;
             owner.audio.preview(captureGroup, cell);
@@ -1164,6 +1161,18 @@ final class TrkrView extends View {
         previousX = x;
         previousY = y;
         previousTime = now;
+    }
+
+    private void handoffPath(MotionEvent event, int liftedPointer) {
+        int next = liftedPointer == 0 ? 1 : 0;
+        capturePointer = event.getPointerId(next);
+        // Start at the remaining finger's cell without interpolating across the gap.
+        previousX = (event.getX(next) - x0) / scale;
+        previousY = (event.getY(next) - y0) / scale;
+        previousTime = event.getEventTime();
+        editOnTap = false;
+        addPoint(previousX, previousY, previousTime);
+        invalidate();
     }
 
     private void cancelCellHold() {
@@ -1216,10 +1225,8 @@ final class TrkrView extends View {
                 capturePattern = owner.pattern;
                 capturePlane = owner.plane;
                 captureGroup = owner.group;
-                captureJump = owner.jumpArmed;
                 editOnTap = owner.page == TrkrActivity.TABLE;
-                holdingCell = !captureJump && (editOnTap || capturePlane == 3
-                    || (capturePlane == 0 && capturePattern.slices(captureGroup)));
+                holdingCell = editOnTap || capturePlane == 3 || (capturePlane == 0 && capturePattern.slices(captureGroup));
                 downX = event.getX();
                 downY = event.getY();
                 previousX = x;
@@ -1238,26 +1245,30 @@ final class TrkrView extends View {
         } else if (capturePointer != -1) {
             int pointer = event.findPointerIndex(capturePointer);
             if (pointer < 0) return true;
-            if (action == MotionEvent.ACTION_MOVE && !captureJump) {
+            if (action == MotionEvent.ACTION_POINTER_DOWN) {
+                cancelCellHold();
+                follow(event.getX(pointer), event.getY(pointer), event.getEventTime());
+                invalidate();
+            } else if (action == MotionEvent.ACTION_MOVE) {
                 for (int h = 0; h < event.getHistorySize(); ++h)
                     follow(event.getHistoricalX(pointer, h), event.getHistoricalY(pointer, h), event.getHistoricalEventTime(h));
                 follow(event.getX(pointer), event.getY(pointer), event.getEventTime());
                 invalidate();
             } else if (action == MotionEvent.ACTION_UP
                 || (action == MotionEvent.ACTION_POINTER_UP && event.getActionIndex() == pointer)) {
-                if (!captureJump) follow(event.getX(pointer), event.getY(pointer), event.getEventTime());
+                follow(event.getX(pointer), event.getY(pointer), event.getEventTime());
+                if (action == MotionEvent.ACTION_POINTER_UP) {
+                    cancelCellHold();
+                    handoffPath(event, pointer);
+                    return true;
+                }
                 if (holdingCell && event.getEventTime() - time[0] >= ViewConfiguration.getLongPressTimeout()) {
                     editHeldCell();
                     if (holdConsumed) return true;
                 }
                 cancelCellHold();
                 capturePointer = -1;
-                if (captureJump) {
-                    owner.jumpArmed = false;
-                    owner.audio.jump(capturePlane, captureGroup, path[0]);
-                    if (capturePlane == 0 && !owner.audio.playing) owner.audio.playPad(captureGroup);
-                    owner.invalidateControls();
-                } else if (editOnTap && count == 1) {
+                if (editOnTap && count == 1) {
                     if (capturePlane == 0) owner.toggleHit();
                     else owner.invalidateControls();
                 } else {
@@ -1315,10 +1326,9 @@ final class TrkrView extends View {
                 else if (x >= 416) p.toggleBounce(plane);
                 else return;
             } else if (y >= 234 && y < 284) {
-                if (x < 199) { owner.jumpArmed = !owner.jumpArmed; owner.invalidateControls(); return; }
-                else if (x >= 220 && x < 395) { owner.audio.playPad(g); return; }
-                else if (x >= 416) { owner.audio.rewind(); return; }
-                else return;
+                if (x < 297) owner.audio.playPad(g);
+                else if (x >= 316) owner.audio.rewind();
+                return;
             } else if (y >= 296 && y < 346) {
                 if (x < 107) p.setTempo(p.tempo() - 1);
                 else if (x >= 302 && x < 385) p.setTempo(p.tempo() + 1);
