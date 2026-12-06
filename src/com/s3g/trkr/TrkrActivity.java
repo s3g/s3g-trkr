@@ -606,7 +606,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             }
             return;
         }
-        if (request == SongDesk.SAVE_ARCHIVE || request == SongDesk.OPEN_ARCHIVE
+        if (request == SongDesk.SAVE_ARCHIVE || request == SongDesk.OPEN_SONG || request == SongDesk.OPEN_PACK
                 || request == SongDesk.SAVE_TABLES || request == SongDesk.OPEN_TABLES) {
             song.result(request, result == RESULT_OK && data != null ? data.getData() : null);
             return;
@@ -1241,10 +1241,12 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         }
         if (page == SONG) {
             switch (code) {
-                case KeyEvent.KEYCODE_DPAD_UP: if (down) song.moveCursor(song.cursor - 1); return true;
-                case KeyEvent.KEYCODE_DPAD_DOWN: if (down) song.moveCursor(song.cursor + 1); return true;
+                case KeyEvent.KEYCODE_DPAD_LEFT: if (first) song.selectArrangement(false); return true;
+                case KeyEvent.KEYCODE_DPAD_RIGHT: if (first) song.selectArrangement(true); return true;
+                case KeyEvent.KEYCODE_DPAD_UP: if (down && song.arrangement()) song.moveCursor(song.cursor - 1); return true;
+                case KeyEvent.KEYCODE_DPAD_DOWN: if (down && song.arrangement()) song.moveCursor(song.cursor + 1); return true;
                 case KeyEvent.KEYCODE_DPAD_CENTER:
-                case KeyEvent.KEYCODE_ENTER: if (first) song.chooseRow(song.cursor); return true;
+                case KeyEvent.KEYCODE_ENTER: if (first && song.arrangement()) song.chooseRow(song.cursor); return true;
                 case KeyEvent.KEYCODE_BUTTON_L2:
                 case KeyEvent.KEYCODE_BUTTON_R2: return true;
             }
@@ -1351,7 +1353,9 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         }
         stick(event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y), event.getEventTime());
         if (page == SONG) {
-            if (dy != hatY && dy != 0) song.moveCursor(song.cursor + dy);
+            if (dx != hatX && dx != 0) song.selectArrangement(dx > 0);
+            if (dy != hatY && dy != 0 && song.arrangement()) song.moveCursor(song.cursor + dy);
+            hatX = dx;
             hatY = dy;
             return true;
         }

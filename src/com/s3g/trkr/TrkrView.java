@@ -28,6 +28,11 @@ final class TrkrView extends View {
     private static final int BROWSER_ENGINE = 129, BROWSER_TYPE = 188, BROWSER_FILTER_HEIGHT = 36;
     private static final int BROWSER_PRESETS = 245, BROWSER_ROW = 40, BROWSER_LIST_RIGHT = 536;
     private static final int BROWSER_END = BROWSER_PRESETS + SoundBrowser.VISIBLE_ROWS * BROWSER_ROW;
+    private static final int SONG_VIEW_Y = 66, SONG_VIEW_HEIGHT = 46;
+    private static final int PATTERN_ACTION_Y = 145, PATTERN_TOOLS_Y = 205, SONG_FILE_Y = 297, FILES_Y = 395;
+    private static final int MANAGE_ACTION_HEIGHT = 48;
+    private static final int SONG_ROW_ACTION_Y = 133, SONG_ROW_ACTION_HEIGHT = 44;
+    private static final int SONG_ROWS_Y = 194, SONG_ROW_STRIDE = 43;
     private final TrkrActivity owner;
     private final boolean upper;
     private final int touchSlopSquared;
@@ -415,32 +420,53 @@ final class TrkrView extends View {
 
     private void drawSong(Canvas c) {
         SongDesk desk = owner.song;
+        if (desk.active()) centered(c, "MANAGE", 24, 95, 273, 17, DIM);
+        else button(c, "MANAGE", 24, SONG_VIEW_Y, 273, SONG_VIEW_HEIGHT, !desk.arrangement());
+        button(c, "ARRANGE", 316, SONG_VIEW_Y, 275, SONG_VIEW_HEIGHT, desk.arrangement());
+        if (desk.arrangement()) drawArrangement(c, desk);
+        else drawSongManagement(c, desk);
+    }
+
+    private void drawSongManagement(Canvas c, SongDesk desk) {
+        text(c, "PATTERN", 24, 135, 13, DIM);
+        text(c, crop(desk.selectedLabel(), 43), 124, 135, 14, TEXT);
+        button(c, "LOAD PATTERN", 24, PATTERN_ACTION_Y, 273, MANAGE_ACTION_HEIGHT, false);
+        button(c, "SAVE PATTERN", 316, PATTERN_ACTION_Y, 275, MANAGE_ACTION_HEIGHT, false);
+        button(c, "UPDATE PATTERN", 24, PATTERN_TOOLS_Y, 273, MANAGE_ACTION_HEIGHT, false);
+        button(c, "PATTERN TOOLS", 316, PATTERN_TOOLS_Y, 275, MANAGE_ACTION_HEIGHT, false);
+
+        fill(c, 24, 269, 567, 1, LINE);
+        text(c, "SONG", 24, 287, 13, DIM);
+        button(c, "LOAD SONG", 24, SONG_FILE_Y, 273, MANAGE_ACTION_HEIGHT, false);
+        button(c, "SAVE SONG", 316, SONG_FILE_Y, 275, MANAGE_ACTION_HEIGHT, false);
+
+        fill(c, 24, 367, 567, 1, LINE);
+        text(c, "FILES", 24, 385, 13, DIM);
+        button(c, "WEB SHARING", 24, FILES_Y, 175, MANAGE_ACTION_HEIGHT, false);
+        button(c, "PATTERN PACKS", 220, FILES_Y, 175, MANAGE_ACTION_HEIGHT, false);
+        button(c, "SPREADSHEETS", 416, FILES_Y, 175, MANAGE_ACTION_HEIGHT, false);
+    }
+
+    private void drawArrangement(Canvas c, SongDesk desk) {
         ProjectLibrary library = desk.library;
         if (!desk.active()) {
-            button(c, "BANK", 24, 66, 137, 48, false);
-            button(c, "SAVE NEW", 169, 66, 137, 48, false);
-            button(c, "UPDATE", 314, 66, 137, 48, false);
-            button(c, "FILES", 459, 66, 132, 48, false);
-            text(c, crop(desk.selectedLabel(), 31), 24, 140, 17, TEXT);
-            button(c, "+ ROW", 24, 149, 130, 38, false);
-            button(c, "MOVE ↑", 170, 149, 130, 38, false);
-            button(c, "MOVE ↓", 316, 149, 130, 38, false);
-            button(c, "LOOP", 462, 149, 129, 38, library.loop);
+            button(c, "+ ROW", 24, SONG_ROW_ACTION_Y, 130, SONG_ROW_ACTION_HEIGHT, false);
+            button(c, "MOVE ↑", 170, SONG_ROW_ACTION_Y, 130, SONG_ROW_ACTION_HEIGHT, false);
+            button(c, "MOVE ↓", 316, SONG_ROW_ACTION_Y, 130, SONG_ROW_ACTION_HEIGHT, false);
+            button(c, "LOOP", 462, SONG_ROW_ACTION_Y, 129, SONG_ROW_ACTION_HEIGHT, library.loop);
         } else {
             int row = desk.activeRow(), queued = desk.queuedRow();
             String label = row < 0 ? "STARTING SONG" : library.label(library.index(library.song.get(row).pattern));
-            text(c, crop(label, 31), 24, 101, 23, HIT);
-            if (queued >= 0) text(c, "QUEUED ROW " + (queued + 1) + "  ·  NEXT BAR", 24, 164, 15, COLORS[1]);
-            else text(c, desk.ended() ? "SONG COMPLETE" : "TAP A ROW TO QUEUE THE NEXT BAR", 24, 164, 15, DIM);
+            text(c, crop(label, 43), 24, 145, 23, HIT);
+            if (queued >= 0) text(c, "QUEUED ROW " + (queued + 1) + "  ·  NEXT BAR", 24, 173, 15, COLORS[1]);
+            else text(c, desk.ended() ? "SONG COMPLETE" : "TAP A ROW TO QUEUE THE NEXT BAR", 24, 173, 15, DIM);
         }
-        if (library.song.isEmpty()) {
-            text(c, "Add saved patterns in playing order.", 24, 249, 16, DIM);
-        }
+        if (library.song.isEmpty()) text(c, "Use + ROW to arrange saved patterns.", 24, 249, 16, DIM);
         for (int i = 0; i < SongDesk.VISIBLE_ROWS && i + desk.scroll < library.song.size(); ++i) {
-            int index = i + desk.scroll, y = 201 + i * 43;
+            int index = i + desk.scroll, y = SONG_ROWS_Y + i * SONG_ROW_STRIDE;
             ProjectLibrary.Row row = library.song.get(index);
             boolean playing = index == desk.activeRow(), queued = index == desk.queuedRow();
-            int ink = playing ? BACK : queued ? COLORS[1] : TEXT;
+            int ink = playing ? BACK : TEXT;
             fill(c, 24, y, 567, 38, playing ? HIT : PANEL);
             if (queued || index == desk.cursor) box(c, 24, y, 567, 38, queued ? COLORS[1] : DIM, 1);
             text(c, Integer.toString(index + 1), 37, y + 25, 16, ink);
@@ -460,26 +486,53 @@ final class TrkrView extends View {
 
     private void tapSong(float x, float y) {
         SongDesk desk = owner.song;
+        if (y >= SONG_VIEW_Y && y < SONG_VIEW_Y + SONG_VIEW_HEIGHT) {
+            if (x < 297) desk.selectArrangement(false);
+            else if (x >= 316) desk.selectArrangement(true);
+            return;
+        }
+        if (!desk.arrangement()) {
+            tapSongManagement(desk, x, y);
+            return;
+        }
+        boolean active = desk.active();
         if (y >= 475 && y < 523) {
-            if (desk.active() && x >= 410) desk.exit();
-            else if (!desk.active() || x < 391) desk.togglePlay();
-        } else if (y >= 66 && y < 114 && !desk.active()) {
-            int column = (int) (x - 24) / 145;
-            if (column == 0) desk.bank();
-            else if (column == 1) desk.saveNew();
-            else if (column == 2) desk.update();
-            else desk.filesMenu();
-        } else if (y >= 149 && y < 187 && !desk.active()) {
+            if (active && x >= 410) desk.exit();
+            else if (!active || x < 391) desk.togglePlay();
+        } else if (!active && y >= SONG_ROW_ACTION_Y && y < SONG_ROW_ACTION_Y + SONG_ROW_ACTION_HEIGHT) {
             int column = (int) (x - 24) / 146;
+            if (x - 24 - column * 146 >= 130) return;
             if (column == 0) desk.addRow();
             else if (column == 1) desk.moveRow(-1);
             else if (column == 2) desk.moveRow(1);
             else desk.toggleLoop();
-        } else if (y >= 201 && y < 411) {
-            desk.chooseRow(desk.scroll + (int) (y - 201) / 43);
+        } else if (y >= SONG_ROWS_Y && y < SONG_ROWS_Y + SONG_ROW_STRIDE * SongDesk.VISIBLE_ROWS) {
+            int offset = (int) (y - SONG_ROWS_Y);
+            if (offset % SONG_ROW_STRIDE < 38) desk.chooseRow(desk.scroll + offset / SONG_ROW_STRIDE);
         } else if (y >= 423 && y < 461 && desk.library.song.size() > SongDesk.VISIBLE_ROWS) {
             if (x < 154) desk.moveCursor(desk.scroll - 1);
             else if (x >= 462) desk.moveCursor(desk.scroll + SongDesk.VISIBLE_ROWS);
+        }
+    }
+
+    private void tapSongManagement(SongDesk desk, float x, float y) {
+        if (y >= FILES_Y && y < FILES_Y + MANAGE_ACTION_HEIGHT) {
+            if (x < 199) desk.webShareMenu();
+            else if (x >= 220 && x < 395) desk.patternPacks();
+            else if (x >= 416) desk.workbookMenu();
+            return;
+        }
+        if (x >= 297 && x < 316) return;
+        boolean left = x < 297;
+        if (y >= PATTERN_ACTION_Y && y < PATTERN_ACTION_Y + MANAGE_ACTION_HEIGHT) {
+            if (left) desk.loadPattern();
+            else desk.savePattern();
+        } else if (y >= PATTERN_TOOLS_Y && y < PATTERN_TOOLS_Y + MANAGE_ACTION_HEIGHT) {
+            if (left) desk.update();
+            else desk.patternTools();
+        } else if (y >= SONG_FILE_Y && y < SONG_FILE_Y + MANAGE_ACTION_HEIGHT) {
+            if (left) desk.loadSong();
+            else desk.saveSong();
         }
     }
 

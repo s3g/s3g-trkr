@@ -208,40 +208,46 @@ ships with its [SIL Open Font License](assets/fonts/OFL.txt).
 
 ## Patterns and songs
 
-In **SONG**, **SAVE NEW** names a snapshot of the working planes, paths and
-timing. **BANK** recalls a pattern into the working grid. **UPDATE** commits
-the current grid to the selected slot, including for song rows that use it.
-The bank, arrangement and working grid all persist on the device. Patterns
-share the active kit and project tempo.
+On the **SONG** page, switch between **MANAGE** and **ARRANGE** with the
+on-screen buttons or left/right on the D-pad. In **MANAGE**, **LOAD PATTERN**
+recalls a saved pattern into the working grid. **SAVE PATTERN** saves the
+working planes, paths, and timing as a new slot. **UPDATE PATTERN** writes changes to the selected slot,
+including for song rows that use it. **PATTERN TOOLS** opens rename, delete,
+and rhythm variations. The pattern bank, arrangement, and working grid
+persist on the device. Patterns share the active kit and project tempo.
 
-Use **+ ROW** to select a pattern from the bank. Tap a row to choose its
-pattern, bar span and number of repeats. **MOVE ↑ / ↓** reorders the selected
+In **ARRANGE**, use **+ ROW** to select a pattern from the bank. Tap a row to
+choose its pattern, bar span, and number of repeats. **MOVE ↑ / ↓** reorders the selected
 row. Each repeat continues the heads' current positions. A new row starts
 the chosen pattern at its saved path starts, even when two adjacent rows
 use the same pattern. **LOOP** controls whether the arrangement repeats.
 During playback, a tap on another row queues it for the next bar. The upper
 grid follows the sounding pattern. **EXIT SONG** returns to the working grid.
 
-### Packs and backups
+### Song files and pattern packs
 
-**FILES → Generate rhythm variations** uses the current weighted or
+**PATTERN TOOLS → Generate rhythm variations** uses the current weighted or
 Euclidean fill controls to add up to four copies to the bank with different
-hit counts. It honors the scope and locked cells. **Export pattern pack**
-exports selected patterns to `.trkrpack`, optionally with the active kit
-and WAVs. Import adds new slots with fresh IDs. A bundled kit is applied
-only if you choose **Use pack kit**. When restoring a kit, sample slots
-with no bundled WAV can be relinked in ENGINE.
+hit counts. It honors the scope and locked cells.
 
-**Back up song** writes a `.trkr` archive with the working pattern, complete
-bank, song arrangement, kit, and its accessible WAVs. Opening a song backup
-requires confirmation before replacing the current project. Both files
+**SAVE SONG** writes a `.trkr` file with the working pattern, complete bank,
+arrangement, kit, and its accessible WAVs. **LOAD SONG** opens a saved
+`.trkr` file and asks before replacing the current project. Received song
+files are listed when USB sharing is active. **Browse device** opens
+Android's file picker.
+
+**PATTERN PACKS → Export pattern pack** writes selected patterns to
+`.trkrpack`, optionally with the active kit and WAVs. **Import pattern pack**
+adds new slots with fresh IDs. A bundled kit is applied if you choose
+**Use pack kit**. When restoring a kit, sample slots with no bundled WAV can
+be relinked in ENGINE. Both archive formats
 contain a versioned JSON manifest at `trkr.json` and optional PCM WAV files
 at `audio/A.wav` through `audio/Y.wav`. They use TRKR's pattern data and
 slot IDs. The desktop Tracker `.s3gpack` Phrase/Burst format is separate.
 
 ### Web sharing over USB
 
-On the Thor, open **SONG → FILES → Web sharing** and enable sharing.
+On the Thor, open **SONG → MANAGE → WEB SHARING** and enable sharing.
 Connect the Thor by USB with ADB enabled. From this checkout on your
 computer, run `python3 scripts/usb-share.py` and enter the pairing code
 shown on the Thor. The helper opens the browser at
