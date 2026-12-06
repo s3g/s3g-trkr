@@ -128,8 +128,8 @@ final class Pattern {
     void setSlice(int g, int cell, int slice) { values[SLICE_BASE + g * CELLS + cell] = Math.max(0, Math.min(127, slice)); }
     static String sliceLabel(int slice) { return (slice < 9 ? "S0" : "S") + (slice + 1); }
 
-    int gridSize() { return values[GRID_SIZE] == 1 ? 8 : COLS; }
-    void setGridSize(int size) { values[GRID_SIZE] = size == 8 ? 1 : 0; }
+    int gridSize() { return values[GRID_SIZE] == 1 ? 8 : values[GRID_SIZE] == 2 ? 12 : COLS; }
+    void setGridSize(int size) { values[GRID_SIZE] = size == 8 ? 1 : size == 12 ? 2 : 0; }
     boolean containsCell(int cell) { return cell % COLS < gridSize() && cell / COLS < gridSize(); }
     int clipCell(int cell) {
         int edge = gridSize() - 1;
@@ -638,7 +638,7 @@ final class Pattern {
         }
         for (int c = 0; c < CELLS; ++c) if (!in(saved[GATE_BASE + c], 0, 1)) return false;
         for (int i = SLICE_BASE; i < GRID_SIZE; ++i) if (!in(saved[i], 0, 127)) return false;
-        if (!in(saved[GRID_SIZE], 0, 1) || !in(saved[LOCK_BYPASS], 0, 1)
+        if (!in(saved[GRID_SIZE], 0, 2) || !in(saved[LOCK_BYPASS], 0, 1)
                 || !in(saved[LOCK_COUNT], 0, LOCK_CAPACITY)) return false;
         int lastKey = -1;
         for (int i = 0; i < saved[LOCK_COUNT]; ++i) {

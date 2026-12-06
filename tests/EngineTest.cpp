@@ -101,6 +101,14 @@ void cellModes() {
     check(grid.position(0, 0) == 17 && grid.midi.count == 1, "8x8 skips outer cells at the selected clock rate");
     grid.render(16, false, 0, 0, false, 9);
     check(grid.midi.count == 0, "preview also ignores inactive outer cells");
+    grid.settings[trkr::gridSizeOffset] = 2;
+    grid.apply();
+    grid.frame = 0;
+    grid.render(1, true, 0, 0, true);
+    grid.tick(24);
+    check(grid.position(0, 0) == 8, "12x12 includes columns beyond H");
+    grid.tick(72);
+    check(grid.position(0, 0) == 0, "12x12 skips the stored visit outside L12");
     grid.settings[trkr::gridSizeOffset] = 0;
     grid.apply();
     grid.frame = 0;

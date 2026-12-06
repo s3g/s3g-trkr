@@ -23,6 +23,7 @@
         <div class="downloads">
           <button data-file="Song.trkr">Song backup <small>.trkr · with kit and WAVs</small></button>
           <button data-file="Patterns.trkrpack">Pattern bank <small>.trkrpack · patterns only</small></button>
+          <button data-file="Tables.xlsx">Table spreadsheet <small>.xlsx · editable grid values</small></button>
         </div>
         <div class="samples" aria-label="Download the WAV assigned to a head">
           <button data-file="A.wav">A WAV</button>
@@ -34,13 +35,13 @@
       <form id="upload">
         <h2>Send to TRKR</h2>
         <div class="row">
-          <input id="files" type="file" accept=".trkr,.trkrpack,.wav" multiple hidden>
+          <input id="files" type="file" accept=".trkr,.trkrpack,.xlsx,.wav" multiple hidden>
           <input id="folder" type="file" webkitdirectory multiple hidden>
           <button type="button" id="choose-files">Choose files</button>
           <button type="button" id="choose-folder">Choose folder</button>
           <button type="submit" id="send" disabled>Send</button>
         </div>
-        <p id="selection">.trkr, .trkrpack, and .wav</p>
+        <p id="selection">.trkr, .trkrpack, .xlsx, and .wav</p>
         <p>Open SONG → FILES → Web sharing → Received files on the Thor.</p>
         <ul id="issues" hidden></ul>
       </form>

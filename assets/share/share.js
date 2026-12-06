@@ -83,7 +83,7 @@ function updateSelection() {
   send.disabled = !selected.length;
   send.textContent = selected.length > 1 ? "Send " + selected.length + " files" : "Send";
   selection.textContent = selected.length === 1 ? selected[0].path
-    : selected.length ? selected.length + " files selected" : ".trkr, .trkrpack, and .wav";
+    : selected.length ? selected.length + " files selected" : ".trkr, .trkrpack, .xlsx, and .wav";
 }
 
 function select(input, otherInput) {
@@ -92,7 +92,7 @@ function select(input, otherInput) {
   issues.replaceChildren();
   issues.hidden = true;
   for (const file of input.files) {
-    if (!/\.(trkr|trkrpack|wav)$/i.test(file.name)) continue;
+    if (!/\.(trkr|trkrpack|xlsx|wav)$/i.test(file.name)) continue;
     const path = file.webkitRelativePath || file.name;
     selected.push({ file, path, id: crypto.randomUUID() });
   }

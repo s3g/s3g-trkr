@@ -145,7 +145,8 @@ bool Engine::Head::advance() {
 void Engine::configure(const int* words) {
     bpm_ = std::clamp(words[0], 40, 240);
     bounce_ = words[1] & 15;
-    int gridSize = words[gridSizeOffset] == 1 ? 8 : 16;
+    int gridCode = words[gridSizeOffset];
+    int gridSize = gridCode == 1 ? 8 : gridCode == 2 ? 12 : 16;
     bool resized = gridSize != gridSize_;
     gridSize_ = gridSize;
     if (resized) {

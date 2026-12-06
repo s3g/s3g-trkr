@@ -71,7 +71,7 @@ final class TrkrView extends View {
             cellInk.setTextAlign(Paint.Align.CENTER);
         }
         setBackgroundColor(BACK);
-        setContentDescription(upper ? "TRKR sixteen by sixteen value table. Drag to record a path."
+        setContentDescription(upper ? "TRKR value table. Drag to record a path."
             : "TRKR head, table, sound, envelope and mixer controls");
     }
 
@@ -202,7 +202,7 @@ final class TrkrView extends View {
         int reverse = (int) owner.readout[display + Pattern.DISPLAY_STRIDE - 1];
         int size = pattern.gridSize();
         float cw = width / (float) size, ch = height / (float) size;
-        cellInk.setTextSize(size == 8 ? 21 : 14);
+        cellInk.setTextSize(size == 8 ? 21 : size == 12 ? 17 : 14);
         Arrays.fill(pathGroups, 0);
         for (int g = 0; g < Pattern.GROUPS; ++g) {
             headPositions[g] = position(p, g);
@@ -321,6 +321,7 @@ final class TrkrView extends View {
                 button(c, "EUCLID", 416, 244, 175, 52, false);
                 button(c, "PULSES " + p.pulses, 24, 313, 175, 51, false);
                 if (plane == 3) button(c, "CELL FX", 220, 313, 175, 51, false);
+                button(c, "SPREADSHEET", 24, 376, 175, 50, false);
                 text(c, "UPPER GRID  ·  HOLD TO EDIT VALUE", 24, 448, 13, DIM);
                 break;
             case TrkrActivity.SOUND:
@@ -584,6 +585,7 @@ final class TrkrView extends View {
         button(c, "DENS " + p.density + "%", 24, 292, 175, 50, false);
         button(c, "BIAS " + p.bias + "%", 220, 292, 175, 50, false);
         button(c, "PULSES " + Math.min(p.rhythmPulses, p.rhythmSize(g)), 416, 292, 175, 50, false);
+        button(c, "SPREADSHEET", 220, 358, 175, 50, false);
         button(c, p.slices(g) ? "SET SLICE" : "PITCH FILL", 416, 358, 175, 50, false);
         if (p.slices(g)) {
             int slice = p.slice(g, cell);
@@ -1056,7 +1058,8 @@ final class TrkrView extends View {
                     owner.chooseCellFx(owner.cell);
                     return;
                 } else return;
-            } else return;
+            } else if (y >= 376 && y < 426 && x < 199) { owner.song.workbookMenu(); return; }
+            else return;
         } else if (owner.page == TrkrActivity.SOUND) {
             if (y >= 135 && y < 189) {
                 if (x < 297) { owner.chooseModel(); return; }
@@ -1111,7 +1114,8 @@ final class TrkrView extends View {
             else if (column == 1) owner.chooseBias();
             else owner.chooseRhythmPulses();
         } else if (y >= 358 && y < 408) {
-            if (column == 2) {
+            if (column == 1) owner.song.workbookMenu();
+            else if (column == 2) {
                 if (p.slices(owner.group)) owner.chooseCellSlice(owner.cell, owner.group);
                 else owner.choosePitchTable();
             }

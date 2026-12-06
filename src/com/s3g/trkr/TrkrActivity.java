@@ -300,7 +300,12 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     void toggleGridSize() {
         if (song.active()) return;
-        pattern.setGridSize(pattern.gridSize() == 8 ? 16 : 8);
+        int size = pattern.gridSize();
+        pattern.setGridSize(size == 16 ? 8 : size + 4);
+        tablesChanged();
+    }
+
+    void tablesChanged() {
         cell = pattern.clipCell(cell);
         edited();
     }
@@ -583,7 +588,8 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             }
             return;
         }
-        if (request == SongDesk.SAVE_ARCHIVE || request == SongDesk.OPEN_ARCHIVE) {
+        if (request == SongDesk.SAVE_ARCHIVE || request == SongDesk.OPEN_ARCHIVE
+                || request == SongDesk.SAVE_TABLES || request == SongDesk.OPEN_TABLES) {
             song.result(request, result == RESULT_OK && data != null ? data.getData() : null);
             return;
         }

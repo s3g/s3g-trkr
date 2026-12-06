@@ -63,6 +63,7 @@ final class WebShare implements AutoCloseable {
         }
 
         boolean wav() { return name.toLowerCase(Locale.ROOT).endsWith(".wav"); }
+        boolean workbook() { return name.toLowerCase(Locale.ROOT).endsWith(".xlsx"); }
         String label() { return folder.isEmpty() ? name : name + "  ·  " + folder; }
     }
 
@@ -188,7 +189,8 @@ final class WebShare implements AutoCloseable {
     }
 
     private void sendFile(DataOutputStream out, String name) throws IOException {
-        if (!name.equals("Song.trkr") && !name.equals("Patterns.trkrpack") && !name.matches("[ABXY]\\.wav")) {
+        if (!name.equals("Song.trkr") && !name.equals("Patterns.trkrpack") && !name.equals(TableWorkbook.NAME)
+                && !name.matches("[ABXY]\\.wav")) {
             respond(out, "404 Not Found", "File unavailable.");
             return;
         }
@@ -212,7 +214,9 @@ final class WebShare implements AutoCloseable {
             }
             if (closed) return;
             try (InputStream file = new FileInputStream(temp)) {
-                headers(out, "200 OK", name.endsWith(".wav") ? "audio/wav" : "application/octet-stream", temp.length(), name);
+                String type = name.equals(TableWorkbook.NAME) ? TableWorkbook.MIME
+                    : name.endsWith(".wav") ? "audio/wav" : "application/octet-stream";
+                headers(out, "200 OK", type, temp.length(), name);
                 byte[] buffer = new byte[32768];
                 for (int read; (read = file.read(buffer)) != -1;) out.write(buffer, 0, read);
                 out.flush();
@@ -246,8 +250,8 @@ final class WebShare implements AutoCloseable {
         if (headers.containsKey("transfer-encoding") || length < 12 || name.getBytes(StandardCharsets.UTF_8).length > 255
                 || name.startsWith(".") || name.contains("/") || name.contains("\\")
                 || name.chars().anyMatch(Character::isISOControl)
-                || !(wav || extension.endsWith(".trkr") || extension.endsWith(".trkrpack"))) {
-            respond(out, "400 Bad Request", "Choose a .trkr, .trkrpack, or .wav file with a valid filename.");
+                || !(wav || extension.endsWith(".trkr") || extension.endsWith(".trkrpack") || extension.endsWith(".xlsx"))) {
+            respond(out, "400 Bad Request", "Choose a .trkr, .trkrpack, .xlsx, or .wav file with a valid filename.");
             return;
         }
         if (!validFolder(folder) || (!uploadId.isEmpty() && !uploadId.matches("[0-9a-f-]{36}"))) {

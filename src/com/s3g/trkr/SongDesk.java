@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.FutureTask;
@@ -26,7 +27,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 final class SongDesk {
-    static final int SAVE_ARCHIVE = 101, OPEN_ARCHIVE = 102, VISIBLE_ROWS = 5;
+    static final int SAVE_ARCHIVE = 101, OPEN_ARCHIVE = 102, SAVE_TABLES = 104, OPEN_TABLES = 105, VISIBLE_ROWS = 5;
     private static final String STORAGE = "song-library.v1";
     private final TrkrActivity owner;
     private final SharedPreferences store;
@@ -38,6 +39,7 @@ final class SongDesk {
     private boolean ended, busy;
     private Pattern[] playingRows;
     private Export pending;
+    private Pattern pendingTables;
     private WebShare share;
     private boolean shareStarting;
 
@@ -332,15 +334,36 @@ final class SongDesk {
     void filesMenu() {
         if (active() || busy) return;
         owner.dialog().setTitle("Song and pattern files").setItems(
-            new String[]{"Web sharing", "Export pattern pack", "Import pack or song", "Back up song", "Generate rhythm variations"},
+            new String[]{"Web sharing", "Export pattern pack", "Import pack or song", "Back up song",
+                "Table spreadsheets", "Generate rhythm variations"},
             (d, which) -> {
                 if (which == 0) webShareMenu();
                 else if (which == 1) exportPatterns();
                 else if (which == 2) openArchive();
                 else if (which == 3) export(true, null, true, true);
+                else if (which == 4) workbookMenu();
                 else owner.dialog().setTitle("Generate rhythm variations")
                     .setItems(new String[]{"Weighted random", "Euclidean"}, (choice, method) -> generate(method == 1))
                     .setNegativeButton("Cancel", null).show();
+            }).setNegativeButton("Cancel", null).show();
+    }
+
+    void workbookMenu() {
+        if (active() || busy) return;
+        owner.dialog().setTitle("Table spreadsheets").setItems(
+            new String[]{"Export tables (.xlsx)", "Import tables (.xlsx)"},
+            (d, which) -> {
+                Intent intent = new Intent(which == 0 ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
+                    .setType(TableWorkbook.MIME).addCategory(Intent.CATEGORY_OPENABLE);
+                if (which == 0) {
+                    pendingTables = new Pattern(owner.pattern);
+                    intent.putExtra(Intent.EXTRA_TITLE, TableWorkbook.NAME);
+                }
+                try { owner.startActivityForResult(intent, which == 0 ? SAVE_TABLES : OPEN_TABLES); }
+                catch (android.content.ActivityNotFoundException unavailable) {
+                    pendingTables = null;
+                    owner.toast("No file picker");
+                }
             }).setNegativeButton("Cancel", null).show();
     }
 
@@ -454,6 +477,8 @@ final class SongDesk {
             String[] heads = new String[Pattern.GROUPS];
             for (int g = 0; g < heads.length; ++g) heads[g] = "Load into " + Pattern.PADS[g];
             dialog.setItems(heads, (d, which) -> owner.loadSharedSample(which, received.file, received.name));
+        } else if (received.workbook()) {
+            dialog.setPositiveButton("Import tables", (d, w) -> importWorkbook(Uri.fromFile(received.file)));
         } else {
             dialog.setPositiveButton("Import", (d, w) -> importArchive(Uri.fromFile(received.file)));
         }
@@ -461,24 +486,18 @@ final class SongDesk {
     }
 
     private void download(String name, OutputStream destination) throws IOException {
+        if (name.equals(TableWorkbook.NAME)) {
+            Pattern snapshot = captureDownload(() -> new Pattern(shownPattern()));
+            TableWorkbook.write(destination, snapshot);
+            return;
+        }
         boolean wav = name.endsWith(".wav"), song = name.equals("Song.trkr");
-        FutureTask<Export> capture = new FutureTask<>(() -> {
+        Export snapshot = captureDownload(() -> {
             if (!wav && active()) throw new IOException("Exit song playback before downloading.");
             if (name.equals("Patterns.trkrpack") && library.patterns.isEmpty())
                 throw new FileNotFoundException("Save a pattern in the bank first.");
             return wav ? new Export(null, false, sampleSources()) : makeExport(song, null, song, song);
         });
-        ui.post(capture);
-        Export snapshot;
-        try {
-            snapshot = capture.get(3, TimeUnit.SECONDS);
-        } catch (InterruptedException | TimeoutException interrupted) {
-            capture.cancel(false);
-            throw new IOException("TRKR is busy. Try again.");
-        } catch (ExecutionException failure) {
-            if (failure.getCause() instanceof IOException) throw (IOException) failure.getCause();
-            throw new IOException("Could not prepare the archive", failure.getCause());
-        }
         if (wav) {
             int group = java.util.Arrays.asList(Pattern.PADS).indexOf(name.substring(0, 1));
             try (InputStream source = openSample(snapshot, group)) {
@@ -492,6 +511,20 @@ final class SongDesk {
                 }
             }
         } else writeExport(destination, snapshot);
+    }
+
+    private <T> T captureDownload(Callable<T> read) throws IOException {
+        FutureTask<T> capture = new FutureTask<>(read);
+        ui.post(capture);
+        try {
+            return capture.get(3, TimeUnit.SECONDS);
+        } catch (InterruptedException | TimeoutException interrupted) {
+            capture.cancel(false);
+            throw new IOException("TRKR is busy. Try again.");
+        } catch (ExecutionException failure) {
+            if (failure.getCause() instanceof IOException) throw (IOException) failure.getCause();
+            throw new IOException("Could not prepare the download", failure.getCause());
+        }
     }
 
     private void exportPatterns() {
@@ -551,6 +584,24 @@ final class SongDesk {
     }
 
     void result(int request, Uri uri) {
+        if (request == SAVE_TABLES) {
+            Pattern snapshot = pendingTables;
+            pendingTables = null;
+            if (uri == null) return;
+            if (snapshot == null) { owner.toast("Export interrupted. Export the tables again."); return; }
+            busy = true;
+            files.execute(() -> {
+                try {
+                    TableWorkbook.write(owner.getContentResolver().openOutputStream(uri, "wt"), snapshot);
+                    complete("Tables saved");
+                } catch (IOException | SecurityException failure) { complete("Export failed: " + failure.getMessage()); }
+            });
+            return;
+        }
+        if (request == OPEN_TABLES) {
+            if (uri != null) importWorkbook(uri);
+            return;
+        }
         if (request == SAVE_ARCHIVE) {
             Export export = pending;
             pending = null;
@@ -566,6 +617,30 @@ final class SongDesk {
             return;
         }
         if (uri != null) importArchive(uri);
+    }
+
+    private void importWorkbook(Uri uri) {
+        if (busy || active()) return;
+        busy = true;
+        Pattern target = owner.pattern;
+        int currentSize = target.gridSize();
+        files.execute(() -> {
+            try {
+                TableWorkbook.Edit edit = TableWorkbook.read(owner.getContentResolver().openInputStream(uri), currentSize);
+                ui.post(() -> {
+                    busy = false;
+                    if (owner.isFinishing() || owner.isDestroyed()) return;
+                    owner.dialog().setTitle("Apply spreadsheet?")
+                        .setMessage(edit.count + " table values in the working pattern · " + edit.size + " × " + edit.size)
+                        .setPositiveButton("Apply tables", (d, w) -> {
+                            if (owner.pattern != target || active()) { owner.toast("The working pattern changed"); return; }
+                            edit.apply(target);
+                            owner.tablesChanged();
+                            owner.toast("Tables imported");
+                        }).setNegativeButton("Cancel", null).show();
+                });
+            } catch (IOException | SecurityException failure) { complete("Import failed: " + failure.getMessage()); }
+        });
     }
 
     private void importArchive(Uri uri) {

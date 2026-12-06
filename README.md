@@ -7,7 +7,7 @@ beside the upper grid.
 
 ## Four planes
 
-Each plane uses the pattern's 8 × 8 or 16 × 16 table and four independent heads. Heads sharing
+Each plane uses the pattern's 8 × 8, 12 × 12, or 16 × 16 table and four independent heads. Heads sharing
 an ABXY letter form a group. A visit by the first head can trigger the group
 and read its current Velocity, Chance, and FX values. A pinned trigger head
 repeats once per beat at 1× when its cell is a hit. A pinned modifier holds its
@@ -60,8 +60,9 @@ the stored pitch and **SPEED** displays its playback ratio. All three show
   On the pitch plane, touching cells while stopped auditions them during the
   gesture. Tap once to pin. Press **JUMP** on HEAD to make the next tap jump
   without replacing the path.
-- Tap the size in the upper header or press the right stick to switch between
-  8 × 8 and 16 × 16. In 8 × 8, heads skip stored visits outside A1–H8.
+- Tap the size in the upper header or press the right stick to cycle
+  through 8 × 8, 12 × 12, and 16 × 16. Heads skip visits outside the
+  active area, A1–H8 or A1–L12 on the smaller grids.
   A head with no active visits temporarily pins to the nearest active cell.
   Switch back to 16 × 16 to play the full stored paths. Each pattern saves its
   grid size, including in song rows and archives.
@@ -224,8 +225,8 @@ when multiple Android devices are attached.
 
 Download a complete song backup, the saved pattern bank, or the original
 WAV assigned to any head. WAV downloads and uploads preserve existing cue
-markers. **Choose files** sends one or more `.trkr`, `.trkrpack`, or
-`.wav` files. **Choose folder** sends supported files from the folder and
+markers. **Choose files** sends one or more `.trkr`, `.trkrpack`,
+`.xlsx`, or `.wav` files. **Choose folder** sends supported files from the folder and
 its subfolders. The transfer inbox shows the source folders and holds up
 to 64 files or 256 MiB.
 
@@ -237,6 +238,26 @@ discarded or sharing stops. **Clear inbox** frees space while keeping
 loaded samples and imported projects. Use **Stop sharing** to end the
 session, and `python3 scripts/usb-share.py --close` to remove the ADB
 forwarding rule from your computer.
+
+### Table spreadsheets
+
+Open **TABLE → SPREADSHEET** to import or export `Tables.xlsx` through
+Android's file picker. The paired USB page also has **Table spreadsheet**
+for download. Send a workbook back and choose **Import tables** under
+**Web sharing → Received files**. Edit the workbook in Excel or Google
+Sheets and save or download it as Microsoft Excel (`.xlsx`).
+
+The workbook uses the same cell addresses as the tracker. **Rhythm**
+uses X for a hit and --- for a rest. **Pitch** and **Velocity** use
+integers from 0 to 127, and **Chance** uses integers from 0 to 100.
+**FX** uses the grid's effect labels, including B01–B08. The four
+**Slice** tabs use slice numbers 1–128. **Setup!B1** selects 8, 12, or
+16 as the grid size.
+
+Enter a value to replace that cell. Blank cells and omitted tables are
+skipped. Calculated formulas import their saved results. The import
+updates the working pattern's tables and grid size. Paths, kit, timing,
+locks and values outside the active area are preserved.
 
 ### Bursts
 
