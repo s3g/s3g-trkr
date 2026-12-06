@@ -9,7 +9,7 @@ final class VoicePatch {
     static final int BEND = 14, SWEEP = 15, RATIO = 16, INDEX = 17,
         FM_DECAY = 18, IMPACT = 19, NOISE = 20, NOISE_DECAY = 21;
     static final int FM = 0, RESON = 1, TABLE = 2, SYNTH_WORDS = 8;
-    static final String[] SYNTH_NAMES = {"FM", "RESON", "TABLE"};
+    static final String[] SYNTH_NAMES = {"FM", "RESON", "WAVETABLE"};
     static final int BODY = 22, RING = 23, DAMP = 24, BRIGHT = 25, STRIKE = 26,
         POSITION = 27, RES_NOISE = 28, STRETCH = 29;
     static final int BANK = 30, SHAPE = 31, SCAN = 32, SCAN_DECAY = 33, WT_BEND = 34,

@@ -51,9 +51,11 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     private final Handler ui = new Handler();
     private final ExecutorService files = Executors.newSingleThreadExecutor();
     private final int[] sampleGeneration = new int[Pattern.GROUPS];
+    private final int[] soundSelection = new int[Pattern.GROUPS];
     private final int[] sampleFrames = new int[Pattern.GROUPS];
     private final String[][] sampleCueNames = new String[Pattern.GROUPS][];
     private SliceEditor pendingSliceSave;
+    SoundBrowser soundBrowser;
     final String[] sampleName = {"", "", "", ""};
     final long[] readout = new long[Pattern.DISPLAY_WORDS];
     private final long[] scratch = new long[Pattern.DISPLAY_WORDS];
@@ -308,6 +310,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     void toggleLocksView() {
         if (song.active()) return;
+        if (soundBrowser != null) closeSoundBrowser();
         locksView = !locksView;
         if (locksView) {
             plane = 0;
@@ -671,6 +674,12 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     private void load(int g, Uri uri, boolean selected, boolean readCues, boolean changeMode, File owned) {
+        load(g, uri, selected, readCues, changeMode, owned, 0, null);
+    }
+
+    private void load(int g, Uri uri, boolean selected, boolean readCues, boolean changeMode, File owned,
+                      int soundChoice, Runnable ready) {
+        Pattern expected = pattern;
         int generation = ++sampleGeneration[g];
         files.execute(() -> {
             try {
@@ -696,7 +705,8 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                 if (sample == 0) throw new IOException("Sample could not be prepared");
                 String name = "file".equals(uri.getScheme()) ? new File(uri.getPath()).getName() : sampleTitle(uri);
                 ui.post(() -> {
-                    if (destroyed || generation != sampleGeneration[g]) {
+                    if (destroyed || generation != sampleGeneration[g]
+                            || (ready != null && (pattern != expected || soundSelection[g] != soundChoice || song.active()))) {
                         TrkrAudio.discardSample(sample);
                         deleteSharedSample(owned);
                         return;
@@ -713,11 +723,13 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                         if (changeMode) store.edit().putBoolean("wav.cues." + g, marked).apply();
                         invalidateControls();
                     }
+                    if (ready != null) ready.run();
                 });
             } catch (IOException | SecurityException failure) {
                 deleteSharedSample(owned);
                 ui.post(() -> {
-                    if (destroyed || generation != sampleGeneration[g]) return;
+                    if (destroyed || generation != sampleGeneration[g]
+                            || (ready != null && (pattern != expected || soundSelection[g] != soundChoice || song.active()))) return;
                     if (selected || changeMode) toast(failure.getMessage());
                     else {
                         sampleName[g] = "RELINK WAV";
@@ -821,26 +833,50 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         return "WAV LOADED";
     }
 
-    void chooseModel() {
-        int g = group;
-        dialog().setTitle("Model " + Pattern.PADS[g])
-            .setSingleChoiceItems(Pattern.MODELS, pattern.group(g, 0), (choice, index) -> {
-                pattern.setGroup(g, 0, index);
-                edited();
-                choice.dismiss();
-            }).setNegativeButton("Cancel", null).show();
+    void openSoundBrowser() {
+        releaseValueControls();
+        soundBrowser = new SoundBrowser(pattern, group, fileSlices(group));
+        invalidateControls();
     }
 
-    void chooseSynthesis() {
-        int g = group;
-        dialog().setTitle("Synthesis  ·  " + Pattern.PADS[g])
-            .setSingleChoiceItems(VoicePatch.SYNTH_NAMES, pattern.synth(g), (choice, index) -> {
-                pattern.setSynth(g, index);
-                envelopeFocus = 0;
-                envelopeEditing = false;
-                edited();
-                choice.dismiss();
-            }).setNegativeButton("Cancel", null).show();
+    void closeSoundBrowser() {
+        soundBrowser = null;
+        releaseValueControls();
+        invalidateControls();
+    }
+
+    void useBrowserSound() {
+        SoundBrowser selected = soundBrowser;
+        if (selected == null || selected.pattern != pattern || song.active()) {
+            closeSoundBrowser();
+            return;
+        }
+        int head = selected.head, engine = selected.engine, type = selected.type();
+        int choice = ++soundSelection[head];
+        SoundPresets.Preset preset = selected.selected();
+        Runnable apply = () -> {
+            SoundPresets.apply(pattern, head, engine, type, preset);
+            envelopeFocus = 0;
+            envelopeEditing = false;
+            edited();
+        };
+        if (engine == SoundPresets.SLICE && (type == 1) != fileSlices(head)) {
+            boolean cues = type == 1;
+            String source = store.getString("wav." + head, "");
+            if (cues && source.isEmpty()) {
+                toast("Load a WAV with cue markers first");
+                return;
+            }
+            closeSoundBrowser();
+            if (!source.isEmpty()) load(head, Uri.parse(source), false, cues, true, null, choice, apply);
+            else {
+                store.edit().putBoolean("wav.cues." + head, false).apply();
+                apply.run();
+            }
+        } else {
+            closeSoundBrowser();
+            apply.run();
+        }
     }
 
     void chooseMidiPort() {
@@ -1042,12 +1078,17 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         if (step != 0 && canEditWithStick()) startStickEdit(time);
     }
 
-    private void move(int dx, int dy, long time, boolean hat) {
-        if (time - lastMove < 45 && dx == lastDx && dy == lastDy && hat != lastWasHat) return;
+    private boolean duplicateDirection(int dx, int dy, long time, boolean hat) {
+        if (time - lastMove < 45 && dx == lastDx && dy == lastDy && hat != lastWasHat) return true;
         lastMove = time;
         lastDx = dx;
         lastDy = dy;
         lastWasHat = hat;
+        return false;
+    }
+
+    private void move(int dx, int dy, long time, boolean hat) {
+        if (duplicateDirection(dx, dy, time, hat)) return;
         if (l1Held && page != SONG) {
             adjust(dx - 5 * dy);
             return;
@@ -1067,6 +1108,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         boolean first = down && event.getRepeatCount() == 0;
         int code = event.getKeyCode();
+        if (soundBrowser != null && soundBrowserKey(event, down, first)) return true;
         int g = code == KeyEvent.KEYCODE_BUTTON_A ? 0 : code == KeyEvent.KEYCODE_BUTTON_B ? 1
             : code == KeyEvent.KEYCODE_BUTTON_X ? 2 : code == KeyEvent.KEYCODE_BUTTON_Y ? 3 : -1;
         if (g >= 0) {
@@ -1147,12 +1189,51 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         return motion(event) || super.dispatchGenericMotionEvent(event);
     }
 
+    private void browseDirection(int dx, int dy, long time, boolean hat) {
+        if (duplicateDirection(dx, dy, time, hat)) return;
+        soundBrowser.move(dx, dy);
+        invalidateControls();
+    }
+
+    private boolean soundBrowserKey(KeyEvent event, boolean down, boolean first) {
+        long time = event.getEventTime();
+        switch (event.getKeyCode()) {
+            case KeyEvent.KEYCODE_DPAD_LEFT: if (down) browseDirection(-1, 0, time, false); break;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: if (down) browseDirection(1, 0, time, false); break;
+            case KeyEvent.KEYCODE_DPAD_UP: if (down) browseDirection(0, -1, time, false); break;
+            case KeyEvent.KEYCODE_DPAD_DOWN: if (down) browseDirection(0, 1, time, false); break;
+            case KeyEvent.KEYCODE_BUTTON_L1:
+                if (first) { soundBrowser.cycleEngine(-1); invalidateControls(); }
+                break;
+            case KeyEvent.KEYCODE_BUTTON_R1:
+                if (first) { soundBrowser.cycleEngine(1); invalidateControls(); }
+                break;
+            case KeyEvent.KEYCODE_BUTTON_A:
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER: if (first) useBrowserSound(); break;
+            case KeyEvent.KEYCODE_BUTTON_B:
+            case KeyEvent.KEYCODE_BACK: if (!down) closeSoundBrowser(); break;
+            case KeyEvent.KEYCODE_BUTTON_X:
+            case KeyEvent.KEYCODE_BUTTON_Y:
+            case KeyEvent.KEYCODE_BUTTON_SELECT: break;
+            default: return false;
+        }
+        return true;
+    }
+
     private boolean motion(MotionEvent event) {
         if (!event.isFromSource(InputDevice.SOURCE_JOYSTICK) || event.getAction() != MotionEvent.ACTION_MOVE)
             return false;
-        stick(event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y), event.getEventTime());
         int dx = Math.round(event.getAxisValue(MotionEvent.AXIS_HAT_X));
         int dy = Math.round(event.getAxisValue(MotionEvent.AXIS_HAT_Y));
+        if (soundBrowser != null) {
+            if (dx != hatX && dx != 0) browseDirection(dx, 0, event.getEventTime(), true);
+            if (dy != hatY && dy != 0) browseDirection(0, dy, event.getEventTime(), true);
+            hatX = dx;
+            hatY = dy;
+            return true;
+        }
+        stick(event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y), event.getEventTime());
         if (page == SONG) {
             if (dy != hatY && dy != 0) song.moveCursor(song.cursor + dy);
             hatY = dy;

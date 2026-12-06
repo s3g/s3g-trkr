@@ -112,18 +112,28 @@ its MIDI note override separately for each engine. **AUDITION** plays the
 current engine through its configured output, even when the selected cell
 is a rest.
 
-In **SOUND**, the model selects the drum and its MIDI mapping. **SYNTH**
-chooses the synthesis family for the selected group. The kit retains each
-family's HIT controls independently for each model. Each model's amp and
-filter envelope, tuning and MIDI mapping are shared across families.
+In **SOUND**, tap **BROWSE** and choose **FM**, **RESON**, **WAVETABLE**,
+**SAMPLE**, or **SLICE**. The next filter shows drum types for the synths,
+one-shot, pitched or speed playback for SAMPLE, and equal divisions or
+WAV cue markers for SLICE. Choose **Default** or a named preset and tap
+**Use Sound**. **Keep settings** recalls the selected engine and type with
+its stored parameter values. On the controller, **L1/R1** selects the engine,
+left/right selects the next filter, up/down selects the preset, and
+**A/B** applies or cancels. WAV-based presets shape the WAV loaded on the head.
+
+Loaded sounds are editable in **ENV**. Synth families retain their HIT
+controls independently for each drum type. The amp and filter envelopes
+and tuning are shared across families for the same drum type. Presets leave
+the head's MIDI note override, output routing, levels, paths and locks in place.
 
 | Synthesis | HIT controls |
 | --- | --- |
 | FM | Pitch bend and sweep, FM ratio, index and decay, impact and noise. |
 | RESON | Eight Thru modal bodies, with ring time, damping, brightness, strike, position, noise and modal stretch. |
-| TABLE | Eight Thru WT Drum wave families, with shape, sweep through shapes, scan decay, pitch bend and time, impact and noise. |
+| WAVETABLE | Eight Thru WT Drum wave families, with shape, sweep through shapes, scan decay, pitch bend and time, impact and noise. |
 
-**EDIT FM**, **EDIT RESON**, or **EDIT TABLE** opens **ENV → HIT**.
+**EDIT SOUND** opens the relevant **ENV** page. For SLICE, use **ENV** for
+the sound and **SLICE EDIT** for the waveform and cue markers.
 Edits apply to the next hit. On **ENV**, drag
 a parameter box sideways or up and down. The D-pad moves focus between
 boxes. Press **Select** to adjust the focused box with the D-pad. Left/right
@@ -134,7 +144,7 @@ move one unit and up/down move ten. Press Select again to return to navigation.
 
 Tap **LOCKS** on the upper screen, then hold or tap a cell and edit an **ENV**
 parameter below. The lock applies to the selected head when it triggers at
-that cell. Amp and filter envelopes, tuning and FM, RESON and TABLE HIT
+that cell. Amp and filter envelopes, tuning and FM, RESON and WAVETABLE HIT
 parameters can be locked. A Burst keeps the lock values it started with.
 The **ALL** selector switches between lock abbreviations and values for
 the focused parameter. **PLAY CELL** auditions the selected hit while

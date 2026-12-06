@@ -25,6 +25,8 @@ final class TrkrView extends View {
     private static final String[] RATES = {"½×", "1×", "2×"};
     private static final String[] STEP_LABELS = {"1/8 STEP", "1/16 STEP", "1/32 STEP"};
     private static final String TABLE_CONTROLS = "D-PAD SELECT  ·  STICK EDIT  ·  L1 + D-PAD NUDGE";
+    private static final int BROWSER_ENGINE = 129, BROWSER_TYPE = 188, BROWSER_FILTER_HEIGHT = 36;
+    private static final int BROWSER_PRESETS = 245, BROWSER_ROW = 46;
     private final TrkrActivity owner;
     private final boolean upper;
     private final int touchSlopSquared;
@@ -283,6 +285,7 @@ final class TrkrView extends View {
         for (int i = 0; i < PAGES.length; ++i) {
             button(c, PAGES[i], 24 + i * TAB_STRIDE, 16, TAB_WIDTH, 44, owner.page == i);
         }
+        if (owner.soundBrowser != null) { drawSoundBrowser(c, owner.soundBrowser); return; }
         if (owner.page == TrkrActivity.SONG) { drawSong(c); return; }
         for (int i = 0; i < Pattern.GROUPS; ++i) {
             int x = 24 + i * 145;
@@ -327,27 +330,27 @@ final class TrkrView extends View {
                 break;
             case TrkrActivity.SOUND:
                 int model = p.group(g, 0);
-                button(c, Pattern.MODELS[model], 24, 135, 273, 54, false);
+                int soundEngine = SoundPresets.engine(p, g);
+                int soundType = SoundPresets.type(p, g, soundEngine, owner.fileSlices(g));
+                button(c, "BROWSE " + SoundPresets.ENGINES[soundEngine], 24, 135, 273, 54, false);
                 button(c, "OUT " + Pattern.OUTPUTS[p.group(g, 2) - 1], 316, 135, 275, 54, false);
                 button(c, "MIDI CH " + (p.group(g, 3) + 1), 24, 204, 273, 52, false);
                 button(c, "MODE " + Pattern.MODES[p.group(g, 4)], 316, 204, 275, 52, false);
                 button(c, "LOAD WAV", 24, 275, 175, 52, false);
                 button(c, "MIDI PORT", 220, 275, 175, 52, false);
-                if (model == 7) button(c, "SLICE EDIT", 416, 275, 175, 52, false);
-                if (model < VoicePatch.SYNTHS)
-                    button(c, "SYNTH " + VoicePatch.SYNTH_NAMES[p.synth(g)], 416, 275, 175, 52, false);
+                button(c, model == Pattern.SLICE_MODEL ? "SLICE EDIT" : "EDIT SOUND", 416, 275, 175, 52, false);
                 String drums = p.voice(g, model, VoicePatch.NOTE) < 0 ? "GM NOTE " : "MIDI NOTE ";
                 if (p.slices(g)) text(c, "S01 → MIDI 48", 30, 370, 15, DIM);
                 else button(c, drums + p.drumNote(g), 24, 340, 175, 48, false);
                 button(c, "AUDITION", 220, 340, 175, 48, false);
                 if (model == 7) button(c, owner.fileSlices(g) ? "MAP FILE" : "MAP EQUAL", 416, 340, 175, 48, false);
-                if (model < VoicePatch.SYNTHS)
-                    button(c, "EDIT " + VoicePatch.SYNTH_NAMES[p.synth(g)], 416, 340, 175, 48, false);
                 if (model == 7 && !owner.fileSlices(g))
                     button(c, "COUNT " + p.group(g, 5), 416, 401, 175, 46, false);
-                text(c, crop(owner.sampleName[g].isEmpty() ? "NO WAV" : owner.sampleName[g], model == 7 ? 35 : 43),
-                    24, 419, 17, TEXT);
-                text(c, crop(owner.audio.midi.name, model == 7 ? 35 : 43), 24, 447, 17, DIM);
+                String activeSound = SoundPresets.types(soundEngine)[soundType] + "  ·  "
+                    + SoundPresets.name(p, g, soundEngine, soundType);
+                text(c, crop(activeSound, 36), 24, 419, 17, COLORS[g]);
+                String media = model < VoicePatch.SYNTHS ? "" : (owner.sampleName[g].isEmpty() ? "NO WAV" : owner.sampleName[g]) + "  ·  ";
+                text(c, crop(media + owner.audio.midi.name, model == 7 ? 38 : 52), 24, 447, 15, DIM);
                 break;
             case TrkrActivity.ENVELOPE:
                 drawEnvelope(c, p, g);
@@ -357,6 +360,40 @@ final class TrkrView extends View {
                 break;
         }
         button(c, owner.audio.playing ? "PAUSE" : "PLAY", 24, 475, 567, 48, true);
+    }
+
+    private void drawSoundBrowser(Canvas c, SoundBrowser browser) {
+        text(c, "SOUND  ·  " + Pattern.PADS[browser.head], 24, 96, 24, COLORS[browser.head]);
+        text(c, "ENGINE", 24, 122, 13, DIM);
+        soundFilters(c, SoundPresets.ENGINES, browser.engine, BROWSER_ENGINE);
+        text(c, browser.engine == SoundPresets.SAMPLE ? "PLAYBACK" : browser.engine == SoundPresets.SLICE
+            ? "SLICE MAP" : "DRUM TYPE", 24, 181, 13, DIM);
+        soundFilters(c, browser.types(), browser.type(), BROWSER_TYPE);
+        text(c, "PRESET", 24, 240, 13, DIM);
+        SoundPresets.Preset[] presets = browser.presets();
+        for (int i = 0; i <= presets.length; ++i) {
+            boolean selected = i == browser.cursor;
+            int y = BROWSER_PRESETS + BROWSER_ROW * i;
+            fill(c, 24, y, 567, BROWSER_ROW - 4, selected ? HIT : PANEL);
+            String name = i == 0 ? "Keep settings" : presets[i - 1].name;
+            String detail = i == 0 ? "Use this engine's stored settings" : presets[i - 1].detail;
+            text(c, name, 36, y + 27, 17, selected ? BACK : TEXT);
+            text(c, detail, 233, y + 27, 13, selected ? BACK : DIM);
+        }
+        text(c, "L1/R1 ENGINE  ·  ←→ FILTER  ·  ↑↓ PRESET", 24, 462, 13, DIM);
+        button(c, "CANCEL", 24, 475, 175, 48, false);
+        button(c, "USE SOUND", 220, 475, 371, 48, true);
+    }
+
+    private void soundFilters(Canvas c, String[] labels, int selected, int y) {
+        int stride = 567 / labels.length;
+        for (int i = 0; i < labels.length; ++i)
+            button(c, labels[i], 24 + i * stride, y, stride - 5, BROWSER_FILTER_HEIGHT, i == selected);
+    }
+
+    private static int soundFilterAt(float x, int count) {
+        int stride = 567 / count, index = (int) (x - 24) / stride;
+        return index < count && x - 24 - index * stride < stride - 5 ? index : -1;
     }
 
     private void drawSong(Canvas c) {
@@ -1006,12 +1043,14 @@ final class TrkrView extends View {
         if (y >= 16 && y < 60) {
             int tab = (int) (x - 24) / TAB_STRIDE;
             if (owner.song.active() || x - 24 - tab * TAB_STRIDE >= TAB_WIDTH) return;
+            if (owner.soundBrowser != null) owner.closeSoundBrowser();
             owner.page = tab;
             if (owner.page != TrkrActivity.ENVELOPE) owner.locksView = false;
             owner.envelopeEditing = false;
             owner.invalidateControls();
             return;
         }
+        if (owner.soundBrowser != null) { tapSoundBrowser(x, y, owner.soundBrowser); return; }
         if (owner.page == TrkrActivity.SONG) { tapSong(x, y); return; }
         if (y >= 66 && y < 114) {
             owner.group = (int) (x - 24) / 145;
@@ -1065,7 +1104,7 @@ final class TrkrView extends View {
             else return;
         } else if (owner.page == TrkrActivity.SOUND) {
             if (y >= 135 && y < 189) {
-                if (x < 297) { owner.chooseModel(); return; }
+                if (x < 297) { owner.openSoundBrowser(); return; }
                 if (x >= 316) p.setGroup(g, 2, p.group(g, 2) % 3 + 1);
                 else return;
             } else if (y >= 204 && y < 256) {
@@ -1076,18 +1115,17 @@ final class TrkrView extends View {
                 if (x < 199) { owner.loadSample(); return; }
                 if (x >= 220 && x < 395) { owner.chooseMidiPort(); return; }
                 if (x >= 416 && p.group(g, 0) == 7) { owner.editSlices(); return; }
-                if (x >= 416 && p.group(g, 0) < VoicePatch.SYNTHS) { owner.chooseSynthesis(); return; }
-                else return;
+                if (x >= 416) {
+                    owner.page = TrkrActivity.ENVELOPE;
+                    owner.selectEnvelopeMode(p.group(g, 0) < VoicePatch.SYNTHS ? 2 : 0);
+                    owner.invalidateControls();
+                }
+                return;
             } else if (y >= 340 && y < 388) {
                 if (x < 199 && !p.slices(g)) owner.chooseVoiceField(VoicePatch.NOTE);
                 else if (x < 199) return;
                 else if (x >= 220 && x < 395) owner.audio.auditionEngine(g);
                 else if (x >= 416 && p.group(g, 0) == 7) owner.toggleFileSlices();
-                else if (x >= 416 && p.group(g, 0) < VoicePatch.SYNTHS) {
-                    owner.page = TrkrActivity.ENVELOPE;
-                    owner.selectEnvelopeMode(2);
-                    owner.invalidateControls();
-                }
                 return;
             } else if (y >= 401 && y < 447 && x >= 416 && p.group(g, 0) == 7 && !owner.fileSlices(g)) {
                 owner.chooseEqualSliceCount();
@@ -1098,6 +1136,23 @@ final class TrkrView extends View {
             return;
         }
         owner.edited();
+    }
+
+    private void tapSoundBrowser(float x, float y, SoundBrowser browser) {
+        if (y >= BROWSER_ENGINE && y < BROWSER_ENGINE + BROWSER_FILTER_HEIGHT) {
+            int engine = soundFilterAt(x, SoundPresets.ENGINES.length);
+            if (engine >= 0) browser.selectEngine(engine);
+        } else if (y >= BROWSER_TYPE && y < BROWSER_TYPE + BROWSER_FILTER_HEIGHT) {
+            int type = soundFilterAt(x, browser.types().length);
+            if (type >= 0) browser.selectType(type);
+        } else if (y >= BROWSER_PRESETS && y < BROWSER_PRESETS + BROWSER_ROW * (browser.presets().length + 1)) {
+            int row = (int) (y - BROWSER_PRESETS);
+            if (row % BROWSER_ROW < BROWSER_ROW - 4) browser.cursor = row / BROWSER_ROW;
+        } else if (y >= 475 && y < 523) {
+            if (x < 199) owner.closeSoundBrowser();
+            else if (x >= 220) owner.useBrowserSound();
+        }
+        owner.invalidateControls();
     }
 
     private void tapRhythm(float x, float y) {
