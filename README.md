@@ -223,6 +223,11 @@ shown on the Thor. The helper opens the browser at
 `http://127.0.0.1:8766/`. It also accepts `--serial` to select your Thor
 when multiple Android devices are attached.
 
+On macOS, run `python3 scripts/usb-share.py --install` once with the Thor
+connected. The Mac restores the USB forward automatically while you are
+signed in. Enable sharing on the Thor and open the same browser address.
+Allow a few seconds after reconnecting the USB cable.
+
 Download a complete song backup, the saved pattern bank, or the original
 WAV assigned to any head. WAV downloads and uploads preserve existing cue
 markers. **Choose files** sends one or more `.trkr`, `.trkrpack`,
@@ -236,8 +241,9 @@ WAV or follow the archive import prompt. If the inbox contains WAVs,
 opens the Android file picker. Received files stay in the inbox until
 discarded or sharing stops. **Clear inbox** frees space while keeping
 loaded samples and imported projects. Use **Stop sharing** to end the
-session, and `python3 scripts/usb-share.py --close` to remove the ADB
-forwarding rule from your computer.
+session. Use `python3 scripts/usb-share.py --uninstall` to turn off automatic
+forwarding on macOS, then `python3 scripts/usb-share.py --close` to remove
+the current ADB forwarding rule from your computer.
 
 ### Table spreadsheets
 
