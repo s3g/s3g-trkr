@@ -90,7 +90,7 @@ final class TrkrView extends View {
         if (upper) {
             cellInk.setTypeface(Typeface.createFromAsset(context.getAssets(), "fonts/IBMPlexMono-Medium.ttf"));
             cellInk.setTextAlign(Paint.Align.CENTER);
-            titleInk.setTypeface(Typeface.createFromAsset(context.getAssets(), "fonts/IBMPlexMono-Italic.ttf"));
+            titleInk.setTypeface(Typeface.createFromAsset(context.getAssets(), "fonts/IBMPlexMono-Regular.ttf"));
             titleInk.setColor(TEXT);
             titleInk.setTextSize(32);
         }

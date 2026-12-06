@@ -207,7 +207,7 @@ engine assigned to that group at the time of upgrade. WAV references use
 Android's document permissions.
 
 Grid values use IBM Plex Mono Medium, also used in s3g Tracker. The
-top-screen title uses IBM Plex Mono Italic. The fonts ship with their
+top-screen title uses IBM Plex Mono Regular. The fonts ship with their
 [SIL Open Font License](assets/fonts/OFL.txt).
 
 ## Patterns and songs
