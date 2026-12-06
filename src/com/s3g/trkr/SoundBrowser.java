@@ -6,6 +6,7 @@ final class SoundBrowser {
     static final int VISIBLE_ROWS = 4;
     final Pattern pattern;
     final int head;
+    private final int activeEngine, activeType;
     private final int[] filters = new int[SoundPresets.ENGINES.length];
     private final BiFunction<Integer, Integer, SoundPresets.Preset[]> options;
     private SoundPresets.Preset[] presets;
@@ -13,18 +14,26 @@ final class SoundBrowser {
     int engine, cursor;
     boolean autoplay;
 
-    SoundBrowser(Pattern pattern, int head, boolean fileCues, boolean autoplay,
+    SoundBrowser(Pattern pattern, int head, boolean fileCues, int activeType, boolean autoplay,
                  BiFunction<Integer, Integer, SoundPresets.Preset[]> options) {
         this.pattern = pattern;
         this.head = head;
+        this.activeType = activeType;
         this.autoplay = autoplay;
         this.options = options;
-        engine = SoundPresets.engine(pattern, head);
+        activeEngine = engine = SoundPresets.engine(pattern, head);
         for (int i = 0; i < filters.length; ++i) filters[i] = SoundPresets.type(pattern, head, i, fileCues);
+        filters[engine] = activeType;
         refresh();
     }
 
     int type() { return filters[engine]; }
+    int soundType() {
+        int model = pattern.group(head, 0);
+        if (cursor == 0 && engine == activeEngine && type() == activeType
+                && engine < SoundPresets.SAMPLE && model < VoicePatch.SYNTHS) return model;
+        return type();
+    }
     String[] types() { return SoundPresets.types(engine); }
     SoundPresets.Preset preset(int row) { return row == 0 ? null : presets[row - 1]; }
     SoundPresets.Preset selected() { return preset(cursor); }

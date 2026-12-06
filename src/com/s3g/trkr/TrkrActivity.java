@@ -25,8 +25,11 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.Spinner;
+import android.widget.TextView;
 import android.widget.Toast;
 import java.io.File;
 import java.io.IOException;
@@ -58,6 +61,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     private final int[] sampleCueEnd = new int[Pattern.GROUPS];
     private final String[][] sampleCueNames = new String[Pattern.GROUPS][];
     private SliceEditor pendingSliceSave;
+    private AlertDialog presetPrompt;
     SoundBrowser soundBrowser;
     SoundLibrary sounds;
     final String[] sampleName = {"", "", "", ""};
@@ -845,7 +849,10 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     void openSoundBrowser() {
         releaseValueControls();
-        soundBrowser = new SoundBrowser(pattern, group, fileSlices(group),
+        boolean cues = fileSlices(group);
+        int engine = SoundPresets.engine(pattern, group);
+        int type = sounds.active(pattern, group, engine, cues).type;
+        soundBrowser = new SoundBrowser(pattern, group, cues, type,
             store.getBoolean("sound.autoplay", false), sounds::options);
         soundBrowserChanged(true);
     }
@@ -880,7 +887,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     void auditionBrowser(boolean manual) {
         SoundBrowser browser = soundBrowser;
         if (browser == null || browser.pattern != pattern) return;
-        int head = browser.head, engine = browser.engine, type = browser.type();
+        int head = browser.head, engine = browser.engine, type = browser.soundType();
         int cueEnd = engine == SoundPresets.SLICE && type == 1 ? sampleCueEnd[head] : 0;
         boolean missingWav = engine >= SoundPresets.SAMPLE && sampleFrames[head] == 0;
         boolean missingCues = engine == SoundPresets.SLICE && type == 1 && cueEnd == 0;
@@ -893,19 +900,49 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     void saveSoundPreset() {
-        if (editingLocks() || song.active()) return;
+        if (editingLocks() || song.active() || presetPrompt != null) return;
         int head = group, engine = SoundPresets.engine(pattern, head);
-        int type = SoundPresets.type(pattern, head, engine, fileSlices(head));
+        int currentType = sounds.active(pattern, head, engine, fileSlices(head)).type;
         Pattern source = new Pattern(pattern);
         EditText entry = new EditText(this);
         entry.setSingleLine();
         entry.setFilters(new InputFilter[]{new InputFilter.LengthFilter(SoundLibrary.NAME_LENGTH)});
         entry.setHint("Preset name");
-        String category = SoundPresets.ENGINES[engine] + "  ·  " + SoundPresets.types(engine)[type];
-        AlertDialog prompt = dialog().setTitle("Save preset").setMessage(category).setView(entry)
+        String[] types = SoundPresets.types(engine);
+        String engineName = SoundPresets.ENGINES[engine];
+        Spinner categoryPicker = new Spinner(this, Spinner.MODE_DIALOG);
+        LinearLayout fields = new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        int inset = Math.round(24 * getResources().getDisplayMetrics().density);
+        fields.setPadding(inset, 0, inset, 0);
+        fields.addView(entry);
+        if (engine < SoundPresets.SAMPLE) {
+            LinearLayout categoryRow = new LinearLayout(this);
+            categoryRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            TextView label = new TextView(this);
+            label.setText("Category");
+            categoryPicker.setId(View.generateViewId());
+            categoryPicker.setPrompt("Category");
+            label.setLabelFor(categoryPicker.getId());
+            categoryRow.addView(label);
+            ArrayAdapter<String> choices = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, types);
+            choices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            categoryPicker.setAdapter(choices);
+            categoryPicker.setSelection(currentType);
+            LinearLayout.LayoutParams categoryParams = new LinearLayout.LayoutParams(0, -2, 1);
+            categoryParams.setMarginStart(inset / 2);
+            categoryRow.addView(categoryPicker, categoryParams);
+            fields.addView(categoryRow);
+        }
+        String engineLabel = engine < SoundPresets.SAMPLE ? engineName : engineName + "  ·  " + types[currentType];
+        AlertDialog prompt = dialog().setTitle("Save preset").setMessage(engineLabel).setView(fields)
             .setPositiveButton("Save", null).setNegativeButton("Cancel", null).create();
+        presetPrompt = prompt;
+        prompt.setOnDismissListener(closed -> presetPrompt = null);
         prompt.show();
         prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            int type = engine < SoundPresets.SAMPLE ? categoryPicker.getSelectedItemPosition() : currentType;
+            String category = engineName + "  ·  " + types[type];
             String name = SoundLibrary.cleanName(entry.getText().toString());
             if (name.isEmpty() || SoundLibrary.reserved(name, engine, type)) {
                 entry.setError(name.isEmpty() ? "Enter a preset name" : "Choose a name for your preset");
@@ -914,7 +951,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             Runnable save = () -> {
                 sounds.save(name, source, head, engine, type);
                 prompt.dismiss();
-                toast("Saved " + name);
+                toast("Saved " + name + " in " + types[type]);
                 invalidateControls();
             };
             if (sounds.contains(name, engine, type))
@@ -931,7 +968,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             closeSoundBrowser();
             return;
         }
-        int head = selected.head, engine = selected.engine, type = selected.type();
+        int head = selected.head, engine = selected.engine, type = selected.soundType();
         int choice = ++soundSelection[head];
         SoundPresets.Preset preset = selected.selected();
         Runnable apply = () -> {

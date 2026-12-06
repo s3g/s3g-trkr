@@ -9,10 +9,17 @@ import org.json.JSONException;
 
 final class SoundLibrary {
     static final int NAME_LENGTH = 28;
+    private static final int PATCH_WORDS = VoicePatch.WORDS + VoicePatch.SYNTH_WORDS;
     private final SharedPreferences store;
     private final HashMap<String, List<SoundPresets.Preset>> categories = new HashMap<>();
 
     SoundLibrary(SharedPreferences store) { this.store = store; }
+
+    static final class Selection {
+        final int type;
+        final String name;
+        Selection(int type, String name) { this.type = type; this.name = name; }
+    }
 
     private static String key(int engine, int type) { return "preset.v1." + engine + "." + type; }
 
@@ -25,12 +32,14 @@ final class SoundLibrary {
                 JSONArray rows = new JSONArray(store.getString(key, "[]"));
                 for (int i = 0; i < rows.length(); ++i) {
                     JSONArray row = rows.optJSONArray(i);
-                    if (row == null || row.length() != 2 + VoicePatch.WORDS + VoicePatch.SYNTH_WORDS) continue;
+                    if (row == null || row.length() != 2 + PATCH_WORDS && row.length() != 3 + PATCH_WORDS) continue;
                     String name = cleanName(row.optString(0, ""));
                     if (name.isEmpty() || name.length() > NAME_LENGTH || reserved(name, engine, type)) continue;
-                    int[] words = new int[VoicePatch.WORDS + VoicePatch.SYNTH_WORDS];
+                    int[] words = new int[PATCH_WORDS];
                     for (int j = 0; j < words.length; ++j) words[j] = row.optInt(j + 2, Integer.MIN_VALUE);
-                    SoundPresets.Preset preset = SoundPresets.userPreset(name, engine, type, row.optInt(1, -1), words);
+                    // Older rows use the category's original voicing.
+                    int model = row.length() == 2 + PATCH_WORDS ? SoundPresets.model(engine, type) : row.optInt(2 + PATCH_WORDS, -1);
+                    SoundPresets.Preset preset = SoundPresets.userPreset(name, engine, type, row.optInt(1, -1), model, words);
                     if (preset != null) result.add(preset);
                 }
             } catch (JSONException malformed) {
@@ -62,23 +71,44 @@ final class SoundLibrary {
         return all;
     }
 
-    String name(Pattern pattern, int head, int engine, int type) {
+    private SoundPresets.Preset userMatch(Pattern pattern, int head, int engine, int type) {
         for (SoundPresets.Preset preset : read(engine, type))
-            if (preset.matches(pattern, head, engine, SoundPresets.model(engine, type))) return preset.name;
-        return SoundPresets.name(pattern, head, engine, type);
+            if (preset.matches(pattern, head, engine, preset.voicing)) return preset;
+        return null;
+    }
+
+    Selection active(Pattern pattern, int head, int engine, boolean fileCues) {
+        int type = SoundPresets.type(pattern, head, engine, fileCues);
+        SoundPresets.Preset preset = userMatch(pattern, head, engine, type);
+        if (preset != null) return new Selection(type, preset.name);
+        if (engine < SoundPresets.SAMPLE) {
+            int categories = SoundPresets.types(engine).length;
+            for (int i = 0; i < categories; ++i) {
+                if (i == type) continue;
+                preset = userMatch(pattern, head, engine, i);
+                if (preset != null) return new Selection(i, preset.name);
+            }
+            for (int i = VoicePatch.SYNTHS; i < categories; ++i) {
+                preset = SoundPresets.factoryMatch(pattern, head, engine, i);
+                if (preset != null) return new Selection(i, preset.name);
+            }
+        }
+        return new Selection(type, SoundPresets.name(pattern, head, engine, type));
     }
 
     void save(String name, Pattern pattern, int head, int engine, int type) {
         int count = engine == SoundPresets.SLICE && type == 0 ? pattern.group(head, 5) : 0;
-        SoundPresets.Preset current = SoundPresets.userPreset(name, engine, type, count,
-            SoundPresets.voiceValues(pattern, head, engine, type, null));
+        int model = pattern.group(head, 0);
+        SoundPresets.Preset current = SoundPresets.userPreset(name, engine, type, count, model,
+            SoundPresets.patchWords(pattern, head, engine, model, null));
         List<SoundPresets.Preset> saved = read(engine, type);
         saved.removeIf(preset -> preset.name.equalsIgnoreCase(name));
         saved.add(0, current);
         JSONArray rows = new JSONArray();
         for (SoundPresets.Preset preset : saved) {
             JSONArray row = new JSONArray().put(preset.name).put(preset.sliceCount);
-            for (int word : SoundPresets.voiceValues(pattern, head, engine, type, preset)) row.put(word);
+            for (int word : SoundPresets.patchWords(pattern, head, engine, preset.voicing, preset)) row.put(word);
+            if (preset.voicing != SoundPresets.model(engine, type)) row.put(preset.voicing);
             rows.put(row);
         }
         store.edit().putString(key(engine, type), rows.toString()).apply();

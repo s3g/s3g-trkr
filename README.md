@@ -73,7 +73,7 @@ the stored pitch and **SPEED** displays its playback ratio. All three show
 - Every drag captures the time between cell visits and the final release.
   **HEAD** shows the same path as two timelines. At **1×**, **STRAIGHT**
   advances one cell per sixteenth note on every moving head. A four-cell
-  path takes one beat and an eight-cell path takes two. **WARP** fits the
+  path takes one beat and an eight-cell path takes two. **DRAWN** fits the
   finger's relative timing to that path's own loop length. Tap either
   timeline to switch timing. The bright marker follows the current visit.
 - Each head's **RATE** changes its step length to an eighth, sixteenth, or
@@ -113,8 +113,9 @@ current engine through its configured output, even when the selected cell
 is a rest.
 
 In **ENGINE**, tap **BROWSE** and choose **FM**, **RESON**, **WAVETABLE**,
-**SAMPLE**, or **SLICE**. The next filter shows drum types for the synths,
-one-shot, pitched or speed playback for SAMPLE, and equal divisions or
+**SAMPLE**, or **SLICE**. Synth presets are filed under **KICK**, **SNARE**,
+**HAT**, **METAL**, **TOM**, **CLAP**, **PERC**, and **MISC**. The next filter
+shows one-shot, pitched or speed playback for SAMPLE, and equal divisions or
 WAV cue markers for SLICE. Choose **Default** or a named preset and tap
 **Use Sound**. Swipe the list or use its arrows to see more presets.
 **Keep settings** recalls the selected engine and type with its stored
@@ -144,9 +145,11 @@ a parameter box sideways or up and down. The D-pad moves focus between
 boxes. Press **Select** to adjust the focused box with the D-pad. Left/right
 move one unit and up/down move ten. Press Select again to return to navigation.
 **RESET** restores the focused value's factory setting. Tap **SAVE PRESET**
-to name the base sound and add it to the current engine and filter in the
-browser. The preset library is local to TRKR. SAMPLE and SLICE presets save
-parameter settings, and equal SLICE presets also save the slice count.
+to name the base sound. The **Category** picker files a synth preset anywhere
+within its engine and keeps the original voicing, including its General MIDI
+default. SAMPLE and SLICE presets stay in their playback or slice-map filter.
+Their presets save parameter settings, and equal SLICE presets also save the
+slice count. The preset library is local to TRKR.
 
 ### Trig locks
 

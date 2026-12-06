@@ -17,7 +17,7 @@ public final class SoundPresetsTest {
         source.setVoice(0, 0, VoicePatch.NOTE, 61);
         source.setVoiceLock(0, 0, VoicePatch.CUTOFF, 2450);
         int[] original = source.values.clone();
-        SoundBrowser browser = new SoundBrowser(source, 0, false, false, SoundPresets::options);
+        SoundBrowser browser = new SoundBrowser(source, 0, false, 0, false, SoundPresets::options);
         browser.cycleEngine(1);
         browser.move(1, 0);
         browser.move(0, 1);
@@ -61,16 +61,25 @@ public final class SoundPresetsTest {
             && SoundPresets.name(source, 0, VoicePatch.RESON, 0).equals("Edited"),
             "keeping stored settings preserves custom parameter values");
         source.setVoice(0, 0, VoicePatch.RING, 639);
-        int[] captured = SoundPresets.voiceValues(source, 0, VoicePatch.RESON, 0, null);
-        SoundPresets.Preset user = SoundPresets.userPreset("Deep Pocket", VoicePatch.RESON, 0, 0, captured);
+        int[] captured = SoundPresets.patchWords(source, 0, VoicePatch.RESON, 0, null);
+        int perc = 6, misc = 7;
+        SoundPresets.Preset user = SoundPresets.userPreset("Deep Pocket", VoicePatch.RESON, perc, 0, 0, captured);
         check(user != null, "an edited patch can be captured");
         Pattern target = new Pattern(GridMigrationTest.store(new HashMap<>()));
-        SoundPresets.apply(target, 2, VoicePatch.RESON, 0, user);
+        int[] preview = SoundPresets.preview(target, 2, VoicePatch.RESON, perc, user, 0);
+        check(preview[1] == 0, "a reclassified preset previews with its original kick voicing");
+        SoundPresets.apply(target, 2, VoicePatch.RESON, perc, user);
         check(target.voice(2, 0, VoicePatch.ATTACK) == 129 && target.voice(2, 0, VoicePatch.RING) == 639,
             "a named patch restores both envelope and HIT values on a different head");
+        check(target.group(2, 0) == 0 && target.drumNote(2) == 36, "the destination category does not change the sound or GM default");
         check(target.voice(2, 0, VoicePatch.NOTE) == -1, "a user preset leaves the other head's MIDI note alone");
-        int[] slice = SoundPresets.voiceValues(source, 0, SoundPresets.SLICE, 0, null);
-        SoundPresets.Preset cuts = SoundPresets.userPreset("Eleven", SoundPresets.SLICE, 0, 11, slice);
+        SoundBrowser reclassified = new SoundBrowser(target, 2, false, 1, false, SoundPresets::options);
+        check(reclassified.type() == 1 && reclassified.soundType() == 0,
+            "Keep settings in the active Snare category retains the reclassified kick voicing");
+        SoundPresets.apply(target, 2, VoicePatch.RESON, misc, null);
+        check(target.group(2, 0) == 0 && target.voice(2, 0, VoicePatch.RING) == 639, "Keep settings in Misc keeps the current voicing");
+        int[] slice = SoundPresets.patchWords(source, 0, SoundPresets.SLICE, Pattern.SLICE_MODEL, null);
+        SoundPresets.Preset cuts = SoundPresets.userPreset("Eleven", SoundPresets.SLICE, 0, 11, Pattern.SLICE_MODEL, slice);
         check(cuts != null && SoundPresets.preview(source, 0, SoundPresets.SLICE, 0, cuts, 0)[4] == 11,
             "equal slicing uses a saved count even before applying the preset");
         System.out.println("TRKR sound browser filters, preset ranges, recall and routing passed");

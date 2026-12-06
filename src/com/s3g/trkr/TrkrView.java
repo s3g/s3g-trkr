@@ -336,7 +336,7 @@ final class TrkrView extends View {
             case TrkrActivity.ENGINE:
                 int model = p.group(g, 0);
                 int soundEngine = SoundPresets.engine(p, g);
-                int soundType = SoundPresets.type(p, g, soundEngine, owner.fileSlices(g));
+                SoundLibrary.Selection sound = owner.sounds.active(p, g, soundEngine, owner.fileSlices(g));
                 button(c, "BROWSE", 24, 135, 273, 54, false);
                 button(c, "OUT " + Pattern.OUTPUTS[p.group(g, 2) - 1], 316, 135, 275, 54, false);
                 button(c, "MIDI CH " + (p.group(g, 3) + 1), 24, 204, 273, 52, false);
@@ -351,9 +351,9 @@ final class TrkrView extends View {
                 if (model == 7) button(c, owner.fileSlices(g) ? "MAP FILE" : "MAP EQUAL", 416, 340, 175, 48, false);
                 if (model == 7 && !owner.fileSlices(g))
                     button(c, "COUNT " + p.group(g, 5), 416, 401, 175, 46, false);
-                String category = SoundPresets.ENGINES[soundEngine] + "  ·  " + SoundPresets.types(soundEngine)[soundType];
+                String category = SoundPresets.ENGINES[soundEngine] + "  ·  " + SoundPresets.types(soundEngine)[sound.type];
                 text(c, category, 24, 411, 14, DIM);
-                text(c, crop(owner.sounds.name(p, g, soundEngine, soundType), 36), 24, 437, 17, COLORS[g]);
+                text(c, crop(sound.name, 36), 24, 437, 17, COLORS[g]);
                 String media = model < VoicePatch.SYNTHS ? "" : (owner.sampleName[g].isEmpty() ? "NO WAV" : owner.sampleName[g]) + "  ·  ";
                 text(c, crop(media + owner.audio.midi.name, 52), 24, 459, 13, DIM);
                 break;
@@ -492,7 +492,7 @@ final class TrkrView extends View {
         for (int mode = 0; mode < 2; ++mode) {
             int y = 377 + mode * 43;
             boolean active = straight == (mode == 0);
-            button(c, mode == 0 ? "STRAIGHT" : "WARP", 24, y, 122, 38, active);
+            button(c, mode == 0 ? "STRAIGHT" : "DRAWN", 24, y, 122, 38, active);
             int x = 160, width = 430;
             fill(c, x, y, width, 38, PANEL);
             fill(c, x, y + 29, width, 1, LINE);

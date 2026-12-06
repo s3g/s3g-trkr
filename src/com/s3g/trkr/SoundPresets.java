@@ -6,7 +6,8 @@ import static com.s3g.trkr.VoicePatch.*;
 final class SoundPresets {
     static final int SAMPLE = 3, SLICE = 4, SAMPLE_MODEL = 6;
     static final String[] ENGINES = {SYNTH_NAMES[FM], SYNTH_NAMES[RESON], SYNTH_NAMES[TABLE], "SAMPLE", "SLICE"};
-    private static final String[] DRUM_TYPES = {"KICK", "SNARE", "HAT", "METAL", "TOM", "CLAP"};
+    private static final String[] DRUM_TYPES = {"KICK", "SNARE", "HAT", "METAL", "TOM", "CLAP", "PERC", "MISC"};
+    private static final int[] DRUM_MODELS = {0, 1, 2, 3, 4, 5, 3, 5};
     private static final String[] SAMPLE_TYPES = {"ONE-SHOT", "PITCHED", "SPEED"};
     private static final String[] SLICE_TYPES = {"EQUAL", "WAV CUES"};
     private static final int[] SAMPLE_MODES = {2, 0, 1};
@@ -62,7 +63,31 @@ final class SoundPresets {
                 preset("Tape Hands", "Darker clap with a longer tail", CUTOFF, 2380, NOISE_DECAY, 340, NOISE, 86, RELEASE, 175,
                     DECAY, 225),
                 preset("Bright Stack", "Wide noise and a hard front", CUTOFF, 10500, INDEX, 190, IMPACT, 67, NOISE, 98,
-                    DECAY, 165))
+                    DECAY, 165)),
+            {
+                preset("Default", "Dry pitched strike", DECAY, 104, GATE, 130, INDEX, 110,
+                    NOISE, 11),
+                preset("Wood Block", "Short hollow knock", RATIO, 242, INDEX, 154, DECAY, 66,
+                    GATE, 89, CUTOFF, 3100),
+                preset("Cowbell", "Steady metallic pitch", TUNE, 7, RATIO, 140, INDEX, 212,
+                    DECAY, 219, GATE, 247),
+                preset("Seed Shaker", "Grainy noise and a tight tail", NOISE, 96, NOISE_DECAY, 169, DECAY, 104,
+                    CUTOFF, 7000),
+                preset("Low Log", "Low pitched knock", TUNE, -11, BEND, 15, SWEEP, 44,
+                    DECAY, 116, IMPACT, 42)
+            },
+            {
+                preset("Default", "Short textured accent", RATIO, 735, INDEX, 400, DECAY, 84,
+                    GATE, 107),
+                preset("Arc Snap", "Bright click with a falling tone", BEND, 38, SWEEP, 49, IMPACT, 86,
+                    NOISE, 48),
+                preset("Broken Radio", "Midrange noise and sidebands", CUTOFF, 2900, RATIO, 960, INDEX, 523,
+                    NOISE, 84),
+                preset("Soft Drop", "Slow bend and a quiet front", BEND, 25, SWEEP, 250, DECAY, 340,
+                    GATE, 430, IMPACT, 5),
+                preset("Pin Arc", "High, sharp sidebands", TUNE, 10, RATIO, 574, INDEX, 460,
+                    DECAY, 53, GATE, 82)
+            }
         },
         {
             withDefault(preset("Floor Cavity", "Low, ringing shell", TUNE, -6, DECAY, 480, GATE, 490,
@@ -112,7 +137,31 @@ final class SoundPresets {
                 preset("Slap Room", "Long, loose clap shell", RING, 475, DAMP, 44, STRIKE, 58, RES_NOISE, 96,
                     DECAY, 300, GATE, 365),
                 preset("Thin Hands", "Bright strike with little body", BODY, 5, BRIGHT, 95, DAMP, 87, RING, 107,
-                    RES_NOISE, 94))
+                    RES_NOISE, 94)),
+            {
+                preset("Default", "Short pitched resonator", BODY, 3, RING, 210, DAMP, 77,
+                    DECAY, 171),
+                preset("Bamboo", "Soft, hollow body", BODY, 1, RING, 310, DAMP, 54,
+                    STRIKE, 24, BRIGHT, 37),
+                preset("Iron Block", "Short, hard metal strike", BODY, 6, RING, 182, STRIKE, 88,
+                    POSITION, 67, GATE, 214),
+                preset("Temple Wood", "Bright wood-like attack", BODY, 3, RING, 293, STRIKE, 77,
+                    BRIGHT, 84, RES_NOISE, 4),
+                preset("Chain Rattle", "Loose noise and damped modes", BODY, 5, DAMP, 89, RES_NOISE, 94,
+                    RING, 125)
+            },
+            {
+                preset("Default", "Ringing off-center accent", BODY, 4, POSITION, 84, RING, 575,
+                    STRETCH, 138),
+                preset("Spring End", "Bright stretched resonance", BODY, 4, STRETCH, 154, RING, 603,
+                    DAMP, 35),
+                preset("Hollow Box", "Dark box with a soft strike", BODY, 7, CUTOFF, 2300, RING, 708,
+                    STRIKE, 23),
+                preset("Shallow Dish", "Loose metal with a short decay", BODY, 6, RING, 328, DAMP, 62,
+                    STRETCH, 119),
+                preset("Loose Panel", "Noise through scattered modes", BODY, 0, DAMP, 40, RES_NOISE, 95,
+                    RING, 550)
+            }
         },
         {
             withDefault(preset("Sine Thump", "Clean sub and a short attack", BANK, 0, SHAPE, 4, SCAN, 8,
@@ -162,7 +211,31 @@ final class SoundPresets {
                 preset("Palm Grain", "Rough clap with a fast tail", BANK, 2, SHAPE, 58, WT_NOISE, 78, DECAY, 85,
                     GATE, 120, RELEASE, 46),
                 preset("Glass Hands", "Bright, spreading clap tail", BANK, 7, SHAPE, 63, SCAN, -89, SCAN_DECAY, 202,
-                    WT_NOISE, 87, DECAY, 217, GATE, 250))
+                    WT_NOISE, 87, DECAY, 217, GATE, 250)),
+            {
+                preset("Default", "Hollow wavetable knock", BANK, 6, SHAPE, 23, SCAN, 30,
+                    DECAY, 138, GATE, 184),
+                preset("Glass Block", "Hard glass-like attack", BANK, 7, SHAPE, 41, WT_IMPACT, 65,
+                    DECAY, 114, GATE, 150),
+                preset("Ceramic Tap", "Soft pitched strike", BANK, 1, WT_IMPACT, 7, SCAN, 19,
+                    CUTOFF, 4400, DECAY, 164),
+                preset("Tin Scrape", "Short scraping scan", BANK, 4, SHAPE, 59, SCAN, -87,
+                    WT_NOISE, 79, GATE, 215),
+                preset("Seed Click", "Hard noise around a small tone", BANK, 2, SHAPE, 44, WT_NOISE, 94,
+                    WT_IMPACT, 46)
+            },
+            {
+                preset("Default", "Formant scan with noise", BANK, 5, SHAPE, 72, SCAN, -68,
+                    SCAN_DECAY, 118),
+                preset("Wordless", "Slow formant sweep", BANK, 5, SHAPE, 27, SCAN, 93,
+                    SCAN_DECAY, 300, DECAY, 329, GATE, 360),
+                preset("Rough Fold", "Short gritty wave sweep", BANK, 3, SHAPE, 18, SCAN, 92,
+                    WT_IMPACT, 84, DECAY, 75),
+                preset("Window Hum", "Soft glass tone and long bend", BANK, 7, WT_BEND, 17, WT_SWEEP, 235,
+                    ATTACK, 21, GATE, 390),
+                preset("Air Sputter", "Fast scan and a coarse tail", BANK, 6, SCAN, -94, SCAN_DECAY, 51,
+                    WT_NOISE, 97)
+            }
         }
     };
     private static final Preset[][] SAMPLES = {
@@ -193,13 +266,14 @@ final class SoundPresets {
 
     static final class Preset {
         final String name, detail;
-        final int sliceCount;
+        final int sliceCount, voicing;
         private final int[] changes;
 
-        private Preset(String name, String detail, int sliceCount, int[] changes) {
+        private Preset(String name, String detail, int sliceCount, int voicing, int[] changes) {
             this.name = name;
             this.detail = detail;
             this.sliceCount = sliceCount;
+            this.voicing = voicing;
             this.changes = changes;
         }
 
@@ -210,6 +284,7 @@ final class SoundPresets {
         }
 
         boolean matches(Pattern pattern, int head, int engine, int model) {
+            if (model != pattern.group(head, 0)) return false;
             if (sliceCount != 0 && pattern.group(head, 5) != sliceCount) return false;
             for (int field = ATTACK; field < WORDS; ++field)
                 if (pattern.voice(head, model, field) != value(model, field)) return false;
@@ -230,11 +305,11 @@ final class SoundPresets {
     }
 
     private static Preset preset(String name, String detail, int... changes) {
-        return new Preset(name, detail, 0, changes);
+        return new Preset(name, detail, 0, -1, changes);
     }
 
     private static Preset slices(String name, String detail, int count, int... changes) {
-        return new Preset(name, detail, count, changes);
+        return new Preset(name, detail, count, -1, changes);
     }
 
     private static Preset[] withDefault(Preset first, Preset second, Preset third, Preset fourth) {
@@ -262,7 +337,17 @@ final class SoundPresets {
     }
 
     static int model(int engine, int type) {
-        return engine == SLICE ? Pattern.SLICE_MODEL : engine == SAMPLE ? SAMPLE_MODEL : type;
+        return engine == SLICE ? Pattern.SLICE_MODEL : engine == SAMPLE ? SAMPLE_MODEL : DRUM_MODELS[type];
+    }
+
+    static int model(int engine, int type, Preset preset) {
+        return preset != null && preset.voicing >= 0 ? preset.voicing : model(engine, type);
+    }
+
+    private static int selectedModel(Pattern pattern, int head, int engine, int type, Preset preset) {
+        int active = pattern.group(head, 0);
+        if (preset == null && engine < SAMPLE && type >= SYNTHS && active < SYNTHS) return active;
+        return model(engine, type, preset);
     }
 
     static Preset[] options(int engine, int type) {
@@ -270,9 +355,14 @@ final class SoundPresets {
     }
 
     static String name(Pattern pattern, int head, int engine, int type) {
+        Preset match = factoryMatch(pattern, head, engine, type);
+        return match == null ? "Edited" : match.name;
+    }
+
+    static Preset factoryMatch(Pattern pattern, int head, int engine, int type) {
         for (Preset preset : options(engine, type))
-            if (preset.matches(pattern, head, engine, model(engine, type))) return preset.name;
-        return "Edited";
+            if (preset.matches(pattern, head, engine, model(engine, type, preset))) return preset;
+        return null;
     }
 
     static int playbackMode(int engine, int type) {
@@ -284,18 +374,17 @@ final class SoundPresets {
     static int[] preview(Pattern pattern, int head, int engine, int type, Preset preset, int cueEnd) {
         int[] request = new int[6 + WORDS + SYNTH_WORDS];
         request[0] = head;
-        request[1] = model(engine, type);
+        request[1] = selectedModel(pattern, head, engine, type, preset);
         request[2] = engine < SAMPLE ? engine : FM;
         request[3] = playbackMode(engine, type);
         request[4] = preset != null && preset.sliceCount != 0 ? preset.sliceCount : pattern.group(head, 5);
         request[5] = cueEnd;
-        int[] patch = voiceValues(pattern, head, engine, type, preset);
+        int[] patch = patchWords(pattern, head, engine, request[1], preset);
         System.arraycopy(patch, 0, request, 6, patch.length);
         return request;
     }
 
-    static int[] voiceValues(Pattern pattern, int head, int engine, int type, Preset preset) {
-        int model = model(engine, type);
+    static int[] patchWords(Pattern pattern, int head, int engine, int model, Preset preset) {
         int[] words = new int[WORDS + SYNTH_WORDS];
         words[NOTE] = -1;
         for (int field = ATTACK; field < WORDS; ++field)
@@ -308,9 +397,10 @@ final class SoundPresets {
         return words;
     }
 
-    static Preset userPreset(String name, int engine, int type, int count, int[] words) {
+    static Preset userPreset(String name, int engine, int type, int count, int model, int[] words) {
         boolean equal = engine == SLICE && type == 0;
         if ((equal ? count < 2 || count > 16 : count != 0) || words.length != WORDS + SYNTH_WORDS) return null;
+        if (engine < SAMPLE ? model < 0 || model >= SYNTHS : model != model(engine, type)) return null;
         int[] changes = new int[2 * (WORDS - ATTACK + (engine < SAMPLE ? SYNTH_WORDS : 0))];
         for (int i = 0; i < changes.length / 2; ++i) {
             int index = i + ATTACK;
@@ -320,11 +410,11 @@ final class SoundPresets {
             changes[2 * i] = field;
             changes[2 * i + 1] = value;
         }
-        return new Preset(name, "User preset", count, changes);
+        return new Preset(name, "User preset", count, model, changes);
     }
 
     static void apply(Pattern pattern, int head, int engine, int type, Preset preset) {
-        int previous = pattern.group(head, 0), model = model(engine, type);
+        int previous = pattern.group(head, 0), model = selectedModel(pattern, head, engine, type, preset);
         pattern.setGroup(head, 0, model);
         if (engine < SAMPLE) pattern.setSynth(head, engine);
         else if (engine == SAMPLE) pattern.setGroup(head, 4, SAMPLE_MODES[type]);
