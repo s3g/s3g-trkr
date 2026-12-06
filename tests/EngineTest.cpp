@@ -124,6 +124,88 @@ void presetAudition() {
     check(!f.audible(), "replacing a WAV clears its preview voice");
 }
 
+void songBpmAndWarps() {
+    Fixture song;
+    song.path(0, 0, 24, {0, 1, 2});
+    song.settings[trkr::straightOffset] = 1;
+    song.group(0, 2) = 2;
+    song.cell(2, 1) = 0;
+    std::vector<int> offsets(97);
+    for (int i = 0; i < 96; ++i)
+        offsets[i + 1] = offsets[i] + trkr::clockOne * (i < 48 ? 1 : 3) / 2;
+    auto* arrangement = new trkr::Song {{song.settings},
+        {{0, 96, 120, -1}, {0, 96, 60, 0}, {0, 96, 120, -1}}, 11, false, {offsets}};
+    song.engine.swapSong(arrangement);
+    auto hitAt = [&](int frame, int row, int tick, int cell) {
+        if (frame > song.frame) song.render(frame - song.frame);
+        song.render(1);
+        check((song.display[trkr::displaySong] & 255) == row
+                && song.display[trkr::displayWarp] == tick && song.position(0, 0) == cell
+                && song.midi.count == 1 && song.midi.hits[0].offset == 0,
+            "the row tempo, shared warp, head and MIDI hit agree on the sample boundary");
+    };
+    hitAt(0, 1, 0, 0);
+    hitAt(1200, 1, 24, 1);
+    hitAt(4800, 2, 0, 0);
+    hitAt(6000, 2, 24, 1);
+    // Reopening the same output must preserve the row's tempo and phase.
+    song.engine.reopen(Fixture::rate);
+    hitAt(7200, 2, 48, 2);
+    hitAt(14400, 3, 0, 0);
+    hitAt(15600, 3, 24, 1);
+    song.render(19201 - song.frame);
+    check((song.display[trkr::displaySong] & (1 << 16)) != 0, "a straight row after a warp ends at its own BPM");
+
+    Fixture burst;
+    burst.group(0, 2) = 2;
+    burst.cell(2, 1) = 0;
+    burst.cell(3, 0) = trkr::firstBurst;
+    int* child = burst.settings.data() + trkr::burstOffset;
+    child[0] = 2;
+    child[1] = 0;
+    child[2] = 0;
+    child[3] = 100;
+    child[4] = 500;
+    child[5] = 2;
+    child[6] = 100;
+    burst.path(0, 0, 24, {0, 1});
+    burst.engine.swapSong(new trkr::Song {{burst.settings}, {{0, 96, 120, 0}}, 12, false, {offsets}});
+    burst.render(300);
+    check(burst.midi.count == 1, "the delayed child has not reached its warped half-cell before sample 300");
+    burst.render(1);
+    check(burst.midi.count == 1 && burst.midi.hits[0].note == 50, "Burst subdivisions follow the song warp");
+
+    Fixture longGap;
+    longGap.engine.reopen(48000);
+    constexpr int period = 32 * trkr::ppqn;
+    std::vector<int> held(period + 1);
+    held[1] = period * trkr::clockOne - (period - 1) * (trkr::clockOne / 4);
+    for (int i = 2; i <= period; ++i) held[i] = held[i - 1] + trkr::clockOne / 4;
+    longGap.engine.swapSong(new trkr::Song {{longGap.settings}, {{0, period, 240, 0}}, 13, true, {held}});
+    longGap.render(180000);
+    longGap.engine.reopen(48000);
+    longGap.render(1);
+    check(longGap.display[trkr::displayWarp] == 0, "reopening during a long warped tick preserves its phase without overflow");
+
+    Fixture preview;
+    preview.path(0, 0, 24, {0, 1});
+    preview.apply();
+    preview.engine.setPatternWarp(offsets.data(), int(offsets.size()));
+    preview.render(720);
+    check(preview.position(0, 0) == 0, "working pattern awaits its first warped visit boundary");
+    preview.render(1);
+    check(preview.position(0, 0) == 1, "working pattern audition applies the same warp clock as songs");
+    preview.engine.swapSong(new trkr::Song {{preview.settings}, {{0, 96}}, 14, true, {}});
+    preview.render(721);
+    check(preview.position(0, 0) == 0, "the audition cannot override an unwarped song row");
+    delete preview.engine.swapSong(nullptr);
+    preview.render(721);
+    check(preview.position(0, 0) == 1, "exiting the song restores the working pattern audition");
+    preview.engine.setPatternWarp(nullptr, 0);
+    preview.render(721, true, 0, 0, true);
+    check(preview.position(0, 0) == 0, "clearing the audition restores straight clock timing");
+}
+
 void cellModes() {
     Fixture grid;
     grid.path(0, 0, 24, {0, 8, 17, 255});
@@ -206,6 +288,7 @@ void cellModes() {
 }
 
 int main() {
+    songBpmAndWarps();
     presetAudition();
     cellModes();
     Fixture dual;

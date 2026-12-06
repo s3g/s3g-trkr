@@ -1,4 +1,4 @@
-# s3g TRKR
+# s3g trkr
 
 A percussion-oriented value-grid sequencer for the AYN Thor. The upper display
 shows the active plane and records touch paths. The lower display has HEAD,
@@ -71,11 +71,14 @@ the stored pitch and **SPEED** displays its playback ratio. All three show
   Switch back to 16 × 16 to play the full stored paths. Each pattern saves its
   grid size, including in song rows and archives.
 - Every drag captures the time between cell visits and the final release.
-  **HEAD** shows the same path as two timelines. At **1×**, **STRAIGHT**
+  **HEAD** shows the same path on its timing timelines. At **1×**, **STRAIGHT**
   advances one cell per sixteenth note on every moving head. A four-cell
   path takes one beat and an eight-cell path takes two. **DRAWN** fits the
   finger's relative timing to that path's own loop length. Tap either
   timeline to switch timing. The bright marker follows the current visit.
+  **WARP** auditions the warp draft or a saved warp on the working pattern
+  using the chosen head timings. Choose **STRAIGHT**, **DRAWN**, or **Off**
+  to end the warp audition. Song rows use their own warp assignments.
 - Each head's **RATE** changes its step length to an eighth, sixteenth, or
   thirty-second note. Playback runs on a 96-tick-per-quarter-note grid.
   **REWIND** restores the saved path starts.
@@ -208,7 +211,7 @@ ships with its [SIL Open Font License](assets/fonts/OFL.txt).
 
 ## Patterns and songs
 
-On the **SONG** page, switch between **MANAGE** and **ARRANGE** with the
+On the **SONG** page, switch between **MANAGE**, **ARRANGE**, and **WARPS** with the
 on-screen buttons or left/right on the D-pad. In **MANAGE**, **LOAD PATTERN**
 recalls a saved pattern into the working grid. **SAVE PATTERN** saves the
 working planes, paths, and timing as a new slot. **UPDATE PATTERN** writes changes to the selected slot,
@@ -217,12 +220,33 @@ and rhythm variations. The pattern bank, arrangement, and working grid
 persist on the device. Patterns share the active kit and project tempo.
 
 In **ARRANGE**, use **+ ROW** to select a pattern from the bank. Tap a row to
-choose its pattern, bar span, and number of repeats. **MOVE ↑ / ↓** reorders the selected
+choose its pattern, bar span, repeats, BPM, and warp. Tap the **BPM** or
+**WARP** value to edit that field directly. Rows can set 40–240 BPM or use
+the project tempo. **MOVE ↑ / ↓** reorders the selected
 row. Each repeat continues the heads' current positions. A new row starts
 the chosen pattern at its saved path starts, even when two adjacent rows
 use the same pattern. **LOOP** controls whether the arrangement repeats.
 During playback, a tap on another row queues it for the next bar. The upper
 grid follows the sounding pattern. **EXIT SONG** returns to the working grid.
+
+### Song timing warps
+
+In **SONG → WARPS**, choose a fixed cycle of 1, 2, 4, 8, 16, or 32 beats,
+or follow **Head A**, **B**, **X**, or **Y**. A head reference uses the
+selected row's rhythm-path loop at that head's rate. Without a song row,
+the editor previews the head in the working grid. Compose up to four passes
+in order. A pass can apply a curve, steps, or Euclidean timing over its
+**From** and **To** range. **Divisions** repeats the transform inside that
+range, and **Mix** controls how much of it is applied. The graph shows the
+result against straight timing.
+
+**SAVE WARP** adds the composition to the song's named library. **LIBRARY**
+loads a named warp into the editor. **GLOBAL WARP** chooses the default
+that rows set to **Global** use. In **ARRANGE**, choose that default, a
+named warp, or **Off** for each row. A warp runs across all heads and starts
+with the row, including when a row is queued during playback. The path's
+**STRAIGHT** or **DRAWN** setting still determines its authored timing.
+The complete warp library and row assignments travel with saved songs.
 
 ### Song files and pattern packs
 

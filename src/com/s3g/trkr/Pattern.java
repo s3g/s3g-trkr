@@ -26,7 +26,7 @@ final class Pattern {
     static final int MASK_WORDS = CELLS / Long.SIZE, DISPLAY_STRIDE = MASK_WORDS + 2;
     static final int DISPLAY_HEADS = 1 + PLANES * DISPLAY_STRIDE + GROUPS;
     static final int DISPLAY_SONG = DISPLAY_HEADS + PLANES;
-    static final int DISPLAY_WORDS = DISPLAY_SONG + 1;
+    static final int DISPLAY_WARP = DISPLAY_SONG + 1, DISPLAY_WORDS = DISPLAY_WARP + 1;
     private static final int OLD_COLS = 6, OLD_CELLS = 30, OLD_HEAD_WORDS = 130;
     private static final int OLD_GROUP_BASE = 2 + PLANES * OLD_CELLS;
     private static final int OLD_HEAD_BASE = OLD_GROUP_BASE + GROUPS * GROUP_WORDS;
@@ -109,8 +109,9 @@ final class Pattern {
         pathScope = store.getBoolean("pathScope", false);
     }
 
+    static final int MIN_BPM = 40, MAX_BPM = 240;
     int tempo() { return values[0]; }
-    void setTempo(int bpm) { values[0] = Math.max(40, Math.min(240, bpm)); }
+    void setTempo(int bpm) { values[0] = Math.max(MIN_BPM, Math.min(MAX_BPM, bpm)); }
     boolean bounce(int p) { return (values[1] & (1 << p)) != 0; }
     void toggleBounce(int p) { values[1] ^= 1 << p; }
     int value(int p, int c) { return values[2 + p * CELLS + c]; }
@@ -611,7 +612,7 @@ final class Pattern {
     }
 
     private boolean valid(int[] saved) {
-        if (!in(saved[0], 40, 240) || !in(saved[1], 0, 15) || !in(saved[STRAIGHT], 0, 0xffff)) return false;
+        if (!in(saved[0], MIN_BPM, MAX_BPM) || !in(saved[1], 0, 15) || !in(saved[STRAIGHT], 0, 0xffff)) return false;
         for (int p = 0; p < PLANES; ++p) {
             for (int c = 0; c < CELLS; ++c)
                 if (!in(saved[2 + p * CELLS + c], 0, MAX[p])) return false;

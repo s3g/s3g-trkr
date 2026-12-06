@@ -16,6 +16,7 @@ int scaledTicks(int ticks, int rate) {
 }
 
 Engine::Engine(int rate) : rate_(rate), waves_(TableWaves::get()) {
+    patternWarp_.reserve(maxWarpTicks + 1);
     for (int i = 0; i < 128; ++i) ratios_[i] = std::exp2((i - 48) / 12.f);
     for (int i = 0; i < sineSize; ++i) sine_[i] = std::sin(tau * i / sineSize);
     reopen(rate);
@@ -27,7 +28,7 @@ Engine::~Engine() {
 }
 
 void Engine::reopen(int rate) {
-    phase_ = int(int64_t(phase_) * rate / rate_);
+    phase_ = (phase_ / rate_) * rate + (phase_ % rate_) * rate / rate_;
     rate_ = rate;
     mixerReady_ = false;
     voices_ = {};
@@ -37,7 +38,8 @@ void Engine::reopen(int rate) {
     flashes_ = {};
     for (int m = 0; m < drumModels; ++m) pitchStep_[m] = frequency[m] / rate_;
     noiseSmoothing_ = 1.f - std::exp(-tau * 1900.f / rate_);
-    if (song_ && songRow_ >= 0) configure(song_->patterns[song_->rows[songRow_].pattern].data());
+    if (song_ && songRow_ >= 0) configureSongRow();
+    refreshTickThreshold();
 }
 
 Song* Engine::swapSong(Song* next) {
@@ -45,6 +47,20 @@ Song* Engine::swapSong(Song* next) {
     song_ = next;
     reset();
     return old;
+}
+
+void Engine::setPatternWarp(const int* offsets, int count) {
+    if (count == int(patternWarp_.size()) && (count == 0 || std::equal(offsets, offsets + count, patternWarp_.begin())))
+        return;
+    if (count == 0) patternWarp_.clear();
+    else patternWarp_.assign(offsets, offsets + count);
+    if (song_) return;
+    // Keep the current visit's fraction when comparing timing live.
+    double fraction = double(phase_) / tickThreshold_;
+    warp_ = patternWarp_.empty() ? nullptr : &patternWarp_;
+    warpStart_ = std::max<int64_t>(tick_, 0);
+    refreshTickThreshold();
+    phase_ = int64_t(fraction * tickThreshold_);
 }
 
 float Engine::Envelope::held(int frames) const {
@@ -145,7 +161,7 @@ bool Engine::Head::advance() {
 }
 
 void Engine::configure(const int* words) {
-    bpm_ = std::clamp(words[0], 40, 240);
+    bpm_ = std::clamp(words[0], minBpm, maxBpm);
     bounce_ = words[1] & 15;
     int gridCode = words[gridSizeOffset];
     int gridSize = gridCode == 1 ? 8 : gridCode == 2 ? 12 : 16;
@@ -292,7 +308,9 @@ void Engine::reset() {
     seed_ = 0xf67c924bu;
     songRow_ = queuedRow_ = -1;
     songFinished_ = false;
-    rowEnd_ = 0;
+    rowStart_ = rowEnd_ = warpStart_ = 0;
+    warp_ = !song_ && !patternWarp_.empty() ? &patternWarp_ : nullptr;
+    refreshTickThreshold();
     resetHeads();
 }
 
@@ -329,10 +347,43 @@ bool Engine::advanceSong() {
     }
     songRow_ = next;
     const auto& row = song_->rows[next];
+    rowStart_ = nextTick;
     rowEnd_ = nextTick + row.ticks;
-    configure(song_->patterns[row.pattern].data());
+    int previousBpm = bpm_;
+    configureSongRow();
+    // Carry the fraction of an audio frame that crossed the boundary.
+    if (bpm_ != previousBpm) phase_ = phase_ * bpm_ / previousBpm;
     resetHeads();
     return true;
+}
+
+void Engine::configureSongRow() {
+    const auto& row = song_->rows[songRow_];
+    configure(song_->patterns[row.pattern].data());
+    if (row.bpm) bpm_ = std::clamp(row.bpm, minBpm, maxBpm);
+    warp_ = row.warp < 0 ? nullptr : &song_->warpOffsets[row.warp];
+    warpStart_ = rowStart_;
+}
+
+void Engine::refreshTickThreshold() {
+    int duration = clockOne;
+    if (warp_) {
+        int tick = int(std::max<int64_t>(0, tick_ - warpStart_) % int(warp_->size() - 1));
+        duration = (*warp_)[tick + 1] - (*warp_)[tick];
+    }
+    tickThreshold_ = int64_t(rate_) * 60 * duration;
+}
+
+int64_t Engine::framesAfterTicks(int64_t numerator, int denominator) const {
+    if (!warp_) return numerator * rate_ * 60 / (int64_t(denominator) * bpm_ * ppqn);
+    int period = int(warp_->size()) - 1;
+    int start = int(std::max<int64_t>(0, tick_ - warpStart_) % period);
+    int64_t end = start + numerator / denominator;
+    int slot = int(end % period);
+    int width = (*warp_)[slot + 1] - (*warp_)[slot];
+    int64_t delta = (end / period) * warp_->back() + (*warp_)[slot] - (*warp_)[start];
+    int64_t units = delta * denominator + width * (numerator % denominator);
+    return units * rate_ * 60 / (int64_t(clockOne) * denominator * bpm_ * ppqn);
 }
 
 void Engine::jumpTo(int encoded) {
@@ -415,7 +466,7 @@ void Engine::hit(int g, int offset, MidiBlock& midi, bool manual, int previewCel
             child.velocity = std::clamp(strike.velocity * event[2] / 100, 1, 127);
             child.fx = 0;
             child.transpose = std::clamp(event[1], -48, 48);
-            int64_t shift = dwell * rate_ * 60 * std::clamp(event[0], 0, 999) / (1000 * bpm_ * ppqn);
+            int64_t shift = framesAfterTicks(dwell * std::clamp(event[0], 0, 999), 1000);
             if (shift == 0) fire(g, child, offset, midi);
             else repeat_[g][i] = {child, frame_ + shift};
         }
@@ -427,7 +478,7 @@ void Engine::hit(int g, int offset, MidiBlock& midi, bool manual, int previewCel
     int count = strike.fx == 2 ? 1 : (strike.fx == 3 ? 2 : 0);
     for (int i = 0; i < count; ++i) {
         strike.velocity = std::max(1, strike.velocity * 3 / 4);
-        repeat_[g][i] = {strike, frame_ + (i + 1) * int64_t(rate_) * 60 / (bpm_ * 12)};
+        repeat_[g][i] = {strike, frame_ + framesAfterTicks((i + 1) * ppqn, 12)};
     }
 }
 
@@ -678,18 +729,21 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, int jum
         hit((preview - 1) / cells, 0, midi, true, (preview - 1) % cells);
     if (preview > groups * cells && preview <= groups * (cells + 1))
         fire(preview - groups * cells - 1, {48, 112, 0}, 0, midi);
-    int threshold = rate_ * 60;
     for (int i = 0; i < frames; ++i, ++frame_) {
-        if (playing && (tick_ < 0 || phase_ >= threshold)) {
-            if (tick_ >= 0) phase_ -= threshold;
-            if (!song_ || advanceSong()) step(pads, i, midi);
-            else playing = false;
+        if (playing && (tick_ < 0 || phase_ >= tickThreshold_)) {
+            do {
+                if (tick_ >= 0) phase_ -= tickThreshold_;
+                if (song_ && !advanceSong()) { playing = false; break; }
+                step(pads, i, midi);
+                pads = 0;
+                refreshTickThreshold();
+            } while (phase_ >= tickThreshold_);
         } else if (pads) {
             for (int g = 0; g < groups; ++g)
                 if (pads & (1 << g)) hit(g, i, midi, true);
         }
         pads = 0;
-        if (playing) phase_ += bpm_ * ppqn;
+        if (playing) phase_ += int64_t(bpm_) * ppqn * clockOne;
         float left = 0, right = 0;
         for (int g = 0; g < groups; ++g) {
             for (auto& repeat : repeat_[g]) {
@@ -743,5 +797,6 @@ void Engine::describe(int64_t* display, bool playing) const {
         display[1 + displayStride * planes + g] = hits_[g] > frame_;
     display[displaySong] = song_ ? (int64_t(song_->token) << 24) | (int(songFinished_) << 16)
         | ((queuedRow_ + 1) << 8) | (songRow_ + 1) : 0;
+    display[displayWarp] = songRow_ >= 0 ? tick_ - rowStart_ : -1;
 }
 }

@@ -28,7 +28,12 @@ public final class ProjectArchiveTest {
         String main = bank.add("Pulse α", draft).id;
         draft.setGate(255, true);
         String fill = bank.add("Fill", draft).id;
-        bank.song.add(new ProjectLibrary.Row(main, 2, 3));
+        SongWarps timing = new SongWarps();
+        timing.set(0, SongWarps.SHAPE, 187);
+        timing.setCycle(-4);
+        bank.warps.add(new ProjectLibrary.Warp("early", "Early Rise", timing));
+        bank.defaultWarp = "early";
+        bank.song.add(new ProjectLibrary.Row(main, 2, 3, 129, "early"));
         bank.song.add(new ProjectLibrary.Row(fill, 1, 1));
         bank.selected = main;
         bank.loop = false;
@@ -58,9 +63,28 @@ public final class ProjectArchiveTest {
             check(!library.loop && library.song.size() == 2 && library.song.get(0).pattern.equals(main)
                 && library.song.get(0).bars == 2 && library.song.get(0).repeats == 3,
                 "song backup restores the arrangement through stable references");
+            check(library.song.get(0).bpm == 129 && library.song.get(0).warp.equals("early")
+                && library.defaultWarp.equals("early") && library.warps.get(0).name.equals("Early Rise")
+                && library.warps.get(0).shape.cycle() == -4 && library.warps.get(0).shape.value(0, SongWarps.SHAPE) == 187,
+                "song backup restores row tempos and named warps");
+            check(library.song.get(1).tempo(138) == 138 && library.song.get(1).warp.equals(SongWarps.GLOBAL),
+                "inherited tempo and warp use the song defaults");
             check(song.media[0] == null && Wav.read(new FileInputStream(song.media[2])).stereo[1] == 2560,
                 "backed-up WAVs return to the correct kit slots");
         } finally { song.discard(); }
+
+        JSONObject legacy = bank.encode(true, null);
+        legacy.remove("warps");
+        legacy.remove("defaultWarp");
+        legacy.remove("warpDraft");
+        for (int i = 0; i < legacy.getJSONArray("song").length(); ++i) {
+            legacy.getJSONArray("song").getJSONObject(i).remove("bpm");
+            legacy.getJSONArray("song").getJSONObject(i).remove("warp");
+        }
+        ProjectLibrary old = ProjectLibrary.decode(legacy, draft);
+        check(old.warps.isEmpty() && old.defaultWarp.equals(SongWarps.OFF)
+            && old.song.get(0).tempo(138) == 138 && old.song.get(0).warp.equals(SongWarps.GLOBAL),
+            "older songs inherit the project tempo with straight song timing");
 
         backup.getJSONArray("song").getJSONObject(0).put("pattern", "missing");
         try {

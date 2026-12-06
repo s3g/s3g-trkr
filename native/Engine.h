@@ -9,6 +9,8 @@
 namespace trkr {
 constexpr int groups = 4, planes = 4, cells = 256, maxPoints = 256, ppqn = 96;
 constexpr int stepTicks = ppqn / 4;
+constexpr int minBpm = 40, maxBpm = 240, clockOne = 65536;
+constexpr int maxWarpTicks = maxPoints * stepTicks * 2;
 constexpr int groupOffset = 2 + planes * cells, groupWords = 6;
 constexpr int headOffset = groupOffset + groups * groupWords, headWords = 2 + 2 * maxPoints;
 constexpr int gateOffset = headOffset + planes * groups * headWords;
@@ -31,7 +33,7 @@ enum VoiceField {
 constexpr int displayStride = 6;
 constexpr int displayHeads = 1 + planes * displayStride + groups;
 constexpr int displaySong = displayHeads + planes;
-constexpr int displaySize = displaySong + 1, blockFrames = 192, midiCapacity = 64;
+constexpr int displayWarp = displaySong + 1, displaySize = displayWarp + 1, blockFrames = 192, midiCapacity = 64;
 
 struct Sample {
     int rate;
@@ -49,11 +51,12 @@ struct MidiBlock {
 };
 
 struct Song {
-    struct Row { int pattern, ticks; };
+    struct Row { int pattern, ticks, bpm = 0, warp = -1; };
     std::vector<std::array<int, settingsSize>> patterns;
     std::vector<Row> rows;
     int token = 0;
     bool loop = true;
+    std::vector<std::vector<int>> warpOffsets;
 };
 
 class Engine {
@@ -64,6 +67,7 @@ public:
     Engine& operator=(const Engine&) = delete;
     void configure(const int* words);
     void setMixer(int muted, int soloed);
+    void setPatternWarp(const int* offsets, int count);
     void render(int16_t* stereo, int frames, bool playing, int pads, int jump, bool rewind,
                 int64_t* display, MidiBlock& midi, int preview = 0, int queue = 0);
     void reopen(int rate);
@@ -138,6 +142,9 @@ private:
     void updateMixTargets();
     void resetHeads();
     bool advanceSong();
+    void configureSongRow();
+    void refreshTickThreshold();
+    int64_t framesAfterTicks(int64_t numerator, int denominator) const;
     void jumpTo(int encoded);
     void step(int pads, int offset, MidiBlock& midi);
     void hit(int group, int offset, MidiBlock& midi, bool manual, int previewCell = -1);
@@ -154,7 +161,8 @@ private:
     void describe(int64_t* display, bool playing) const;
     static uint32_t random(uint32_t& seed);
 
-    int rate_, bpm_ = 124, bounce_ = 1, phase_ = 0, gridSize_ = 16;
+    int rate_, bpm_ = 124, bounce_ = 1, gridSize_ = 16;
+    int64_t phase_ = 0, tickThreshold_ = 0;
     bool mixerReady_ = false;
     int mutedGroups_ = 0, soloedGroups_ = 0;
     int64_t tick_ = -1, frame_ = 0;
@@ -183,7 +191,9 @@ private:
     float noiseSmoothing_ = 0;
     Song* song_ = nullptr;
     int songRow_ = -1, queuedRow_ = -1;
-    int64_t rowEnd_ = 0, queueAt_ = 0;
+    int64_t rowStart_ = 0, rowEnd_ = 0, queueAt_ = 0, warpStart_ = 0;
+    std::vector<int> patternWarp_;
+    const std::vector<int>* warp_ = nullptr;
     bool songFinished_ = false;
 };
 }

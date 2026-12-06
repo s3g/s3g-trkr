@@ -93,9 +93,11 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         @Override public void run() {
             if (!visible) return;
             long visits = readout[Pattern.DISPLAY_HEADS + plane];
+            long warpTick = readout[Pattern.DISPLAY_WARP];
             audio.readDisplay(readout, scratch);
             song.observe(readout[Pattern.DISPLAY_SONG]);
-            if (page == HEAD && visits != readout[Pattern.DISPLAY_HEADS + plane]) {
+            if (page == HEAD && visits != readout[Pattern.DISPLAY_HEADS + plane]
+                    || page == SONG && song.view() == SongDesk.WARPS && warpTick != readout[Pattern.DISPLAY_WARP]) {
                 if (deck != null) deck.invalidate();
                 else fallback.invalidate();
             }
@@ -250,6 +252,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     void edited() {
         ++editVersion;
         audio.change(pattern);
+        song.refreshPatternWarp();
         pattern.save(store);
         invalidateControls();
     }
@@ -285,6 +288,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         lockUndo = null;
         ++editVersion;
         audio.change(pattern);
+        song.refreshPatternWarp();
         for (int g = 0; g < media.length; ++g) {
             ++sampleGeneration[g];
             sampleFrames[g] = 0;
@@ -1137,16 +1141,21 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     private void chooseNumber(String title, int max, int value, java.util.function.IntConsumer apply) {
+        chooseNumber(title, 0, max, value, String::valueOf, apply);
+    }
+
+    void chooseNumber(String title, int min, int max, int value,
+                      java.util.function.IntFunction<String> format, java.util.function.IntConsumer apply) {
         android.widget.SeekBar bar = new android.widget.SeekBar(this);
-        bar.setMax(max);
-        bar.setProgress(value);
+        bar.setMax(max - min);
+        bar.setProgress(value - min);
         bar.setContentDescription(title);
-        AlertDialog d = dialog().setTitle(title + " · " + value).setView(bar)
-            .setPositiveButton("Apply", (choice, which) -> apply.accept(bar.getProgress()))
+        AlertDialog d = dialog().setTitle(title + " · " + format.apply(value)).setView(bar)
+            .setPositiveButton("Apply", (choice, which) -> apply.accept(min + bar.getProgress()))
             .setNegativeButton("Cancel", null).create();
         bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(android.widget.SeekBar seekBar, int progress, boolean fromUser) {
-                d.setTitle(title + " · " + progress);
+                d.setTitle(title + " · " + format.apply(min + progress));
             }
             @Override public void onStartTrackingTouch(android.widget.SeekBar seekBar) {}
             @Override public void onStopTrackingTouch(android.widget.SeekBar seekBar) {}
@@ -1241,10 +1250,10 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         }
         if (page == SONG) {
             switch (code) {
-                case KeyEvent.KEYCODE_DPAD_LEFT: if (first) song.selectArrangement(false); return true;
-                case KeyEvent.KEYCODE_DPAD_RIGHT: if (first) song.selectArrangement(true); return true;
-                case KeyEvent.KEYCODE_DPAD_UP: if (down && song.arrangement()) song.moveCursor(song.cursor - 1); return true;
-                case KeyEvent.KEYCODE_DPAD_DOWN: if (down && song.arrangement()) song.moveCursor(song.cursor + 1); return true;
+                case KeyEvent.KEYCODE_DPAD_LEFT: if (first) moveSong(-1, 0, event.getEventTime(), false); return true;
+                case KeyEvent.KEYCODE_DPAD_RIGHT: if (first) moveSong(1, 0, event.getEventTime(), false); return true;
+                case KeyEvent.KEYCODE_DPAD_UP: if (down) moveSong(0, -1, event.getEventTime(), false); return true;
+                case KeyEvent.KEYCODE_DPAD_DOWN: if (down) moveSong(0, 1, event.getEventTime(), false); return true;
                 case KeyEvent.KEYCODE_DPAD_CENTER:
                 case KeyEvent.KEYCODE_ENTER: if (first && song.arrangement()) song.chooseRow(song.cursor); return true;
                 case KeyEvent.KEYCODE_BUTTON_L2:
@@ -1304,6 +1313,16 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         }
     }
 
+    private void moveSong(int dx, int dy, long time, boolean hat) {
+        if (duplicateDirection(dx, dy, time, hat)) return;
+        if (dx != 0) song.moveView(dx);
+        else if (song.arrangement()) song.moveCursor(song.cursor + dy);
+        else if (song.view() == SongDesk.WARPS) {
+            song.warpPass = Math.max(0, Math.min(SongWarps.PASSES - 1, song.warpPass + dy));
+            invalidateControls();
+        }
+    }
+
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
         return motion(event) || super.dispatchGenericMotionEvent(event);
     }
@@ -1353,8 +1372,8 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         }
         stick(event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y), event.getEventTime());
         if (page == SONG) {
-            if (dx != hatX && dx != 0) song.selectArrangement(dx > 0);
-            if (dy != hatY && dy != 0 && song.arrangement()) song.moveCursor(song.cursor + dy);
+            if (dx != hatX && dx != 0) moveSong(dx, 0, event.getEventTime(), true);
+            if (dy != hatY && dy != 0) moveSong(0, dy, event.getEventTime(), true);
             hatX = dx;
             hatY = dy;
             return true;

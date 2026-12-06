@@ -10,13 +10,16 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 final class ProjectLibrary {
-    static final int MAX_PATTERNS = 32, MAX_ROWS = 64, MAX_BARS = 16, MAX_REPEATS = 16;
+    static final int MAX_PATTERNS = 32, MAX_ROWS = 64, MAX_BARS = 16, MAX_REPEATS = 16, MAX_WARPS = 64;
     static final String SCHEMA = "s3g-trkr-project";
     static final int VERSION = 1;
     final ArrayList<Entry> patterns = new ArrayList<>();
     final ArrayList<Row> song = new ArrayList<>();
+    final ArrayList<Warp> warps = new ArrayList<>();
     String selected = "";
     boolean loop = true;
+    SongWarps warpDraft = new SongWarps();
+    String defaultWarp = SongWarps.OFF;
 
     static final class Entry {
         final String id;
@@ -31,14 +34,38 @@ final class ProjectLibrary {
     }
 
     static final class Row {
-        final String pattern;
-        final int bars, repeats;
+        final String pattern, warp;
+        final int bars, repeats, bpm;
 
         Row(String pattern, int bars, int repeats) {
+            this(pattern, bars, repeats, 0, SongWarps.GLOBAL);
+        }
+
+        Row(String pattern, int bars, int repeats, int bpm, String warp) {
             this.pattern = pattern;
             this.bars = bars;
             this.repeats = repeats;
+            this.bpm = bpm;
+            this.warp = warp;
         }
+
+        int tempo(int projectBpm) { return bpm == 0 ? projectBpm : bpm; }
+    }
+
+    static final class Warp {
+        final String id, name;
+        final SongWarps shape;
+
+        Warp(String id, String name, SongWarps shape) {
+            this.id = id;
+            this.name = name;
+            this.shape = new SongWarps(shape);
+        }
+    }
+
+    int warpIndex(String id) {
+        for (int i = 0; i < warps.size(); ++i) if (warps.get(i).id.equals(id)) return i;
+        return -1;
     }
 
     int index(String id) {
@@ -73,8 +100,13 @@ final class ProjectLibrary {
         if (includeSong) {
             JSONArray rows = new JSONArray();
             for (Row row : song)
-                rows.put(new JSONObject().put("pattern", row.pattern).put("bars", row.bars).put("repeats", row.repeats));
-            result.put("song", rows).put("loop", loop).put("selected", selected);
+                rows.put(new JSONObject().put("pattern", row.pattern).put("bars", row.bars).put("repeats", row.repeats)
+                    .put("bpm", row.bpm).put("warp", row.warp));
+            JSONArray shapes = new JSONArray();
+            for (Warp warp : warps)
+                shapes.put(new JSONObject().put("id", warp.id).put("name", warp.name).put("shape", warp.shape.encode()));
+            result.put("song", rows).put("loop", loop).put("selected", selected)
+                .put("warps", shapes).put("defaultWarp", defaultWarp).put("warpDraft", warpDraft.encode());
         }
         return result;
     }
@@ -93,6 +125,22 @@ final class ProjectLibrary {
             library.patterns.add(new Entry(id, cleanName(entry.getString("name")),
                 Pattern.fromSnapshot(template, entry.getString("state"))));
         }
+        JSONArray shapes = root.optJSONArray("warps");
+        if (shapes != null) {
+            if (shapes.length() > MAX_WARPS) throw new IOException("Too many song warps");
+            for (int i = 0; i < shapes.length(); ++i) {
+                JSONObject saved = shapes.getJSONObject(i);
+                String id = saved.getString("id"), name = saved.getString("name").trim();
+                if (id.isEmpty() || id.length() > 64 || id.equals(SongWarps.OFF) || id.equals(SongWarps.GLOBAL)
+                        || library.warpIndex(id) >= 0 || name.isEmpty() || name.length() > 36)
+                    throw new IOException("Invalid song warp");
+                library.warps.add(new Warp(id, name, SongWarps.decode(saved.getJSONObject("shape"))));
+            }
+        }
+        library.defaultWarp = root.optString("defaultWarp", SongWarps.OFF);
+        if (!library.defaultWarp.equals(SongWarps.OFF) && library.warpIndex(library.defaultWarp) < 0)
+            throw new IOException("Unknown global song warp");
+        if (root.has("warpDraft")) library.warpDraft = SongWarps.decode(root.getJSONObject("warpDraft"));
         JSONArray rows = root.optJSONArray("song");
         if (rows != null) {
             if (rows.length() > MAX_ROWS) throw new IOException("Too many song rows");
@@ -100,9 +148,14 @@ final class ProjectLibrary {
                 JSONObject row = rows.getJSONObject(i);
                 String id = row.getString("pattern");
                 int bars = row.getInt("bars"), repeats = row.getInt("repeats");
+                int bpm = row.has("bpm") ? row.getInt("bpm") : 0;
+                String warp = row.optString("warp", SongWarps.GLOBAL);
                 if (!ids.contains(id) || bars < 1 || bars > MAX_BARS || repeats < 1 || repeats > MAX_REPEATS)
                     throw new IOException("Invalid song row");
-                library.song.add(new Row(id, bars, repeats));
+                if (bpm != 0 && (bpm < Pattern.MIN_BPM || bpm > Pattern.MAX_BPM)) throw new IOException("Invalid song BPM");
+                if (!warp.equals(SongWarps.OFF) && !warp.equals(SongWarps.GLOBAL) && library.warpIndex(warp) < 0)
+                    throw new IOException("Unknown row warp");
+                library.song.add(new Row(id, bars, repeats, bpm, warp));
             }
         }
         library.loop = root.optBoolean("loop", true);

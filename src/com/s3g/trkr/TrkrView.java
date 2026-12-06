@@ -33,6 +33,16 @@ final class TrkrView extends View {
     private static final int MANAGE_ACTION_HEIGHT = 48;
     private static final int SONG_ROW_ACTION_Y = 133, SONG_ROW_ACTION_HEIGHT = 44;
     private static final int SONG_ROWS_Y = 194, SONG_ROW_STRIDE = 43;
+    private static final int HEAD_TIMING_Y = 372, HEAD_TIMING_STRIDE = 33, HEAD_TIMING_HEIGHT = 29;
+    private static final String[] HEAD_TIMING_MODES = {"STRAIGHT", "DRAWN", "WARP"};
+    private static final int WARP_PLOT_Y = 207, WARP_PLOT_HEIGHT = 91, WARP_PASS_Y = 310;
+    private static final int WARP_FIELD_Y = 364, WARP_DETAIL_Y = 416, WARP_BUTTON_HEIGHT = 38;
+    private static final int[] WARP_FIELDS = {SongWarps.TYPE, SongWarps.FROM, SongWarps.TO, SongWarps.MIX};
+    private static final String[] SONG_VIEWS = {"MANAGE", "ARRANGE", "WARPS"};
+    private static final int[] DAGGER_OUTLINE = {
+        46, 0, 54, 0, 60, 6, 56, 12, 56, 23, 79, 23, 84, 28, 79, 33,
+        60, 33, 63, 63, 50, 100, 37, 63, 40, 33, 21, 33, 16, 28, 21, 23, 44, 23, 44, 12, 40, 6
+    };
     private final TrkrActivity owner;
     private final boolean upper;
     private final int touchSlopSquared;
@@ -40,6 +50,8 @@ final class TrkrView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint cellInk = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path envelopeTrace = new Path();
+    private final Path warpTrace = new Path();
+    private final Path wordmarkDagger = new Path();
     private final DashPathEffect envelopeDashes = new DashPathEffect(new float[]{5, 4}, 0);
     private final int[] baseEnvelope = new int[5], cellEnvelope = new int[5];
     private final int[] path = new int[Pattern.POINTS];
@@ -82,6 +94,10 @@ final class TrkrView extends View {
         if (upper) {
             cellInk.setTypeface(Typeface.createFromAsset(context.getAssets(), "fonts/IBMPlexMono-Medium.ttf"));
             cellInk.setTextAlign(Paint.Align.CENTER);
+            wordmarkDagger.moveTo(DAGGER_OUTLINE[0], DAGGER_OUTLINE[1]);
+            for (int i = 2; i < DAGGER_OUTLINE.length; i += 2)
+                wordmarkDagger.lineTo(DAGGER_OUTLINE[i], DAGGER_OUTLINE[i + 1]);
+            wordmarkDagger.close();
         }
         setBackgroundColor(BACK);
         setContentDescription(upper ? "TRKR value table. Drag to record a path."
@@ -131,15 +147,28 @@ final class TrkrView extends View {
         centered(c, title, x, y + h * .5f + 6, w, w < 124 ? 15 : 17, active ? BACK : TEXT);
     }
 
+    private void drawWordmark(Canvas c) {
+        text(c, "s3g ", 24, 41, 32, TEXT);
+        float left = 24 + paint.measureText("s3g ");
+        float width = paint.measureText("†") * .87f;
+        c.save();
+        c.translate(left + width * .08f, 15);
+        c.scale(width * .0084f, .26f);
+        c.drawPath(wordmarkDagger, paint);
+        c.restore();
+        text(c, "rkr", left + width, 41, 32, TEXT);
+    }
+
     private void drawUpper(Canvas c) {
         int p = owner.plane;
         Pattern pattern = owner.song.shownPattern();
         TrkrAudio audio = owner.audio;
-        text(c, "s3g TRKR", 24, 41, 32, TEXT);
+        drawWordmark(c);
         int beat = (int) ((owner.readout[0] & 0xffffffffL) + Pattern.PPQN - 1) / Pattern.PPQN;
-        if (beat != lastBeat || lastBpm != pattern.tempo()) {
+        int tempo = owner.song.shownTempo();
+        if (beat != lastBeat || lastBpm != tempo) {
             lastBeat = beat;
-            lastBpm = pattern.tempo();
+            lastBpm = tempo;
             status = lastBpm + " BPM   BEAT " + Math.max(1, beat);
         }
         text(c, status, 538, 38, 18, DIM);
@@ -420,10 +449,13 @@ final class TrkrView extends View {
 
     private void drawSong(Canvas c) {
         SongDesk desk = owner.song;
-        if (desk.active()) centered(c, "MANAGE", 24, 95, 273, 17, DIM);
-        else button(c, "MANAGE", 24, SONG_VIEW_Y, 273, SONG_VIEW_HEIGHT, !desk.arrangement());
-        button(c, "ARRANGE", 316, SONG_VIEW_Y, 275, SONG_VIEW_HEIGHT, desk.arrangement());
+        for (int i = 0; i < SONG_VIEWS.length; ++i) {
+            int x = 24 + i * 196;
+            if (desk.active() && i == SongDesk.MANAGE) centered(c, SONG_VIEWS[i], x, 95, 175, 17, DIM);
+            else button(c, SONG_VIEWS[i], x, SONG_VIEW_Y, 175, SONG_VIEW_HEIGHT, desk.view() == i);
+        }
         if (desk.arrangement()) drawArrangement(c, desk);
+        else if (desk.view() == SongDesk.WARPS) drawWarps(c, desk);
         else drawSongManagement(c, desk);
     }
 
@@ -462,6 +494,12 @@ final class TrkrView extends View {
             else text(c, desk.ended() ? "SONG COMPLETE" : "TAP A ROW TO QUEUE THE NEXT BAR", 24, 173, 15, DIM);
         }
         if (library.song.isEmpty()) text(c, "Use + ROW to arrange saved patterns.", 24, 249, 16, DIM);
+        else {
+            text(c, "PATTERN", 74, 190, 12, DIM);
+            text(c, "SPAN", 233, 190, 12, DIM);
+            text(c, "BPM", 328, 190, 12, DIM);
+            text(c, "WARP", 412, 190, 12, DIM);
+        }
         for (int i = 0; i < SongDesk.VISIBLE_ROWS && i + desk.scroll < library.song.size(); ++i) {
             int index = i + desk.scroll, y = SONG_ROWS_Y + i * SONG_ROW_STRIDE;
             ProjectLibrary.Row row = library.song.get(index);
@@ -470,28 +508,116 @@ final class TrkrView extends View {
             fill(c, 24, y, 567, 38, playing ? HIT : PANEL);
             if (queued || index == desk.cursor) box(c, 24, y, 567, 38, queued ? COLORS[1] : DIM, 1);
             text(c, Integer.toString(index + 1), 37, y + 25, 16, ink);
-            text(c, crop(library.label(library.index(row.pattern)), 26), 82, y + 25, 16, ink);
-            text(c, row.bars + (row.bars == 1 ? " BAR" : " BARS"), 398, y + 25, 16, ink);
-            text(c, "×" + row.repeats, 531, y + 25, 16, ink);
+            text(c, crop(library.label(library.index(row.pattern)), 17), 74, y + 25, 14, ink);
+            text(c, row.bars + "B  ×" + row.repeats, 233, y + 25, 14, ink);
+            text(c, Integer.toString(row.tempo(owner.pattern.tempo())), 328, y + 25, 15, row.bpm == 0 && !playing ? DIM : ink);
+            text(c, crop(desk.warpLabel(row.warp), 18), 412, y + 25, 14, ink);
         }
         if (library.song.size() > SongDesk.VISIBLE_ROWS) {
             button(c, "PREV", 24, 423, 130, 38, false);
             button(c, "NEXT", 462, 423, 129, 38, false);
         }
+        drawSongTransport(c, desk);
+    }
+
+    private void drawSongTransport(Canvas c, SongDesk desk) {
         if (desk.active()) {
             button(c, owner.audio.playing ? "PAUSE SONG" : "PLAY SONG", 24, 475, 367, 48, true);
             button(c, "EXIT SONG", 410, 475, 181, 48, false);
         } else button(c, "PLAY SONG", 24, 475, 567, 48, true);
     }
 
+    private void drawWarps(Canvas c, SongDesk desk) {
+        SongWarps shape = desk.shownWarp();
+        int pass = desk.warpPass;
+        int ticks = shape == null ? Pattern.PPQN * 4 : shape.cycleTicks(desk.warpReferencePattern());
+        if (!desk.active()) {
+            button(c, "LIBRARY", 24, SONG_ROW_ACTION_Y, 130, SONG_ROW_ACTION_HEIGHT, false);
+            button(c, "SAVE WARP", 170, SONG_ROW_ACTION_Y, 130, SONG_ROW_ACTION_HEIGHT, false);
+            button(c, shape.followsHead() ? shape.shortCycle() : "CYCLE " + shape.shortCycle(),
+                316, SONG_ROW_ACTION_Y, 130, SONG_ROW_ACTION_HEIGHT, false);
+            button(c, "GLOBAL WARP", 462, SONG_ROW_ACTION_Y, 129, SONG_ROW_ACTION_HEIGHT, false);
+            text(c, crop(desk.shownWarpLabel(), 31), 24, 196, 13, TEXT);
+            text(c, crop("GLOBAL  ·  " + desk.warpLabel(desk.library.defaultWarp), 32), 316, 196, 13, DIM);
+        } else {
+            text(c, crop(desk.shownWarpLabel(), 42), 24, 158, 20, HIT);
+            if (shape != null) text(c, "CYCLE  ·  " + shape.shortCycle(), 24, 190, 13, DIM);
+        }
+        drawWarpGraph(c, shape, pass, ticks, desk.active());
+        if (shape != null && shape.followsHead()) {
+            String span = String.format(java.util.Locale.ROOT, "%.2f BEATS", ticks / (double) Pattern.PPQN);
+            text(c, span, 34, WARP_PLOT_Y + 18, 12, TEXT);
+        }
+        if (shape != null) {
+            for (int i = 0; i < SongWarps.PASSES; ++i) {
+                String type = SongWarps.format(SongWarps.TYPE, shape.value(i, SongWarps.TYPE));
+                button(c, (i + 1) + "  " + type.toUpperCase(java.util.Locale.ROOT),
+                    24 + i * 146, WARP_PASS_Y, 129, WARP_BUTTON_HEIGHT, i == pass);
+            }
+            for (int i = 0; i < WARP_FIELDS.length; ++i)
+                drawWarpField(c, shape, pass, WARP_FIELDS[i], i, WARP_FIELD_Y, desk.active());
+            int type = shape.value(pass, SongWarps.TYPE);
+            if (type != SongWarps.BYPASS) {
+                drawWarpField(c, shape, pass, SongWarps.REPEAT, 0, WARP_DETAIL_Y, desk.active());
+                drawWarpField(c, shape, pass, type == SongWarps.CURVE ? SongWarps.SHAPE : SongWarps.GRID,
+                    1, WARP_DETAIL_Y, desk.active());
+                if (type == SongWarps.EUCLID)
+                    drawWarpField(c, shape, pass, SongWarps.PULSES, 2, WARP_DETAIL_Y, desk.active());
+            }
+        }
+        drawSongTransport(c, desk);
+    }
+
+    private void drawWarpField(Canvas c, SongWarps shape, int pass, int field, int column, int y, boolean playing) {
+        String value = SongWarps.format(field, shape.value(pass, field)).toUpperCase(java.util.Locale.ROOT);
+        String label = (field == SongWarps.TYPE ? "" : SongWarps.FIELDS[field].toUpperCase(java.util.Locale.ROOT) + " ") + value;
+        int x = 24 + column * 146;
+        if (playing) centered(c, label, x, y + 25, 129, 14, DIM);
+        else button(c, label, x, y, 129, WARP_BUTTON_HEIGHT, false);
+    }
+
+    private void drawWarpGraph(Canvas c, SongWarps shape, int pass, int period, boolean playing) {
+        int left = 24, width = 567, bottom = WARP_PLOT_Y + WARP_PLOT_HEIGHT;
+        fill(c, left, WARP_PLOT_Y, width, WARP_PLOT_HEIGHT, PANEL);
+        if (shape != null && shape.value(pass, SongWarps.TYPE) != SongWarps.BYPASS) {
+            float from = shape.value(pass, SongWarps.FROM) / 100f, to = shape.value(pass, SongWarps.TO) / 100f;
+            fill(c, left + from * width, WARP_PLOT_Y, (to - from) * width, WARP_PLOT_HEIGHT, 0xff29342a);
+        }
+        for (int beat = Pattern.PPQN; beat < period; beat += Pattern.PPQN)
+            fill(c, left + (float) beat * width / period, WARP_PLOT_Y, 1, WARP_PLOT_HEIGHT, LINE);
+        paint.setColor(DIM);
+        paint.setStrokeWidth(1);
+        c.drawLine(left, bottom, left + width, WARP_PLOT_Y, paint);
+        int[] offsets = shape == null ? null : shape.offsets(period);
+        if (offsets != null && offsets.length > 0) {
+            int ticks = offsets.length - 1, stride = Math.max(1, ticks / 256);
+            warpTrace.rewind();
+            warpTrace.moveTo(left, bottom);
+            for (int i = stride; i < ticks; i += stride)
+                warpTrace.lineTo(left + i * (float) width / ticks,
+                    bottom - offsets[i] * (float) WARP_PLOT_HEIGHT / offsets[ticks]);
+            warpTrace.lineTo(left + width, WARP_PLOT_Y);
+            paint.setColor(HIT);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(2);
+            c.drawPath(warpTrace, paint);
+            paint.setStyle(Paint.Style.FILL);
+        }
+        long tick = owner.readout[Pattern.DISPLAY_WARP];
+        if (playing && tick >= 0) {
+            fill(c, left + (tick % period) * width / (float) period, WARP_PLOT_Y, 1.5f, WARP_PLOT_HEIGHT, TEXT);
+        }
+    }
+
     private void tapSong(float x, float y) {
         SongDesk desk = owner.song;
         if (y >= SONG_VIEW_Y && y < SONG_VIEW_Y + SONG_VIEW_HEIGHT) {
-            if (x < 297) desk.selectArrangement(false);
-            else if (x >= 316) desk.selectArrangement(true);
+            if (x < 199) desk.selectView(SongDesk.MANAGE);
+            else if (x >= 220 && x < 395) desk.selectView(SongDesk.ARRANGE);
+            else if (x >= 416) desk.selectView(SongDesk.WARPS);
             return;
         }
-        if (!desk.arrangement()) {
+        if (desk.view() == SongDesk.MANAGE) {
             tapSongManagement(desk, x, y);
             return;
         }
@@ -499,7 +625,8 @@ final class TrkrView extends View {
         if (y >= 475 && y < 523) {
             if (active && x >= 410) desk.exit();
             else if (!active || x < 391) desk.togglePlay();
-        } else if (!active && y >= SONG_ROW_ACTION_Y && y < SONG_ROW_ACTION_Y + SONG_ROW_ACTION_HEIGHT) {
+        } else if (desk.view() == SongDesk.WARPS) tapWarps(desk, x, y);
+        else if (!active && y >= SONG_ROW_ACTION_Y && y < SONG_ROW_ACTION_Y + SONG_ROW_ACTION_HEIGHT) {
             int column = (int) (x - 24) / 146;
             if (x - 24 - column * 146 >= 130) return;
             if (column == 0) desk.addRow();
@@ -508,10 +635,39 @@ final class TrkrView extends View {
             else desk.toggleLoop();
         } else if (y >= SONG_ROWS_Y && y < SONG_ROWS_Y + SONG_ROW_STRIDE * SongDesk.VISIBLE_ROWS) {
             int offset = (int) (y - SONG_ROWS_Y);
-            if (offset % SONG_ROW_STRIDE < 38) desk.chooseRow(desk.scroll + offset / SONG_ROW_STRIDE);
+            if (offset % SONG_ROW_STRIDE < 38) {
+                int row = desk.scroll + offset / SONG_ROW_STRIDE;
+                if (!active && x >= 404) desk.chooseRowWarp(row);
+                else if (!active && x >= 313) desk.chooseBpm(row);
+                else desk.chooseRow(row);
+            }
         } else if (y >= 423 && y < 461 && desk.library.song.size() > SongDesk.VISIBLE_ROWS) {
             if (x < 154) desk.moveCursor(desk.scroll - 1);
             else if (x >= 462) desk.moveCursor(desk.scroll + SongDesk.VISIBLE_ROWS);
+        }
+    }
+
+    private void tapWarps(SongDesk desk, float x, float y) {
+        int column = (int) (x - 24) / 146;
+        if (x - 24 - column * 146 >= 130) return;
+        if (y >= WARP_PASS_Y && y < WARP_PASS_Y + WARP_BUTTON_HEIGHT) {
+            desk.warpPass = column;
+            owner.invalidateControls();
+        } else if (!desk.active()) {
+            if (y >= SONG_ROW_ACTION_Y && y < SONG_ROW_ACTION_Y + SONG_ROW_ACTION_HEIGHT) {
+                if (column == 0) desk.openWarpLibrary();
+                else if (column == 1) desk.saveWarp();
+                else if (column == 2) desk.chooseWarpCycle();
+                else desk.chooseGlobalWarp();
+            } else if (y >= WARP_FIELD_Y && y < WARP_FIELD_Y + WARP_BUTTON_HEIGHT) {
+                desk.chooseWarpField(WARP_FIELDS[column]);
+            } else if (y >= WARP_DETAIL_Y && y < WARP_DETAIL_Y + WARP_BUTTON_HEIGHT) {
+                int type = desk.library.warpDraft.value(desk.warpPass, SongWarps.TYPE);
+                if (type == SongWarps.BYPASS) return;
+                if (column == 0) desk.chooseWarpField(SongWarps.REPEAT);
+                else if (column == 1) desk.chooseWarpField(type == SongWarps.CURVE ? SongWarps.SHAPE : SongWarps.GRID);
+                else if (column == 2 && type == SongWarps.EUCLID) desk.chooseWarpField(SongWarps.PULSES);
+            }
         }
     }
 
@@ -540,28 +696,44 @@ final class TrkrView extends View {
         int total = p.loopTicks(plane, g), count = p.activeVisits(plane, g, timingVisits), recorded = 0;
         for (int i = 0; i < count; ++i) recorded += p.dwell(plane, g, timingVisits[i]);
         boolean straight = p.straight(plane, g);
+        boolean warped = owner.song.hasPatternWarp();
+        int[] offsets = owner.song.patternWarpOffsets();
         int playingVisit = (int) (owner.readout[Pattern.DISPLAY_HEADS + plane] >>> (8 * g)) & 255;
-        text(c, "PATH TIMING", 24, 369, 13, DIM);
-        for (int mode = 0; mode < 2; ++mode) {
-            int y = 377 + mode * 43;
-            boolean active = straight == (mode == 0);
-            button(c, mode == 0 ? "STRAIGHT" : "DRAWN", 24, y, 122, 38, active);
+        text(c, "PATH TIMING", 24, 365, 13, DIM);
+        if (warped) text(c, crop(owner.song.patternWarpLabel(), 24), 347, 365, 13, DIM);
+        for (int mode = 0; mode < HEAD_TIMING_MODES.length; ++mode) {
+            int y = HEAD_TIMING_Y + mode * HEAD_TIMING_STRIDE;
+            boolean active = warped ? mode == 2 : mode == (straight ? 0 : 1);
+            button(c, HEAD_TIMING_MODES[mode], 24, y, 122, HEAD_TIMING_HEIGHT, active);
             int x = 160, width = 430;
-            fill(c, x, y, width, 38, PANEL);
-            fill(c, x, y + 29, width, 1, LINE);
+            fill(c, x, y, width, HEAD_TIMING_HEIGHT, PANEL);
+            if (mode == 2 && !warped) {
+                text(c, "SELECT WARP", x + 12, y + 19, 12, DIM);
+                continue;
+            }
+            fill(c, x, y + 23, width, 1, LINE);
             int tick = 0, captured = 0;
+            boolean useStraight = mode == 0 || mode == 2 && straight;
+            long elapsed = mode == 2 ? warpedTime(total, offsets) : total;
             for (int i = 0; i < count; ++i) {
-                int start = mode == 0 ? i * total / count : tick;
-                float marker = x + (width - 2) * start / (float) total;
-                fill(c, marker, y + 10, 1, 19, active ? COLORS[g] : DIM);
+                int start = useStraight ? i * total / count : tick;
+                long time = mode == 2 ? warpedTime(start, offsets) : start;
+                float marker = x + (width - 2) * time / (float) elapsed;
+                fill(c, marker, y + 8, 1, 15, active ? COLORS[g] : DIM);
                 int address = p.clipCell(p.pathCell(plane, g, timingVisits[i]));
                 if (active && i == playingVisit && address == position(plane, g))
-                    fill(c, marker, y + 5, 3, 26, TEXT);
+                    fill(c, marker, y + 4, 3, 22, TEXT);
                 captured += p.dwell(plane, g, timingVisits[i]);
                 int boundary = (int) (((long) captured * total + recorded / 2) / recorded);
                 tick = Math.max(tick + 1, Math.min(total - (count - i - 1), boundary));
             }
         }
+    }
+
+    private static long warpedTime(int tick, int[] offsets) {
+        if (offsets.length == 0) return tick;
+        int period = offsets.length - 1;
+        return (long) (tick / period) * offsets[period] + offsets[tick % period];
     }
 
     private void drawMixer(Canvas c, Pattern p) {
@@ -1147,10 +1319,13 @@ final class TrkrView extends View {
                 else if (x >= 302 && x < 385) p.setTempo(p.tempo() + 1);
                 else if (x >= 416) { owner.openBurst(owner.cell); return; }
                 else return;
-            } else if (y >= 377 && y < 415) {
-                p.setStraight(plane, g, true);
-            } else if (y >= 420 && y < 458) {
-                p.setStraight(plane, g, false);
+            } else if (y >= HEAD_TIMING_Y && y < HEAD_TIMING_Y + HEAD_TIMING_STRIDE * HEAD_TIMING_MODES.length) {
+                int yOnRow = (int) (y - HEAD_TIMING_Y);
+                if (yOnRow % HEAD_TIMING_STRIDE >= HEAD_TIMING_HEIGHT) return;
+                int mode = yOnRow / HEAD_TIMING_STRIDE;
+                if (mode == 2) { owner.song.choosePatternWarp(); return; }
+                owner.song.clearPatternWarp();
+                p.setStraight(plane, g, mode == 0);
             } else return;
         } else if (owner.page == TrkrActivity.TABLE) {
             if (plane == 0) { tapRhythm(x, y); return; }

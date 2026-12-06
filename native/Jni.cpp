@@ -9,6 +9,16 @@ using trkr::Engine;
 using trkr::Sample;
 using trkr::Song;
 
+namespace {
+bool validWarp(const int* offsets, int length) {
+    int ticks = length - 1;
+    if (ticks < 1 || ticks > trkr::maxWarpTicks || offsets[0] != 0 || offsets[ticks] != ticks * trkr::clockOne) return false;
+    for (int tick = 1; tick < length; ++tick)
+        if (int64_t(offsets[tick]) - offsets[tick - 1] < trkr::clockOne / 4 - 1) return false;
+    return true;
+}
+}
+
 extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_create(
         JNIEnv*, jclass, jint rate) {
     return reinterpret_cast<jlong>(new Engine(rate));
@@ -34,6 +44,20 @@ extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_configure(
 extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setMixer(
         JNIEnv*, jclass, jlong handle, jint muted, jint soloed) {
     reinterpret_cast<Engine*>(handle)->setMixer(muted, soloed);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setPatternWarp(
+        JNIEnv* env, jclass, jlong handle, jintArray settings) {
+    auto& engine = *reinterpret_cast<Engine*>(handle);
+    int length = env->GetArrayLength(settings);
+    if (length == 0) {
+        engine.setPatternWarp(nullptr, 0);
+        return;
+    }
+    if (length < 2 || length > trkr::maxWarpTicks + 1) return;
+    std::array<jint, trkr::maxWarpTicks + 1> offsets;
+    env->GetIntArrayRegion(settings, 0, length, offsets.data());
+    if (!env->ExceptionCheck() && validWarp(offsets.data(), length)) engine.setPatternWarp(offsets.data(), length);
 }
 
 extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_prepareSample(
@@ -115,9 +139,10 @@ extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_freeSample(
 }
 
 extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_prepareSong(
-        JNIEnv* env, jclass, jobjectArray patterns, jintArray rows, jint token, jboolean loop) {
+        JNIEnv* env, jclass, jobjectArray patterns, jintArray rows, jobjectArray warps, jint token, jboolean loop) {
     int count = env->GetArrayLength(patterns), size = env->GetArrayLength(rows);
-    if (count < 1 || count > 32 || size < 2 || size > 128 || size % 2 != 0 || token <= 0) return 0;
+    int warpCount = env->GetArrayLength(warps);
+    if (count < 1 || count > 32 || size < 4 || size > 256 || size % 4 != 0 || warpCount > 64 || token <= 0) return 0;
     try {
         auto song = std::make_unique<Song>();
         song->token = token;
@@ -130,13 +155,26 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_prepareSong(
             env->DeleteLocalRef(pattern);
             if (env->ExceptionCheck()) return 0;
         }
-        std::array<jint, 128> packed {};
+        song->warpOffsets.resize(warpCount);
+        for (int i = 0; i < warpCount; ++i) {
+            auto warp = static_cast<jintArray>(env->GetObjectArrayElement(warps, i));
+            if (!warp) return 0;
+            int length = env->GetArrayLength(warp);
+            if (length < 2 || length > trkr::maxWarpTicks + 1) return 0;
+            auto& offsets = song->warpOffsets[i];
+            offsets.resize(length);
+            env->GetIntArrayRegion(warp, 0, length, offsets.data());
+            env->DeleteLocalRef(warp);
+            if (env->ExceptionCheck() || !validWarp(offsets.data(), length)) return 0;
+        }
+        std::array<jint, 256> packed {};
         env->GetIntArrayRegion(rows, 0, size, packed.data());
         if (env->ExceptionCheck()) return 0;
-        for (int i = 0; i < size; i += 2) {
-            int pattern = packed[i], ticks = packed[i + 1];
-            if (pattern < 0 || pattern >= count || ticks < 1 || ticks > 4 * trkr::ppqn * 16 * 16) return 0;
-            song->rows.push_back({pattern, ticks});
+        for (int i = 0; i < size; i += 4) {
+            int pattern = packed[i], ticks = packed[i + 1], bpm = packed[i + 2], warp = packed[i + 3];
+            if (pattern < 0 || pattern >= count || ticks < 1 || ticks > 4 * trkr::ppqn * 16 * 16
+                    || bpm < trkr::minBpm || bpm > trkr::maxBpm || warp < -1 || warp >= warpCount) return 0;
+            song->rows.push_back({pattern, ticks, bpm, warp});
         }
         return reinterpret_cast<jlong>(song.release());
     } catch (const std::bad_alloc&) { return 0; }
