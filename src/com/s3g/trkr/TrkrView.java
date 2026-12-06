@@ -39,19 +39,15 @@ final class TrkrView extends View {
     private static final int WARP_FIELD_Y = 364, WARP_DETAIL_Y = 416, WARP_BUTTON_HEIGHT = 38;
     private static final int[] WARP_FIELDS = {SongWarps.TYPE, SongWarps.FROM, SongWarps.TO, SongWarps.MIX};
     private static final String[] SONG_VIEWS = {"MANAGE", "ARRANGE", "WARPS"};
-    private static final int[] DAGGER_OUTLINE = {
-        46, 0, 54, 0, 60, 6, 56, 12, 56, 23, 79, 23, 84, 28, 79, 33,
-        60, 33, 63, 63, 50, 100, 37, 63, 40, 33, 21, 33, 16, 28, 21, 23, 44, 23, 44, 12, 40, 6
-    };
     private final TrkrActivity owner;
     private final boolean upper;
     private final int touchSlopSquared;
     private final Runnable cellHold = this::editHeldCell;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint cellInk = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint titleInk = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path envelopeTrace = new Path();
     private final Path warpTrace = new Path();
-    private final Path wordmarkDagger = new Path();
     private final DashPathEffect envelopeDashes = new DashPathEffect(new float[]{5, 4}, 0);
     private final int[] baseEnvelope = new int[5], cellEnvelope = new int[5];
     private final int[] path = new int[Pattern.POINTS];
@@ -94,10 +90,9 @@ final class TrkrView extends View {
         if (upper) {
             cellInk.setTypeface(Typeface.createFromAsset(context.getAssets(), "fonts/IBMPlexMono-Medium.ttf"));
             cellInk.setTextAlign(Paint.Align.CENTER);
-            wordmarkDagger.moveTo(DAGGER_OUTLINE[0], DAGGER_OUTLINE[1]);
-            for (int i = 2; i < DAGGER_OUTLINE.length; i += 2)
-                wordmarkDagger.lineTo(DAGGER_OUTLINE[i], DAGGER_OUTLINE[i + 1]);
-            wordmarkDagger.close();
+            titleInk.setTypeface(Typeface.createFromAsset(context.getAssets(), "fonts/IBMPlexMono-Italic.ttf"));
+            titleInk.setColor(TEXT);
+            titleInk.setTextSize(32);
         }
         setBackgroundColor(BACK);
         setContentDescription(upper ? "TRKR value table. Drag to record a path."
@@ -147,23 +142,11 @@ final class TrkrView extends View {
         centered(c, title, x, y + h * .5f + 6, w, w < 124 ? 15 : 17, active ? BACK : TEXT);
     }
 
-    private void drawWordmark(Canvas c) {
-        text(c, "s3g ", 24, 41, 32, TEXT);
-        float left = 24 + paint.measureText("s3g ");
-        float width = paint.measureText("†") * .87f;
-        c.save();
-        c.translate(left + width * .08f, 15);
-        c.scale(width * .0084f, .26f);
-        c.drawPath(wordmarkDagger, paint);
-        c.restore();
-        text(c, "rkr", left + width, 41, 32, TEXT);
-    }
-
     private void drawUpper(Canvas c) {
         int p = owner.plane;
         Pattern pattern = owner.song.shownPattern();
         TrkrAudio audio = owner.audio;
-        drawWordmark(c);
+        c.drawText("s3g trkr", 24, 41, titleInk);
         int beat = (int) ((owner.readout[0] & 0xffffffffL) + Pattern.PPQN - 1) / Pattern.PPQN;
         int tempo = owner.song.shownTempo();
         if (beat != lastBeat || lastBpm != tempo) {

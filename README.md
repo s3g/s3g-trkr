@@ -206,8 +206,9 @@ stereo placements carry forward. Custom drum remaps from 0.2.2 follow the
 engine assigned to that group at the time of upgrade. WAV references use
 Android's document permissions.
 
-Grid values use IBM Plex Mono Medium, also used in s3g Tracker. The font
-ships with its [SIL Open Font License](assets/fonts/OFL.txt).
+Grid values use IBM Plex Mono Medium, also used in s3g Tracker. The
+top-screen title uses IBM Plex Mono Italic. The fonts ship with their
+[SIL Open Font License](assets/fonts/OFL.txt).
 
 ## Patterns and songs
 
