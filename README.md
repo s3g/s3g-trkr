@@ -57,8 +57,6 @@ the stored pitch and **SPEED** displays its playback ratio. All three show
   Left and right adjust by one. Up and down adjust by five. In DRUM mode,
   right or up sets a hit, and left or down sets a rest. Outside TABLE,
   **L1 + left stick** also works on the grid. **L2** pins at the cursor.
-  **R2** jumps to the cursor. A jump to a stored path cell resumes from that
-  cell. An off-path jump reads the cell for one dwell, then rejoins the path.
 - Drag directly on the upper value table to record up to 256 cell visits in
   order. To record a jump, keep the drawing finger down, put another finger
   on the destination cell, then lift the first finger. Continue drawing from
@@ -402,6 +400,6 @@ The first 0.2.0 Thor run verified both displays and live path drawing. The
 built-in speaker route at 48 kHz and 960 frames logged over 80 seconds of
 playback, zero underruns, zero render deadline misses, and p99 at or below
 150 µs in the reported five-second windows. Host checks cover collision
-timing, independent heads, pause and jump, stereo sample reads, WAV decoding,
+timing, independent heads, pause and rewind, stereo sample reads, WAV decoding,
 and the event data shared with MIDI. External MIDI timing, document-picker
 import, and physical button-to-sound latency still need dedicated device tests.

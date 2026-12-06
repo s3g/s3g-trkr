@@ -71,10 +71,10 @@ struct Fixture {
         }
     }
     void apply() { engine.configure(settings.data()); }
-    void render(int frames, bool playing = true, int pads = 0, int jump = 0, bool rewind = false, int preview = 0,
+    void render(int frames, bool playing = true, int pads = 0, bool rewind = false, int preview = 0,
                 int queue = 0) {
         pcm.resize(frames * 2);
-        engine.render(pcm.data(), frames, playing, pads, jump, rewind, display.data(), midi, preview, queue);
+        engine.render(pcm.data(), frames, playing, pads, rewind, display.data(), midi, preview, queue);
         if (playing) frame += frames;
     }
     void tick(int t) { render(t * tickFrames - frame + 1); }
@@ -202,7 +202,7 @@ void songBpmAndWarps() {
     preview.render(721);
     check(preview.position(0, 0) == 1, "exiting the song restores the working pattern audition");
     preview.engine.setPatternWarp(nullptr, 0);
-    preview.render(721, true, 0, 0, true);
+    preview.render(721, true, 0, true);
     check(preview.position(0, 0) == 0, "clearing the audition restores straight clock timing");
 }
 
@@ -238,18 +238,18 @@ void layeredHeadWarps() {
 
     f.engine.setPatternWarp(curve.data(), int(curve.size()));
     f.frame = 0;
-    f.render(1, true, 0, 0, true);
+    f.render(1, true, 0, true);
     hit(360, 1, 20, 31);
     hit(720, 0, 21, 31);
 
     f.engine.setWarpBypass(1 << 1);
     f.frame = 0;
-    f.render(1, true, 0, 0, true);
+    f.render(1, true, 0, true);
     hit(720, 0, 21, 30);
     hit(1440, 1, 21, 31);
     f.engine.setWarpBypass(0);
     f.frame = 0;
-    f.render(1, true, 0, 0, true);
+    f.render(1, true, 0, true);
     hit(360, 1, 20, 31);
 
     f.engine.swapSong(new trkr::Song {{f.settings},
@@ -294,12 +294,12 @@ void cellModes() {
     grid.tick(0);
     grid.tick(24);
     check(grid.position(0, 0) == 17 && grid.midi.count == 1, "8x8 skips outer cells at the selected clock rate");
-    grid.render(16, false, 0, 0, false, 9);
+    grid.render(16, false, 0, false, 9);
     check(grid.midi.count == 0, "preview also ignores inactive outer cells");
     grid.settings[trkr::gridSizeOffset] = 2;
     grid.apply();
     grid.frame = 0;
-    grid.render(1, true, 0, 0, true);
+    grid.render(1, true, 0, true);
     grid.tick(24);
     check(grid.position(0, 0) == 8, "12x12 includes columns beyond H");
     grid.tick(72);
@@ -307,7 +307,7 @@ void cellModes() {
     grid.settings[trkr::gridSizeOffset] = 0;
     grid.apply();
     grid.frame = 0;
-    grid.render(1, true, 0, 0, true);
+    grid.render(1, true, 0, true);
     grid.tick(24);
     check(grid.position(0, 0) == 8, "16x16 restores the original path");
 
@@ -331,7 +331,7 @@ void cellModes() {
     slice.render(512, false);
     slice.settings[trkr::sliceOffset] = 2;
     slice.apply();
-    slice.render(32, false, 0, 0, true, 1);
+    slice.render(32, false, 0, true, 1);
     check(!slice.audible() && slice.midi.count == 1 && slice.midi.hits[0].note == 50,
         "missing internal slice stays unmapped without losing MIDI");
 
@@ -403,12 +403,9 @@ int main() {
     dual.apply();
     dual.tick(108);
     check(dual.position(0, 0) == 14 && dual.position(0, 1) == 9, "value edits preserve live path phase");
-    dual.render(64, false, 1, 1 + 29);
-    check(dual.position(0, 0) == 29 && dual.midi.count == 1 && dual.midi.hits[0].note == 53,
-        "an off-path jump reads and auditions the chosen cell");
-    dual.tick(132);
-    check(dual.position(0, 0) == 13, "off-path jump rejoins the running path");
-    dual.render(1, true, 0, 0, true);
+    dual.tick(120);
+    check(dual.position(0, 0) == 13, "the reversed head advances on its stored path");
+    dual.render(1, true, 0, true);
     check(dual.position(0, 0) == 12 && dual.direction(0, 0) == 1, "rewind restores starts and direction");
 
     Fixture filtered;
@@ -439,12 +436,12 @@ int main() {
     check(rhythm.midi.count == 0, "a rest does not audition the previous or stored note");
     rhythm.group(0, 0) = 5;
     rhythm.apply();
-    rhythm.render(32, false, 0, 0, false, 1 + trkr::groups * trkr::cells);
+    rhythm.render(32, false, 0, false, 1 + trkr::groups * trkr::cells);
     check(rhythm.midi.count == 1 && rhythm.midi.hits[0].note == 39,
         "engine audition uses the clap's General MIDI note even on a rest");
     rhythm.patch(0, 5, trkr::DrumNote) = 62;
     rhythm.apply();
-    rhythm.render(32, false, 0, 0, false, 1 + trkr::groups * trkr::cells);
+    rhythm.render(32, false, 0, false, 1 + trkr::groups * trkr::cells);
     check(rhythm.midi.count == 1 && rhythm.midi.hits[0].note == 62,
         "the engine-specific override reaches MIDI");
     rhythm.group(0, 4) = 0;
@@ -559,7 +556,7 @@ int main() {
     queued.path(0, 0, 24, {70, 71, 72});
     queued.engine.swapSong(new trkr::Song {{firstPattern, queued.settings}, {{0, 768}, {1, 384}}, 2, true});
     queued.tick(1);
-    queued.render(1, true, 0, 0, false, 0, 2);
+    queued.render(1, true, 0, false, 0, 2);
     queued.tick(383);
     check((queued.display[trkr::displaySong] & 255) == 1, "queued rows wait for the bar boundary");
     queued.tick(384);
@@ -588,7 +585,7 @@ int main() {
     check(static_cast<uint64_t>(corner.display[5]) == (uint64_t(1) << 63)
             && corner.direction(0, 0) == -1, "the last mask bit records a bottom-right bounce");
     std::array<int16_t, 128> previewAudio {};
-    corner.engine.render(previewAudio.data(), 64, false, 0, 0, false, corner.display.data(),
+    corner.engine.render(previewAudio.data(), 64, false, 0, false, corner.display.data(),
         corner.midi, 1 + 250);
     check(corner.midi.count == 1 && corner.midi.hits[0].note == 58 && corner.position(0, 0) == 255,
         "pitch preview reads the touched cell without moving the head");

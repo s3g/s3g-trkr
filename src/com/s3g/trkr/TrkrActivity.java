@@ -1256,8 +1256,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                 case KeyEvent.KEYCODE_DPAD_DOWN: if (down) moveSong(0, 1, event.getEventTime(), false); return true;
                 case KeyEvent.KEYCODE_DPAD_CENTER:
                 case KeyEvent.KEYCODE_ENTER: if (first && song.arrangement()) song.chooseRow(song.cursor); return true;
-                case KeyEvent.KEYCODE_BUTTON_L2:
-                case KeyEvent.KEYCODE_BUTTON_R2: return true;
+                case KeyEvent.KEYCODE_BUTTON_L2: return true;
             }
         }
         if (page == EDIT) {
@@ -1292,9 +1291,6 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                 return true;
             case KeyEvent.KEYCODE_BUTTON_R1: auditionHeld = down; return true;
             case KeyEvent.KEYCODE_BUTTON_THUMBR: if (first) toggleGridSize(); return true;
-            case KeyEvent.KEYCODE_BUTTON_R2:
-                if (first && !editingLocks()) { audio.jump(plane, group, cell); invalidateControls(); }
-                return true;
             case KeyEvent.KEYCODE_BUTTON_L2:
                 if (first && !editingLocks()) { pattern.pin(plane, group, cell, Pattern.PPQN); edited(); }
                 return true;

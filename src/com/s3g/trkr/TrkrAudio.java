@@ -43,12 +43,11 @@ final class TrkrAudio {
     private static native void freeSong(long song);
     static void discardSample(long sample) { freeSample(sample); }
     private static native void render(long handle, short[] pcm, boolean playing,
-                                      int pads, int jump, boolean rewind, int preview, int queue, long[] display, int[] midi);
+                                      int pads, boolean rewind, int preview, int queue, long[] display, int[] midi);
 
     private final Thread worker;
     private final int systemBurst;
     private final AtomicInteger pads = new AtomicInteger();
-    private final AtomicInteger jump = new AtomicInteger();
     private final AtomicInteger preview = new AtomicInteger();
     private final AtomicReference<int[]> slicePreview = new AtomicReference<>();
     private final AtomicReference<int[]> presetPreview = new AtomicReference<>();
@@ -125,9 +124,6 @@ final class TrkrAudio {
     void previewPreset(int[] request) { presetPreview.set(request); }
     void stopPresetPreview() { previewPreset(new int[0]); }
     void auditionEngine(int group) { preview.set(1 + Pattern.GROUPS * Pattern.CELLS + group); }
-    void jump(int plane, int group, int cell) {
-        jump.set(1 + (plane * Pattern.GROUPS + group) * Pattern.CELLS + cell);
-    }
     void rewind() { rewind.set(true); midi.silence(); }
     void setSample(int group, long sample) {
         discardPendingSample(incoming.getAndSet(group, sample == 0 ? -1 : sample));
@@ -141,7 +137,6 @@ final class TrkrAudio {
         if (!enabled) {
             playing = false;
             pads.set(0);
-            jump.set(0);
             preview.set(0);
             slicePreview.set(null);
             presetPreview.set(null);
@@ -309,7 +304,7 @@ final class TrkrAudio {
             if (preset != null) setPresetPreview(handle, preset);
             long[] display = history[blocks % HISTORY];
             long then = System.nanoTime();
-            render(handle, pcm, playing, pads.getAndSet(0), jump.getAndSet(0), rewind.getAndSet(false),
+            render(handle, pcm, playing, pads.getAndSet(0), rewind.getAndSet(false),
                 preview.getAndSet(0), songQueue.getAndSet(0), display, events);
             long elapsed = System.nanoTime() - then;
             peakNs = Math.max(peakNs, elapsed);

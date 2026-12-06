@@ -74,7 +74,7 @@ public:
     void setPatternWarp(const int* offsets, int count);
     void setHeadWarp(int group, const int* offsets, int count);
     void setWarpBypass(int mask);
-    void render(int16_t* stereo, int frames, bool playing, int pads, int jump, bool rewind,
+    void render(int16_t* stereo, int frames, bool playing, int pads, bool rewind,
                 int64_t* display, MidiBlock& midi, int preview = 0, int queue = 0);
     void reopen(int rate);
     Sample* swapSample(int group, Sample* sample);
@@ -85,9 +85,9 @@ public:
 private:
     struct Head {
         std::array<int, maxPoints> cell {}, time {}, warped {};
-        int count = 1, rate = 1, index = 0, direction = 1, remaining = 0, jump = -1;
+        int count = 1, rate = 1, index = 0, direction = 1, remaining = 0;
         bool fresh = true, straight = false;
-        int position() const { return jump < 0 ? cell[index] : jump; }
+        int position() const { return cell[index]; }
         int duration() const;
         void setWarpDurations(int recordedTicks);
         bool advance();
@@ -155,7 +155,6 @@ private:
     void configureSongRow();
     void refreshTickThreshold();
     int64_t framesAfterTicks(int group, int64_t numerator, int denominator) const;
-    void jumpTo(int encoded);
     void scheduleHeads(bool sharedTick, int pads, int offset, MidiBlock& midi);
     void step(int groupsToAdvance, int pads, int offset, MidiBlock& midi);
     void restartHeadClock(int group, int64_t tick);

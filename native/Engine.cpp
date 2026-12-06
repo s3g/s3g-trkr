@@ -202,7 +202,6 @@ void Engine::Head::setWarpDurations(int recordedTicks) {
 bool Engine::Head::advance() {
     if (!fresh) {
         if (--remaining > 0) return false;
-        jump = -1;
         index = (index + direction + count) % count;
     }
     fresh = false;
@@ -267,7 +266,6 @@ void Engine::configure(const int* words) {
             if (changed) {
                 head.index = 0;
                 head.direction = 1;
-                head.jump = -1;
                 head.fresh = true;
             } else if (speedChanged) {
                 head.remaining = std::max(1, head.remaining * head.duration() / previousDuration);
@@ -380,7 +378,6 @@ void Engine::resetHeads() {
         for (auto& head : plane) {
             head.index = 0;
             head.direction = 1;
-            head.jump = -1;
             head.fresh = true;
         }
 }
@@ -460,22 +457,6 @@ int64_t Engine::framesAfterTicks(int group, int64_t numerator, int denominator) 
     int64_t delta = (end / period) * warp_->back() + (*warp_)[slot] - (*warp_)[start];
     int64_t units = delta * denominator + width * (numerator % denominator);
     return units * rate_ * 60 / (int64_t(clockOne) * denominator * bpm_ * ppqn);
-}
-
-void Engine::jumpTo(int encoded) {
-    int target = (encoded - 1) / cells, cell = (encoded - 1) % cells;
-    if (cell % 16 >= gridSize_ || cell / 16 >= gridSize_) return;
-    auto& head = heads_[target / groups][target % groups];
-    head.jump = cell;
-    for (int i = 0; i < head.count; ++i) {
-        int next = (head.index + i * head.direction + head.count) % head.count;
-        if (head.cell[next] != cell) continue;
-        head.index = next;
-        head.jump = -1;
-        break;
-    }
-    head.remaining = head.duration();
-    head.fresh = false;
 }
 
 uint32_t Engine::random(uint32_t& seed) {
@@ -822,7 +803,7 @@ float Engine::wavetable(Voice& v, int age) {
     return .78f * tone + (white - v.noiseLow) * impact + (white - .55f * v.noiseLow) * noise;
 }
 
-void Engine::render(int16_t* stereo, int frames, bool playing, int pads, int jump, bool rewind,
+void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool rewind,
                     int64_t* display, MidiBlock& midi, int preview, int queue) {
     midi.count = 0;
     if (rewind) reset();
@@ -831,7 +812,6 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, int jum
         queueAt_ = tick_ < 0 ? 0 : (tick_ / (4 * ppqn) + 1) * (4 * ppqn);
     }
     playing = playing && !songFinished_;
-    if (jump > 0 && jump <= planes * groups * cells) jumpTo(jump);
     if (!playing && preview > 0 && preview <= groups * cells)
         hit((preview - 1) / cells, 0, midi, true, (preview - 1) % cells);
     if (preview > groups * cells && preview <= groups * (cells + 1))
