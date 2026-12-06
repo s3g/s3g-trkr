@@ -1,405 +1,78 @@
 # s3g TRKR
 
-A percussion-oriented value-grid sequencer for the AYN Thor. The upper display
-shows the active plane and records touch paths. The lower display has HEAD,
-TABLE, ENGINE, EDIT, MIX, and SONG pages. On a single display, these controls sit
-beside the upper grid.
+s3g TRKR is a percussion sequencer for the AYN Thor. Draw a route across a grid
+of values to make a rhythm, then draw another route for velocity, chance, or
+effects. Four independent head groups can run different path lengths and rates.
+Play with the onboard drum engines, trigger external gear over MIDI, or do both.
 
-## Four planes
+![s3g TRKR on the AYN Thor. The upper Rhythm grid shows a red path with jumps between rows, alongside the lower HEAD controls.](docs/images/thor.png)
 
-Each plane uses the pattern's 8 × 8, 12 × 12, or 16 × 16 table and four independent heads. Heads sharing
-an ABXY letter form a group. A visit by the first head can trigger the group
-and read its current Velocity, Chance, and FX values. A pinned trigger head
-repeats once per beat at 1× when its cell is a hit. A pinned modifier holds its
-value while other heads move.
+## Install
 
-| Plane | Cell meaning |
-| --- | --- |
-| Pitch / Speed / Rhythm | Shared hit mask with a stored pitch behind each cell. |
-| Velocity | Strike strength 0–127. Zero makes a rest. |
-| Chance | Probability 0–100% per sequenced hit |
-| FX | Blank, sample reverse, two or three strikes, choke, or an editable Burst |
+The APK targets the AYN Thor. It requires 64-bit ARM and Android 8.0 or later.
+On the Thor the value grid fills the upper screen and controls sit on the lower
+screen. A single-screen layout puts them side by side.
 
-The recorded path fills its cells with the Thor Rainbow button colors:
-A red, B yellow, X blue, and Y green. Shared path cells
-split their background between the groups. Set each plane to **Bounce** or
-**Cross**. A new shared cell between moving heads inverts its path colors,
-labels, and markers for about 200 ms. Bounce reverses those heads on their
-paths. Cross leaves their directions alone. Rest cells still participate in
-collisions and use the same playback clock.
+1. Open **Releases** on this GitHub repository and download the `.apk` under the
+   release's **Assets**. The 0.15.2 APK is named `s3g-trkr-0.15.2.apk`.
+2. Open the downloaded APK on the Thor and follow Android's install prompts.
+3. Launch **s3g TRKR**.
 
-## Hit mask and fills
-
-On **TABLE**, **DRUM** shows `X` on hits and `---` on rests. Choose the
-assigned MIDI note in **ENGINE**. The internal engine uses its own tuning. **NOTE** displays
-the stored pitch and **SPEED** displays its playback ratio. All three show
-`---` on rests and use the same hit mask.
-
-- Tap the upper grid with TABLE open to toggle hits and rests. Hold a cell to
-  edit its value. In DRUM mode, holding a cell opens ENGINE. Drag to record a
-  path on any page. On other pages, a single tap
-  pins the head.
-- **RANDOM** fills to **DENS** where locks permit. **BIAS** raises the weight
-  of every fourth cell above its neighbors without raising the hit count.
-- **EUCLID** spreads **PULSES** through the scope. **TABLE** reads left to
-  right, top to bottom. **PATH** follows the selected trigger head's recorded
-  order and counts a revisited cell once. Both fills preserve locked cells and
-  stored pitches. **PITCH FILL** edits pitches while keeping the mask.
-
-## Play and edit
-
-- **Start** plays or pauses. **Select** cycles planes, or hold **Select** and
-  press **A/B/X/Y** to choose a plane directly. **ABXY** alone selects the head
-  group. **R1 + ABXY** plays a hit using that group's current values.
-- The **D-pad** moves the edit cursor. On **TABLE**, flick the left stick
-  to change the selected value. Hold the stick to repeat. Hold **L1** and
-  press the **D-pad** to nudge the value while keeping the cursor in place.
-  Left and right adjust by one. Up and down adjust by five. In DRUM mode,
-  right or up sets a hit, and left or down sets a rest. Outside TABLE,
-  **L1 + left stick** also works on the grid. **L2** pins at the cursor.
-- Drag directly on the upper value table to record up to 256 cell visits in
-  order. To record a jump, keep the drawing finger down, put another finger
-  on the destination cell, then lift the first finger. Continue drawing from
-  the second finger. Lifting the last finger saves the full path.
-  On the pitch plane, touching cells while stopped auditions them during the
-  gesture. Tap once to pin.
-- Tap the size in the upper header or press the right stick to cycle
-  through 8 × 8, 12 × 12, and 16 × 16. Heads skip visits outside the
-  active area, A1–H8 or A1–L12 on the smaller grids.
-  A head with no active visits temporarily pins to the nearest active cell.
-  Switch back to 16 × 16 to play the full stored paths. Each pattern saves its
-  grid size, including in song rows and archives.
-- Every drag captures the time between cell visits and the final release.
-  **HEAD** shows the same path on its timing timelines. At **1×**, **STRAIGHT**
-  advances one cell per sixteenth note on every moving head. A four-cell
-  path takes one beat and an eight-cell path takes two. **DRAWN** fits the
-  finger's relative timing to that path's own loop length. Tap either
-  timeline to switch timing. The bright marker follows the current visit.
-  **WARP** opens assignments for the pattern and the currently selected head.
-  Both pick from the same Warp Library. **Off** clears that assignment.
-  **BYPASS** skips both warp layers for the selected head. Tap **BYPASSED**
-  to restore that head's warp timing. Pattern saves keep the bypass setting.
-  Use **Warp draft** on the pattern to audition the current composition.
-  **STRAIGHT** and **DRAWN** change the authored timing and end draft audition.
-- Each head's **RATE** changes its step length to an eighth, sixteenth, or
-  thirty-second note. Playback runs on a 96-tick-per-quarter-note grid.
-  **REWIND** restores the saved path starts.
-- On other **TABLE** planes, edit values or lock cells against fills. Euclidean
-  fill distributes accents on Velocity, gates on Chance, or repeats on FX.
-
-## Sound and MIDI
-
-Each group can play a synthesized kick, snare, hat, metal, tom or clap. **SAMPLE**
-loads one WAV per group. **SLICE** reads 2–16 equal regions from that WAV,
-or up to 128 regions from WAV cue markers. Slices are addressed by note
-relative to 48. Its Pitch mode keeps slices at their original
-rate, and Speed mode applies the ratio in the cell. With the **SLICE** model
-selected, cycle **MODE** to **SLICE** for direct per-cell addressing. Hold a
-cell on the first plane, or select **TABLE → SET SLICE**, to choose `S01`
-through the last slice in the current map. File maps show WAV cue labels.
-Slice assignments are per head and stay stored under rests. FX, chance and
-velocity still follow their heads. A slice beyond a replacement WAV's map
-stays stored and is silent internally until a map includes it again. MIDI
-uses note 48 for `S01`, advancing one note per slice and wrapping after 127.
-**LOAD WAV** accepts mono
-or stereo 16-bit PCM WAV, 8–96 kHz, up to 30 seconds, through the Android file
-picker.
-
-In DRUM mode, **ENGINE** displays the instrument's General MIDI default:
-kick 36, snare 38, closed hat 42, ride 51, low tom 45, and clap 39. Sample
-and Slice start at 36. Tap **GM NOTE** or **MIDI NOTE** to assign a different
-note for the selected group's current engine. Use the GM button in the
-editor to restore its default. New groups start on MIDI channel 10.
-
-**EDIT** has amp and filter ADSR, plus gate length, tuning, cutoff, resonance,
-and bipolar filter envelope amount. Each group remembers these controls and
-its MIDI note override separately for each engine. **AUDITION** plays the
-current engine through its configured output, even when the selected cell
-is a rest.
-
-In **ENGINE**, tap **BROWSE** and choose **FM**, **RESON**, **WAVETABLE**,
-**SAMPLE**, or **SLICE**. Synth presets are filed under **KICK**, **SNARE**,
-**HAT**, **METAL**, **TOM**, **CLAP**, **PERC**, and **MISC**. The next filter
-shows one-shot, pitched or speed playback for SAMPLE, and equal divisions or
-WAV cue markers for SLICE. Choose **Default** or a named preset and tap
-**Use Sound**. Swipe the list or use its arrows to see more presets.
-**Keep settings** recalls the selected engine and type with its stored
-parameter values. On the controller, **L1/R1** selects the engine,
-left/right selects the filter, up/down selects the preset, and **A/B**
-applies or cancels. Press **X** or tap **AUDITION** to hear the selected
-preset. **Y** toggles **AUTO**, which auditions as you browse.
-The browser previews through the internal audio output without applying the
-preset or sending MIDI. WAV-based presets use the WAV loaded on the head.
-SLICE previews the first slice of the selected map.
-
-Loaded sounds are editable in **EDIT**. Synth families retain their HIT
-controls independently for each drum type. The amp and filter envelopes
-and tuning are shared across families for the same drum type. Presets leave
-the head's MIDI note override, output routing, levels, paths and locks in place.
-
-| Synthesis | HIT controls |
-| --- | --- |
-| FM | Pitch bend and sweep, FM ratio, index and decay, impact and noise. |
-| RESON | Eight Thru modal bodies, with ring time, damping, brightness, strike, position, noise and modal stretch. |
-| WAVETABLE | Eight Thru WT Drum wave families, with shape, sweep through shapes, scan decay, pitch bend and time, impact and noise. |
-
-**EDIT SOUND** opens the relevant **EDIT** page. For SLICE, use **EDIT** for
-the sound and **SLICE EDIT** for the waveform and cue markers.
-Edits apply to the next hit. On **EDIT**, drag
-a parameter box sideways or up and down. The D-pad moves focus between
-boxes. Press **Select** to adjust the focused box with the D-pad. Left/right
-move one unit and up/down move ten. Press Select again to return to navigation.
-**RESET** restores the focused value's factory setting. Tap **SAVE PRESET**
-to name the base sound. The **Category** picker files a synth preset anywhere
-within its engine and keeps the original voicing, including its General MIDI
-default. SAMPLE and SLICE presets stay in their playback or slice-map filter.
-Their presets save parameter settings, and equal SLICE presets also save the
-slice count. The preset library is local to TRKR.
-
-### Trig locks
-
-Tap **LOCKS** on the upper screen, then hold or tap a cell and adjust a
-parameter in **EDIT** below. The lock applies to the selected head when it
-triggers at that cell. Amp and filter envelopes, tuning and FM, RESON and WAVETABLE HIT
-parameters can be locked. A Burst keeps the lock values it started with.
-The **ALL** selector switches between lock abbreviations and values for
-the focused parameter. **PLAY CELL** auditions the selected hit while
-stopped. In **EDIT**, a locked parameter shows its active value and the
-base value beneath it. **AMP ADSR** and **FILTER ADSR** overlay the active
-and reference curves on a shared time scale when a lock changes the shape.
-**BYPASS** shows and plays the kit values with the saved lock values as
-references. **RESTORE** re-enables the locks. **CLEAR** removes the focused
-override. **UNDO** restores the previous value after a clear or a parameter
-drag. The locks and bypass state are saved with the pattern.
-
-### Wave markers
-
-Choose **SLICE** as the engine, load a PCM WAV, then open **SLICE EDIT**
-from ENGINE. **START FROM** can use the file's cues, equal divisions, or
-detected transients. Tap the waveform to position the cursor, **+ CUT** to
-insert a marker, and drag a marker to move it. **POSITION** sets an exact
-time and **LABEL** names a slice. **DELETE**, **CLEAR CUTS**, and **UNDO**
-edit the draft. Use **ZOOM** and its scroll control for closely spaced cuts.
-
-**AUDITION** plays the selected draft region once. **Save WAV copy** writes
-standard RIFF cue points and labels, then loads the copy. It retains the
-source PCM and the other non-marker chunks byte for byte. ENGINE lets you
-switch between **MAP FILE** and **MAP EQUAL**. The equal count remains
-editable in MAP EQUAL.
-
-**MIX** gives A, B, X, and Y their own live level fader and stereo pan.
-Drag the fader vertically and the pan control horizontally. The pan control
-snaps to center. **MUTE** silences a group's onboard sound. **SOLO** lets you
-hear only the soloed groups, and several solos can be active together. A
-muted group stays silent even if soloed. Mutes save with the kit, and solos
-clear when you reopen the app. The mixer leaves MIDI playback running.
-
-Set each group's output to **INT**, **MIDI**, or **BOTH**. Choose a MIDI
-destination and channel on ENGINE. MIDI notes carry the raw pitch and velocity
-from the same resolved strike used by the internal engine. A separate output
-thread sends MIDI 1.0 note ons and offs. It uses the AudioTrack frame clock
-for timing when available. The MIDI port is selected per session.
-
-Patterns persist locally. The 6 × 5 tables from 0.2.0 open in the top-left of
-the 16 × 16 tables with existing paths, timing and locks mapped onto the same
-coordinates. Earlier versions' cells open as hits, preserving their pitch
-and playback mode. Saved uneven paths keep their relative timing. Older levels and
-stereo placements carry forward. Custom drum remaps from 0.2.2 follow the
-engine assigned to that group at the time of upgrade. WAV references use
-Android's document permissions.
-
-Grid values use IBM Plex Mono Medium, also used in s3g Tracker. The
-top-screen title uses IBM Plex Mono Regular. The fonts ship with their
-[SIL Open Font License](assets/fonts/OFL.txt).
-
-## Patterns and songs
-
-On the **SONG** page, switch between **MANAGE**, **ARRANGE**, and **WARPS** with the
-on-screen buttons or left/right on the D-pad. In **MANAGE**, **LOAD PATTERN**
-recalls a saved pattern into the working grid. **SAVE PATTERN** saves the
-working planes, paths, and timing as a new slot. **UPDATE PATTERN** writes changes to the selected slot,
-including for song rows that use it. **PATTERN TOOLS** opens rename, delete,
-and rhythm variations. The pattern bank, arrangement, and working grid
-persist on the device. Patterns share the active kit and project tempo.
-
-In **ARRANGE**, use **+ ROW** to select a pattern from the bank. Tap a row to
-choose its pattern, bar span, repeats, BPM, and warp. Tap the **BPM** or
-**WARP** value to edit that field directly. Rows can set 40–240 BPM or use
-the project tempo. **MOVE ↑ / ↓** reorders the selected
-row. Each repeat continues the heads' current positions. A new row starts
-the chosen pattern at its saved path starts, even when two adjacent rows
-use the same pattern. **LOOP** controls whether the arrangement repeats.
-During playback, a tap on another row queues it for the next bar. The upper
-grid follows the sounding pattern. **EXIT SONG** returns to the working grid.
-
-### Timing warps
-
-In **SONG → WARPS**, choose a fixed cycle of 1, 2, 4, 8, 16, or 32 beats,
-or follow **Head A**, **B**, **X**, or **Y**. A head reference uses the
-selected row's rhythm-path loop at that head's rate. Without a song row,
-the editor previews the head in the working grid. Compose up to four passes
-in order. A pass can apply a curve, steps, or Euclidean timing over its
-**From** and **To** range. **Divisions** repeats the transform inside that
-range, and **Mix** controls how much of it is applied. The graph shows the
-result against straight timing.
-
-**SAVE WARP** adds the composition to the Warp Library. **LIBRARY** loads a
-named warp into the editor. Use **SONG → MANAGE → PATTERN WARP** to choose
-the working pattern's shared warp. Each head can use a different warp across its
-four planes. The head warp runs first, then the shared pattern warp shapes
-the result. Pattern saves keep all five assignments.
-
-In **ARRANGE**, a row's **WARP** setting chooses the shared layer.
-**Pattern** follows the saved pattern, **Global** follows the **GLOBAL WARP**
-selection, and a named warp sets the layer for that row. **Off** bypasses
-the shared layer. The pattern's head warps still apply. Both layers restart
-at the start of every row. Saved songs carry the library and assignments.
-
-### Song files and pattern packs
-
-**PATTERN TOOLS → Generate rhythm variations** uses the current weighted or
-Euclidean fill controls to add up to four copies to the bank with different
-hit counts. It honors the scope and locked cells.
-
-**SAVE SONG** writes a `.trkr` file with the working pattern, complete bank,
-arrangement, kit, and its accessible WAVs. **LOAD SONG** opens a saved
-`.trkr` file and asks before replacing the current project. Received song
-files are listed when USB sharing is active. **Browse device** opens
-Android's file picker.
-
-**PATTERN PACKS → Export pattern pack** writes selected patterns and their
-referenced warps to `.trkrpack`, optionally with the active kit and WAVs. **Import pattern pack**
-adds new slots with fresh IDs. A bundled kit is applied if you choose
-**Use pack kit**. When restoring a kit, sample slots with no bundled WAV can
-be relinked in ENGINE. Both archive formats
-contain a versioned JSON manifest at `trkr.json` and optional PCM WAV files
-at `audio/A.wav` through `audio/Y.wav`. They use TRKR's pattern data and
-slot IDs. The desktop Tracker `.s3gpack` Phrase/Burst format is separate.
-
-### Web sharing over USB
-
-On the Thor, open **SONG → MANAGE → WEB SHARING** and enable sharing.
-Connect the Thor by USB with ADB enabled. From this checkout on your
-computer, run `python3 scripts/usb-share.py` and enter the pairing code
-shown on the Thor. The helper opens the browser at
-`http://127.0.0.1:8766/`. It also accepts `--serial` to select your Thor
-when multiple Android devices are attached.
-
-On macOS, run `python3 scripts/usb-share.py --install` once with the Thor
-connected. The Mac restores the USB forward automatically while you are
-signed in. Enable sharing on the Thor and open the same browser address.
-Allow a few seconds after reconnecting the USB cable.
-
-Download a complete song backup, the saved pattern bank, or the original
-WAV assigned to any head. WAV downloads and uploads preserve existing cue
-markers. **Choose files** sends one or more `.trkr`, `.trkrpack`,
-`.xlsx`, or `.wav` files. **Choose folder** sends supported files from the folder and
-its subfolders. The transfer inbox shows the source folders and holds up
-to 64 files or 256 MiB.
-
-On the Thor, open **Web sharing → Received files** and choose a head for a
-WAV or follow the archive import prompt. If the inbox contains WAVs,
-**ENGINE → LOAD WAV** shows them for the selected head. **Browse device**
-opens the Android file picker. Received files stay in the inbox until
-discarded or sharing stops. **Clear inbox** frees space while keeping
-loaded samples and imported projects. Use **Stop sharing** to end the
-session. Use `python3 scripts/usb-share.py --uninstall` to turn off automatic
-forwarding on macOS, then `python3 scripts/usb-share.py --close` to remove
-the current ADB forwarding rule from your computer.
-
-### Table spreadsheets
-
-Open **TABLE → SPREADSHEET** to import or export `Tables.xlsx` through
-Android's file picker. The paired USB page also has **Table spreadsheet**
-for download. Send a workbook back and choose **Import tables** under
-**Web sharing → Received files**. Edit the workbook in Excel or Google
-Sheets and save or download it as Microsoft Excel (`.xlsx`).
-
-The workbook uses the same cell addresses as the tracker. **Rhythm**
-uses X for a hit and --- for a rest. **Pitch** and **Velocity** use
-integers from 0 to 127, and **Chance** uses integers from 0 to 100.
-**FX** uses the grid's effect labels, including B01–B08. The four
-**Slice** tabs use slice numbers 1–128. **Setup!B1** selects 8, 12, or
-16 as the grid size.
-
-Enter a value to replace that cell. Blank cells and omitted tables are
-skipped. Calculated formulas import their saved results. The import
-updates the working pattern's tables and grid size. Paths, kit, timing,
-locks and values outside the active area are preserved.
-
-### Bursts
-
-Select a cell and tap **BURST** on **HEAD** to open its FX Burst editor.
-On the FX plane, **TABLE** also has **BURST** and **CELL FX** buttons.
-A steady hold on the upper FX grid opens the editor from HEAD or the FX
-choices from TABLE. Select a slot from B01 to B08 inside the Burst editor.
-The first four begin as double, flam, triple and roll. Edit up to eight
-events with the step ruler and the **When**, **Pitch offset** and **Velocity**
-controls. Cells referencing the same Burst slot share its timing and accents
-within the pattern. A Burst evaluates the parent hit's chance once, then
-places its events inside the trigger head's current dwell. Its events use the
-same engine and MIDI route as the parent.
-
-## Build and test
-
-Use CMake, JDK 17, Android Platform and Build Tools 34, and NDK 30.0.16248370.
-
-For FluCoMa analysis, the Android build looks for a sibling `s3g-thru`
-checkout's `third_party` directory. Set `TRKR_ANALYSIS_DEPS` to another
-directory containing Thru's FluCoMa and Eigen headers if needed. It uses the
-FluCoMa Core MelBands code vendored by Thru, with a spectral flux detector
-on the file worker. Builds without those headers compute flux from FFT bins.
-The build includes the dependency licenses with the APK when FluCoMa is used.
+For a USB install, enable USB debugging, connect the Thor, and approve the
+computer on the device. Run this from the directory containing the APK.
+[Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools)
 
 ```sh
-cmake -S . -B build/host -DCMAKE_BUILD_TYPE=Release
-cmake --build build/host
-ctest --test-dir build/host --output-on-failure
-bash scripts/build-apk.sh
-adb install -r build/s3g-trkr.apk
+adb install -r s3g-trkr-0.15.2.apk
 ```
 
-Keep the generated key in `.debug/` to sign updates to `com.s3g.trkr`.
-The C++ core renders 192-frame stereo blocks on the existing urgent-priority
-AudioTrack worker. TRKR requests the fast track and starts the Thor's regular
-speaker mixer at the previously measured 960-frame target. Use
-`adb logcat -s TRKR TRKR-audio` for display assignment, the negotiated stream,
-buffer, underruns, render deadline misses, and the render p99 bucket.
+If Android reports a signing mismatch with an earlier build, export a song
+backup from **SONG → MANAGE → SAVE SONG** before replacing that installation.
+[Song backups and pattern packs](docs/guide.md#song-files-and-pattern-packs)
 
-The portable WAV reader check can also be run with JDK 17:
+## Make a pattern
 
-```sh
-javac -d build/java-test src/com/s3g/trkr/Wav.java src/com/s3g/trkr/WavCues.java \
-  src/com/s3g/trkr/VoicePatch.java tests/WavTest.java tests/WavCuesTest.java
-java -cp build/java-test com.s3g.trkr.WavTest
-java -cp build/java-test com.s3g.trkr.WavCuesTest
-```
+1. On **HEAD**, select **A** for the kick. With **RHYTHM** selected, drag
+   across the upper grid. The colored cells show the path and `X` marks a hit.
+2. Press **Start** to play. Select **B** for the snare and draw a path of a
+   different length. Each head loops at its own length and **RATE**.
+3. Switch to **VELOCITY**, **CHANCE**, or **FX** at the top of the grid and
+   draw a path for the same head. The Rhythm head reads the current values
+   from the other three planes whenever it triggers.
+4. Use **SONG → MANAGE → SAVE PATTERN** to keep the result. Add saved
+   patterns as rows in **SONG → ARRANGE**.
 
-To check grid migration and recall off-device, point `ANDROID_JAR` at
-Platform 34's `android.jar`:
+### Record a jump
 
-```sh
-javac -cp "$ANDROID_JAR" -d build/pattern-test \
-  src/com/s3g/trkr/Pattern.java src/com/s3g/trkr/VoicePatch.java \
-  src/com/s3g/trkr/Burst.java tests/GridMigrationTest.java
-java -cp "build/pattern-test:$ANDROID_JAR" com.s3g.trkr.GridMigrationTest
-```
+1. Start drawing with one finger.
+2. Keep that finger down and place a second finger on the destination cell.
+3. Lift the first finger and continue drawing with the second. Lift the last
+   finger to finish recording.
 
-The 0.2.1 Thor check recorded all 16 cells of an A16–P16 swipe through the
-upper Android touch input, with the full row tinted in head A's color. The
-8 × 8 zoom kept P16 in view, and host tests checked migration and collision
-encoding at that corner.
+The head skips the intervening cells. You can pass the path between fingers
+more than once in the same take.
 
-The 0.2.2 Thor check recorded 64 Euclidean hits and 128 hits at 50% random
-density in the full table. A captured frame shows heads A and B inverting
-their shared cell D3. Host checks cover both formats of older grid data,
-locked hits and rests, scope, random weighting, persisted controls, and a
-silent rest that the head still visits.
+## Shape the rhythm and sound
 
-The first 0.2.0 Thor run verified both displays and live path drawing. The
-built-in speaker route at 48 kHz and 960 frames logged over 80 seconds of
-playback, zero underruns, zero render deadline misses, and p99 at or below
-150 µs in the reported five-second windows. Host checks cover collision
-timing, independent heads, pause and rewind, stereo sample reads, WAV decoding,
-and the event data shared with MIDI. External MIDI timing, document-picker
-import, and physical button-to-sound latency still need dedicated device tests.
+- **Time.** Choose **STRAIGHT** for evenly spaced steps or **DRAWN** to keep
+  the relative timing of your gesture. Compose named warps in **SONG → WARPS**.
+  Apply them to a head, the whole pattern, or a song row.
+- **Grid.** Choose 8 × 8, 12 × 12, or 16 × 16. Use weighted or Euclidean fills
+  to place hits and rests. Set heads to **BOUNCE** or **CROSS** when paths meet.
+- **Sound.** Browse FM, resonator, and wavetable drum presets, or load a WAV
+  as a sample or slice map. Edit envelopes and synth parameters, then lock
+  individual values to cells.
+- **Output.** Use **MIX** for onboard level, pan, mute, and solo. Each head can send
+  onboard audio, MIDI, or both.
+- **Files.** Save complete songs as `.trkr`, move patterns in `.trkrpack`
+  files, or edit tables in Excel or Google Sheets via `.xlsx`. Transfer
+  projects and WAVs with the Android file picker or USB sharing.
+
+## Documentation
+
+- [User guide](docs/guide.md)
+- [USB sharing](docs/guide.md#web-sharing-over-usb)
+- [Build from source and run tests](docs/building.md)
+
+Grid values and titles use IBM Plex Mono.
+[SIL Open Font License](assets/fonts/OFL.txt)
