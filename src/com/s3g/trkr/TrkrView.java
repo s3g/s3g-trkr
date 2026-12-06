@@ -24,6 +24,7 @@ final class TrkrView extends View {
     private static final int MIX_BUTTON_TOP = 416, MIX_BUTTON_HEIGHT = 36;
     private static final String[] RATES = {"½×", "1×", "2×"};
     private static final String[] STEP_LABELS = {"1/8 STEP", "1/16 STEP", "1/32 STEP"};
+    private static final String TABLE_CONTROLS = "D-PAD SELECT  ·  STICK EDIT  ·  L1 + D-PAD NUDGE";
     private final TrkrActivity owner;
     private final boolean upper;
     private final int touchSlopSquared;
@@ -322,7 +323,7 @@ final class TrkrView extends View {
                 button(c, "PULSES " + p.pulses, 24, 313, 175, 51, false);
                 if (plane == 3) button(c, "CELL FX", 220, 313, 175, 51, false);
                 button(c, "SPREADSHEET", 24, 376, 175, 50, false);
-                text(c, "UPPER GRID  ·  HOLD TO EDIT VALUE", 24, 448, 13, DIM);
+                text(c, TABLE_CONTROLS, 24, 448, 13, DIM);
                 break;
             case TrkrActivity.SOUND:
                 int model = p.group(g, 0);
@@ -576,7 +577,9 @@ final class TrkrView extends View {
         int g = owner.group, cell = owner.cell;
         text(c, p.role(0, g) + "  " + coordinate(cell), 24, 146, 22, COLORS[g]);
         text(c, p.rhythmHits(g) + " / " + p.rhythmSize(g) + " HITS", 393, 145, 15, DIM);
-        text(c, p.label(0, cell, g), 24, 196, 24, p.gate(cell) ? TEXT : DIM);
+        boolean hit = p.gate(cell);
+        String value = !hit && p.group(g, 4) != 2 ? p.valueLabel(0, cell, g) + "  REST" : p.label(0, cell, g);
+        text(c, value, 24, 196, 23, hit ? TEXT : DIM);
         button(c, "MODE " + Pattern.MODES[p.group(g, 4)], 220, 163, 175, 50, false);
         button(c, "LOCK CELL", 416, 163, 175, 50, p.locked(0, cell));
         button(c, "RANDOM", 24, 228, 175, 50, false);
@@ -592,7 +595,7 @@ final class TrkrView extends View {
             text(c, Pattern.sliceLabel(slice) + (slice >= owner.sliceCount(g) ? "  ·  OUT OF MAP" : ""),
                 24, 392, 18, slice >= owner.sliceCount(g) ? DIM : COLORS[g]);
         }
-        text(c, "UPPER GRID  ·  TAP HIT / REST  ·  HOLD TO EDIT", 24, 448, 13, DIM);
+        text(c, TABLE_CONTROLS, 24, 448, 13, DIM);
     }
 
     private void drawEnvelope(Canvas c, Pattern p, int g) {

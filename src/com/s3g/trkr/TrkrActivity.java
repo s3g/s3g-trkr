@@ -37,16 +37,16 @@ import java.util.concurrent.Executors;
 
 public final class TrkrActivity extends Activity implements DisplayManager.DisplayListener {
     private static final int LOAD_WAV = 100, SAVE_MARKED_WAV = 103;
+    private static final int STICK_REPEAT_DELAY = 280, STICK_REPEAT_INTERVAL = 115;
     static final int HEAD = 0, TABLE = 1, SOUND = 2, ENVELOPE = 3, MIXER = 4, SONG = 5;
     private SharedPreferences store;
     private DisplayManager displays;
     private Presentation lower;
     private TrkrView grid, fallback, deck;
-    private boolean visible, selectHeld, selectChord, stickHeld, auditionHeld, destroyed;
-    private int hatX, hatY, lastDx, lastDy, sampleTarget, midiChoice;
+    private boolean visible, selectHeld, selectChord, l1Held, auditionHeld, destroyed;
+    private int hatX, hatY, lastDx, lastDy, stickStep, sampleTarget, midiChoice;
     private boolean lastWasHat;
-    private float stickX, stickY;
-    private long lastMove, nextValueEdit, nextStatus;
+    private long lastMove, nextValueEdit = Long.MAX_VALUE, nextStatus;
     private final Random random = new Random();
     private final Handler ui = new Handler();
     private final ExecutorService files = Executors.newSingleThreadExecutor();
@@ -90,14 +90,10 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                 else fallback.invalidate();
             }
             long now = SystemClock.uptimeMillis();
-            if (stickHeld && !song.active() && now >= nextValueEdit) {
-                int delta = 0;
-                if (Math.abs(stickX) > .48f) delta = stickX > 0 ? 1 : -1;
-                else if (Math.abs(stickY) > .48f) delta = stickY < 0 ? 5 : -5;
-                if (delta != 0) {
-                    adjust(delta);
-                    nextValueEdit = now + 115;
-                }
+            if (!canEditWithStick()) nextValueEdit = Long.MAX_VALUE;
+            else if (now >= nextValueEdit) {
+                adjust(stickStep);
+                nextValueEdit = now + STICK_REPEAT_INTERVAL;
             }
             if (now >= nextStatus) {
                 audio.reclaimSamples();
@@ -337,16 +333,25 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     void adjust(int amount) {
-        if (editingLocks()) return;
+        if (amount == 0 || song.active() || editingLocks()) return;
         if (plane == 0 && pattern.slices(group)) {
             int count = sliceCount(group);
-            pattern.setSlice(group, cell, Math.min(count - 1, pattern.slice(group, cell) + amount));
+            int current = pattern.slice(group, cell);
+            pattern.setSlice(group, cell, Math.min(count - 1, current + amount));
+            if (pattern.slice(group, cell) == current) return;
             edited();
             if (!audio.playing) audio.preview(group, cell);
             return;
         }
-        if (plane == 0 && pattern.group(group, 4) == 2) pattern.setGate(cell, amount > 0);
-        else pattern.set(plane, cell, pattern.value(plane, cell) + amount);
+        if (plane == 0 && pattern.group(group, 4) == 2) {
+            boolean hit = amount > 0;
+            if (pattern.gate(cell) == hit) return;
+            pattern.setGate(cell, hit);
+        } else {
+            int current = pattern.value(plane, cell);
+            pattern.set(plane, cell, current + amount);
+            if (pattern.value(plane, cell) == current) return;
+        }
         edited();
     }
 
@@ -996,14 +1001,45 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         d.show();
     }
 
-    AlertDialog.Builder dialog() { return new AlertDialog.Builder(this); }
+    AlertDialog.Builder dialog() {
+        releaseValueControls();
+        return new AlertDialog.Builder(this);
+    }
 
     void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
 
     private void clearController() {
-        selectHeld = selectChord = stickHeld = auditionHeld = false;
-        stickX = stickY = 0;
+        selectHeld = selectChord = auditionHeld = false;
+        releaseValueControls();
         hatX = hatY = 0;
+    }
+
+    private void releaseValueControls() {
+        l1Held = false;
+        stickStep = 0;
+        nextValueEdit = Long.MAX_VALUE;
+    }
+
+    private boolean canEditWithStick() {
+        return (page == TABLE || l1Held) && page != SONG && !song.active() && !editingLocks();
+    }
+
+    private void startStickEdit(long time) {
+        adjust(stickStep);
+        nextValueEdit = time + STICK_REPEAT_DELAY;
+    }
+
+    private void stick(float x, float y, long time) {
+        // A wider threshold to start a nudge keeps small movements around center quiet.
+        float threshold = stickStep == 0 ? .55f : .42f;
+        float horizontal = Math.abs(x), vertical = Math.abs(y);
+        int step = 0;
+        if (Math.max(horizontal, vertical) >= threshold)
+            step = horizontal >= vertical ? (x > 0 ? 1 : -1) : (y < 0 ? 5 : -5);
+        if (step == stickStep) return;
+        stickStep = step;
+        nextValueEdit = Long.MAX_VALUE;
+        if (step != 0 && canEditWithStick()) startStickEdit(time);
     }
 
     private void move(int dx, int dy, long time, boolean hat) {
@@ -1012,6 +1048,10 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         lastDx = dx;
         lastDy = dy;
         lastWasHat = hat;
+        if (l1Held && page != SONG) {
+            adjust(dx - 5 * dy);
+            return;
+        }
         int edge = pattern.gridSize() - 1;
         int x = Math.max(0, Math.min(edge, cell % Pattern.COLS + dx));
         int y = Math.max(0, Math.min(edge, cell / Pattern.COLS + dy));
@@ -1073,7 +1113,13 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                     selectHeld = false;
                 }
                 return true;
-            case KeyEvent.KEYCODE_BUTTON_L1: stickHeld = down; nextValueEdit = 0; return true;
+            case KeyEvent.KEYCODE_BUTTON_L1:
+                if (l1Held != down) {
+                    l1Held = down;
+                    if (!canEditWithStick()) nextValueEdit = Long.MAX_VALUE;
+                    else if (down && stickStep != 0 && nextValueEdit == Long.MAX_VALUE) startStickEdit(event.getEventTime());
+                }
+                return true;
             case KeyEvent.KEYCODE_BUTTON_R1: auditionHeld = down; return true;
             case KeyEvent.KEYCODE_BUTTON_THUMBR: if (first) toggleGridSize(); return true;
             case KeyEvent.KEYCODE_BUTTON_R2:
@@ -1104,8 +1150,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     private boolean motion(MotionEvent event) {
         if (!event.isFromSource(InputDevice.SOURCE_JOYSTICK) || event.getAction() != MotionEvent.ACTION_MOVE)
             return false;
-        stickX = event.getAxisValue(MotionEvent.AXIS_X);
-        stickY = event.getAxisValue(MotionEvent.AXIS_Y);
+        stick(event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y), event.getEventTime());
         int dx = Math.round(event.getAxisValue(MotionEvent.AXIS_HAT_X));
         int dy = Math.round(event.getAxisValue(MotionEvent.AXIS_HAT_Y));
         if (page == SONG) {

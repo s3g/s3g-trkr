@@ -51,8 +51,12 @@ the stored pitch and **SPEED** displays its playback ratio. All three show
 - **Start** plays or pauses. **Select** cycles planes, or hold **Select** and
   press **A/B/X/Y** to choose a plane directly. **ABXY** alone selects the head
   group. **R1 + ABXY** plays a hit using that group's current values.
-- The **D-pad** moves the edit cursor. **L1 + left stick** changes the value
-  one unit horizontally or five units vertically. **L2** pins at the cursor.
+- The **D-pad** moves the edit cursor. On **TABLE**, flick the left stick
+  to change the selected value. Hold the stick to repeat. Hold **L1** and
+  press the **D-pad** to nudge the value while keeping the cursor in place.
+  Left and right adjust by one. Up and down adjust by five. In DRUM mode,
+  right or up sets a hit, and left or down sets a rest. Outside TABLE,
+  **L1 + left stick** also works on the grid. **L2** pins at the cursor.
   **R2** jumps to the cursor. A jump to a stored path cell resumes from that
   cell. An off-path jump reads the cell for one dwell, then rejoins the path.
 - Drag directly on the upper value table to record up to 256 cell visits in
