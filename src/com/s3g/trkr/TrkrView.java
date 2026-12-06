@@ -29,11 +29,13 @@ final class TrkrView extends View {
     private static final int BROWSER_PRESETS = 245, BROWSER_ROW = 40, BROWSER_LIST_RIGHT = 536;
     private static final int BROWSER_END = BROWSER_PRESETS + SoundBrowser.VISIBLE_ROWS * BROWSER_ROW;
     private static final int SONG_VIEW_Y = 66, SONG_VIEW_HEIGHT = 46;
-    private static final int PATTERN_ACTION_Y = 145, PATTERN_TOOLS_Y = 205, SONG_FILE_Y = 297, FILES_Y = 395;
+    private static final int PATTERN_ACTION_Y = 145, PATTERN_TOOLS_Y = 205;
+    private static final int PATTERN_WARP_Y = 263, PATTERN_WARP_HEIGHT = 37, SONG_FILE_Y = 343, FILES_Y = 441;
     private static final int MANAGE_ACTION_HEIGHT = 48;
     private static final int SONG_ROW_ACTION_Y = 133, SONG_ROW_ACTION_HEIGHT = 44;
     private static final int SONG_ROWS_Y = 194, SONG_ROW_STRIDE = 43;
     private static final int HEAD_TIMING_Y = 372, HEAD_TIMING_STRIDE = 33, HEAD_TIMING_HEIGHT = 29;
+    private static final int HEAD_BYPASS_X = 484;
     private static final String[] HEAD_TIMING_MODES = {"STRAIGHT", "DRAWN", "WARP"};
     private static final int WARP_PLOT_Y = 207, WARP_PLOT_HEIGHT = 91, WARP_PASS_Y = 310;
     private static final int WARP_FIELD_Y = 364, WARP_DETAIL_Y = 416, WARP_BUTTON_HEIGHT = 38;
@@ -146,7 +148,7 @@ final class TrkrView extends View {
         int p = owner.plane;
         Pattern pattern = owner.song.shownPattern();
         TrkrAudio audio = owner.audio;
-        c.drawText("s3g trkr", 24, 41, titleInk);
+        c.drawText("s3g TRKR", 24, 41, titleInk);
         int beat = (int) ((owner.readout[0] & 0xffffffffL) + Pattern.PPQN - 1) / Pattern.PPQN;
         int tempo = owner.song.shownTempo();
         if (beat != lastBeat || lastBpm != tempo) {
@@ -449,14 +451,16 @@ final class TrkrView extends View {
         button(c, "SAVE PATTERN", 316, PATTERN_ACTION_Y, 275, MANAGE_ACTION_HEIGHT, false);
         button(c, "UPDATE PATTERN", 24, PATTERN_TOOLS_Y, 273, MANAGE_ACTION_HEIGHT, false);
         button(c, "PATTERN TOOLS", 316, PATTERN_TOOLS_Y, 275, MANAGE_ACTION_HEIGHT, false);
+        button(c, "PATTERN WARP  ·  " + desk.warpLabel(owner.pattern.warpRefs[0]),
+            24, PATTERN_WARP_Y, 567, PATTERN_WARP_HEIGHT, false);
 
-        fill(c, 24, 269, 567, 1, LINE);
-        text(c, "SONG", 24, 287, 13, DIM);
+        fill(c, 24, 315, 567, 1, LINE);
+        text(c, "SONG", 24, 333, 13, DIM);
         button(c, "LOAD SONG", 24, SONG_FILE_Y, 273, MANAGE_ACTION_HEIGHT, false);
         button(c, "SAVE SONG", 316, SONG_FILE_Y, 275, MANAGE_ACTION_HEIGHT, false);
 
-        fill(c, 24, 367, 567, 1, LINE);
-        text(c, "FILES", 24, 385, 13, DIM);
+        fill(c, 24, 413, 567, 1, LINE);
+        text(c, "FILES", 24, 431, 13, DIM);
         button(c, "WEB SHARING", 24, FILES_Y, 175, MANAGE_ACTION_HEIGHT, false);
         button(c, "PATTERN PACKS", 220, FILES_Y, 175, MANAGE_ACTION_HEIGHT, false);
         button(c, "SPREADSHEETS", 416, FILES_Y, 175, MANAGE_ACTION_HEIGHT, false);
@@ -655,6 +659,10 @@ final class TrkrView extends View {
     }
 
     private void tapSongManagement(SongDesk desk, float x, float y) {
+        if (x >= 24 && x < 591 && y >= PATTERN_WARP_Y && y < PATTERN_WARP_Y + PATTERN_WARP_HEIGHT) {
+            desk.choosePatternWarp();
+            return;
+        }
         if (y >= FILES_Y && y < FILES_Y + MANAGE_ACTION_HEIGHT) {
             if (x < 199) desk.webShareMenu();
             else if (x >= 220 && x < 395) desk.patternPacks();
@@ -679,28 +687,39 @@ final class TrkrView extends View {
         int total = p.loopTicks(plane, g), count = p.activeVisits(plane, g, timingVisits), recorded = 0;
         for (int i = 0; i < count; ++i) recorded += p.dwell(plane, g, timingVisits[i]);
         boolean straight = p.straight(plane, g);
-        boolean warped = owner.song.hasPatternWarp();
-        int[] offsets = owner.song.patternWarpOffsets();
+        int[] shared = owner.song.workingWarpOffsets(0);
+        int[] local = owner.song.workingWarpOffsets(g + 1);
+        boolean bypass = (p.warpBypass & (1 << g)) != 0;
+        boolean warped = !bypass && (shared.length > 0 || local.length > 0);
         int playingVisit = (int) (owner.readout[Pattern.DISPLAY_HEADS + plane] >>> (8 * g)) & 255;
         text(c, "PATH TIMING", 24, 365, 13, DIM);
-        if (warped) text(c, crop(owner.song.patternWarpLabel(), 24), 347, 365, 13, DIM);
+        if (warped) {
+            if (local.length > 0)
+                text(c, crop(Pattern.PADS[g] + "  " + owner.song.workingWarpLabel(g + 1), 25), 160, 365, 13, COLORS[g]);
+            if (shared.length > 0)
+                text(c, crop("PAT  " + owner.song.workingWarpLabel(0), 27), 375, 365, 13, DIM);
+        }
         for (int mode = 0; mode < HEAD_TIMING_MODES.length; ++mode) {
             int y = HEAD_TIMING_Y + mode * HEAD_TIMING_STRIDE;
-            boolean active = warped ? mode == 2 : mode == (straight ? 0 : 1);
+            boolean active = mode == 2 ? warped : mode == (straight ? 0 : 1);
             button(c, HEAD_TIMING_MODES[mode], 24, y, 122, HEAD_TIMING_HEIGHT, active);
-            int x = 160, width = 430;
+            int x = 160, width = HEAD_BYPASS_X - x - 12;
             fill(c, x, y, width, HEAD_TIMING_HEIGHT, PANEL);
+            if (mode == 2) button(c, bypass ? "BYPASSED" : "BYPASS", HEAD_BYPASS_X, y, 106, HEAD_TIMING_HEIGHT, bypass);
             if (mode == 2 && !warped) {
-                text(c, "SELECT WARP", x + 12, y + 19, 12, DIM);
+                text(c, bypass ? "HEAD " + Pattern.PADS[g] + " WARPS BYPASSED" : "SELECT PATTERN OR HEAD WARP",
+                    x + 12, y + 19, 12, DIM);
                 continue;
             }
             fill(c, x, y + 23, width, 1, LINE);
             int tick = 0, captured = 0;
             boolean useStraight = mode == 0 || mode == 2 && straight;
-            long elapsed = mode == 2 ? warpedTime(total, offsets) : total;
+            long duration = (long) total * SongWarps.ONE;
+            long elapsed = mode == 2 ? warpedTime(warpedTime(duration, local), shared) : duration;
             for (int i = 0; i < count; ++i) {
                 int start = useStraight ? i * total / count : tick;
-                long time = mode == 2 ? warpedTime(start, offsets) : start;
+                long base = (long) start * SongWarps.ONE;
+                long time = mode == 2 ? warpedTime(warpedTime(base, local), shared) : base;
                 float marker = x + (width - 2) * time / (float) elapsed;
                 fill(c, marker, y + 8, 1, 15, active ? COLORS[g] : DIM);
                 int address = p.clipCell(p.pathCell(plane, g, timingVisits[i]));
@@ -713,10 +732,13 @@ final class TrkrView extends View {
         }
     }
 
-    private static long warpedTime(int tick, int[] offsets) {
+    private static long warpedTime(long tick, int[] offsets) {
         if (offsets.length == 0) return tick;
         int period = offsets.length - 1;
-        return (long) (tick / period) * offsets[period] + offsets[tick % period];
+        long index = tick / SongWarps.ONE;
+        int phase = (int) (index % period);
+        return (index / period) * offsets[period] + offsets[phase]
+            + (long) (offsets[phase + 1] - offsets[phase]) * (tick % SongWarps.ONE) / SongWarps.ONE;
     }
 
     private void drawMixer(Canvas c, Pattern p) {
@@ -1306,9 +1328,13 @@ final class TrkrView extends View {
                 int yOnRow = (int) (y - HEAD_TIMING_Y);
                 if (yOnRow % HEAD_TIMING_STRIDE >= HEAD_TIMING_HEIGHT) return;
                 int mode = yOnRow / HEAD_TIMING_STRIDE;
-                if (mode == 2) { owner.song.choosePatternWarp(); return; }
-                owner.song.clearPatternWarp();
-                p.setStraight(plane, g, mode == 0);
+                if (mode == 2) {
+                    if (x < HEAD_BYPASS_X) { owner.song.chooseTimingWarps(g); return; }
+                    p.warpBypass ^= 1 << g;
+                } else {
+                    owner.song.endWarpAudition();
+                    p.setStraight(plane, g, mode == 0);
+                }
             } else return;
         } else if (owner.page == TrkrActivity.TABLE) {
             if (plane == 0) { tapRhythm(x, y); return; }

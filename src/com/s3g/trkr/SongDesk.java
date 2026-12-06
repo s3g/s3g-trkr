@@ -51,7 +51,6 @@ final class SongDesk {
     private int view = MANAGE, songBaseBpm;
     int warpPass;
     private String editorWarpId = SongWarps.OFF;
-    private String patternWarpId = SongWarps.OFF;
     private boolean patternDraft;
     private Pattern[] playingRows;
     private Export pending;
@@ -145,7 +144,8 @@ final class SongDesk {
         HashMap<String, Integer> availableWarps = new HashMap<>();
         ArrayList<int[]> warps = new ArrayList<>();
         Pattern[] visuals = new Pattern[library.song.size()];
-        int[] rows = new int[4 * library.song.size()];
+        int rowWords = 5 + Pattern.GROUPS;
+        int[] rows = new int[rowWords * library.song.size()];
         int projectTempo = owner.pattern.tempo();
         for (int i = 0; i < library.song.size(); ++i) {
             ProjectLibrary.Row entry = library.song.get(i);
@@ -158,28 +158,16 @@ final class SongDesk {
                 ids.add(entry.pattern);
                 bank.add(p);
             }
-            visuals[i] = bank.get(found);
-            int warpNumber = -1;
-            ProjectLibrary.Warp warp = resolveWarp(entry.warp);
-            if (warp != null) {
-                int ticks = warp.shape.cycleTicks(visuals[i]);
-                String key = warp.id + ":" + ticks;
-                Integer existing = availableWarps.get(key);
-                if (existing == null) {
-                    int[] offsets = warp.shape.offsets(ticks);
-                    if (offsets.length > 0) {
-                        warpNumber = warps.size();
-                        warps.add(offsets);
-                    }
-                    availableWarps.put(key, warpNumber);
-                } else {
-                    warpNumber = existing;
-                }
-            }
-            rows[i * 4] = found;
-            rows[i * 4 + 1] = entry.bars * entry.repeats * Pattern.PPQN * 4;
-            rows[i * 4 + 2] = entry.tempo(projectTempo);
-            rows[i * 4 + 3] = warpNumber;
+            Pattern pattern = bank.get(found);
+            visuals[i] = pattern;
+            int start = i * rowWords;
+            rows[start] = found;
+            rows[start + 1] = entry.bars * entry.repeats * Pattern.PPQN * 4;
+            rows[start + 2] = entry.tempo(projectTempo);
+            rows[start + 3] = planIndex(resolveRowWarp(entry, pattern), pattern, availableWarps, warps);
+            for (int g = 0; g < Pattern.GROUPS; ++g)
+                rows[start + 4 + g] = planIndex(resolveWarp(pattern.warpRefs[g + 1]), pattern, availableWarps, warps);
+            rows[start + 4 + Pattern.GROUPS] = pattern.warpBypass;
         }
         int[][] words = new int[bank.size()][];
         for (int i = 0; i < bank.size(); ++i) words[i] = bank.get(i).values;
@@ -196,6 +184,20 @@ final class SongDesk {
         ended = false;
         reveal(0);
         owner.resetSongReadout();
+    }
+
+    private static int planIndex(ProjectLibrary.Warp warp, Pattern pattern,
+                                 HashMap<String, Integer> available, ArrayList<int[]> plans) {
+        if (warp == null) return -1;
+        int ticks = warp.shape.cycleTicks(pattern);
+        String key = warp.id + ":" + ticks;
+        Integer existing = available.get(key);
+        if (existing != null) return existing;
+        int[] offsets = warp.shape.offsets(ticks);
+        int index = offsets.length == 0 ? -1 : plans.size();
+        if (index >= 0) plans.add(offsets);
+        available.put(key, index);
+        return index;
     }
 
     void exit() {
@@ -249,6 +251,7 @@ final class SongDesk {
             next.useKit(owner.pattern);
             next.setTempo(owner.pattern.tempo());
             library.selected = library.patterns.get(i).id;
+            patternDraft = false;
             owner.loadPattern(next);
             save();
         }).setNegativeButton("Cancel", null).show();
@@ -423,31 +426,41 @@ final class SongDesk {
         return index < 0 ? null : library.warps.get(index);
     }
 
+    private ProjectLibrary.Warp resolveRowWarp(ProjectLibrary.Row row, Pattern pattern) {
+        return resolveWarp(row.warp.equals(SongWarps.PATTERN) ? pattern.warpRefs[0] : row.warp);
+    }
+
     String warpLabel(String ref) {
         if (ref.equals(SongWarps.GLOBAL)) return "GLOBAL";
+        if (ref.equals(SongWarps.PATTERN)) return "PATTERN";
         ProjectLibrary.Warp warp = resolveWarp(ref);
         return warp == null ? "OFF" : warp.name;
     }
 
     private String[] warpLabels(boolean forRow) {
-        int start = forRow ? 2 : 1;
+        int start = forRow ? 3 : 1;
         String[] names = new String[library.warps.size() + start];
         names[0] = "Off";
-        if (forRow) names[1] = "Global (" + warpLabel(library.defaultWarp) + ")";
+        if (forRow) {
+            names[1] = "Global (" + warpLabel(library.defaultWarp) + ")";
+            names[2] = "Pattern";
+        }
         for (int i = 0; i < library.warps.size(); ++i) names[i + start] = library.warps.get(i).name;
         return names;
     }
 
     private int warpChoice(boolean forRow, String ref) {
-        if (ref.equals(SongWarps.GLOBAL)) return 1;
+        if (forRow && ref.equals(SongWarps.GLOBAL)) return 1;
+        if (forRow && ref.equals(SongWarps.PATTERN)) return 2;
         int index = library.warpIndex(ref);
-        return index < 0 ? 0 : index + (forRow ? 2 : 1);
+        return index < 0 ? 0 : index + (forRow ? 3 : 1);
     }
 
     private String warpRef(boolean forRow, int choice) {
         if (choice <= 0) return SongWarps.OFF;
         if (forRow && choice == 1) return SongWarps.GLOBAL;
-        return library.warps.get(choice - (forRow ? 2 : 1)).id;
+        if (forRow && choice == 2) return SongWarps.PATTERN;
+        return library.warps.get(choice - (forRow ? 3 : 1)).id;
     }
 
     void chooseRowWarp(int index) {
@@ -464,7 +477,7 @@ final class SongDesk {
 
     SongWarps shownWarp() {
         if (!active()) return library.warpDraft;
-        ProjectLibrary.Warp warp = resolveWarp(library.song.get(Math.max(0, row)).warp);
+        ProjectLibrary.Warp warp = resolveRowWarp(library.song.get(Math.max(0, row)), shownPattern());
         return warp == null ? null : warp.shape;
     }
 
@@ -474,45 +487,61 @@ final class SongDesk {
         return library.patterns.get(library.index(library.song.get(cursor).pattern)).pattern;
     }
 
-    private SongWarps patternWarp() {
-        if (patternDraft) return library.warpDraft;
-        ProjectLibrary.Warp warp = resolveWarp(patternWarpId);
+    private SongWarps workingWarp(int scope) {
+        if (scope == 0 && patternDraft) return library.warpDraft;
+        ProjectLibrary.Warp warp = resolveWarp(owner.pattern.warpRefs[scope]);
         return warp == null ? null : warp.shape;
     }
 
-    boolean hasPatternWarp() { return patternWarp() != null; }
-
-    String patternWarpLabel() {
-        return patternDraft ? "WARP DRAFT" : warpLabel(patternWarpId);
+    String workingWarpLabel(int scope) {
+        return scope == 0 && patternDraft ? "Warp draft" : warpLabel(owner.pattern.warpRefs[scope]);
     }
 
-    int[] patternWarpOffsets() {
-        SongWarps warp = patternWarp();
+    int[] workingWarpOffsets(int scope) {
+        SongWarps warp = workingWarp(scope);
         return warp == null ? NO_WARP : warp.offsets(warp.cycleTicks(owner.pattern));
     }
 
-    void refreshPatternWarp() { owner.audio.changePatternWarp(patternWarpOffsets()); }
-
-    void clearPatternWarp() {
-        patternDraft = false;
-        patternWarpId = SongWarps.OFF;
-        refreshPatternWarp();
+    void refreshPatternWarp() {
+        int[][] offsets = new int[Pattern.GROUPS + 1][];
+        for (int i = 0; i < offsets.length; ++i) offsets[i] = workingWarpOffsets(i);
+        owner.audio.changePatternWarps(offsets, owner.pattern.warpBypass);
     }
 
-    void choosePatternWarp() {
+    void endWarpAudition() {
+        patternDraft = false;
+    }
+
+    void chooseTimingWarps(int head) {
         if (active() || busy) return;
-        String[] names = new String[library.warps.size() + 2];
+        String headName = "Head " + Pattern.PADS[head];
+        owner.dialog().setTitle("Timing warps").setItems(new String[]{
+            "Pattern  ·  " + workingWarpLabel(0), headName + "  ·  " + workingWarpLabel(head + 1)
+        }, (dialog, which) -> chooseTimingWarp(which == 0 ? 0 : head + 1, which == 0 ? "Pattern" : headName, which == 0))
+            .setNegativeButton("Cancel", null).show();
+    }
+
+    void choosePatternWarp() { chooseTimingWarp(0, "Pattern", false); }
+
+    private void chooseTimingWarp(int scope, String title, boolean includeDraft) {
+        if (active() || busy) return;
+        int start = includeDraft ? 2 : 1;
+        String[] names = new String[library.warps.size() + start];
         names[0] = "Off";
-        names[1] = "Warp draft";
-        for (int i = 0; i < library.warps.size(); ++i) names[i + 2] = library.warps.get(i).name;
-        int current = library.warpIndex(patternWarpId);
-        int selected = patternDraft ? 1 : current < 0 ? 0 : current + 2;
-        owner.dialog().setTitle("Pattern timing warp").setSingleChoiceItems(names, selected, (choice, which) -> {
+        if (includeDraft) names[1] = "Warp draft";
+        for (int i = 0; i < library.warps.size(); ++i) names[i + start] = library.warps.get(i).name;
+        int current = library.warpIndex(owner.pattern.warpRefs[scope]);
+        int selected = includeDraft && patternDraft ? 1 : current < 0 ? 0 : current + start;
+        owner.dialog().setTitle(title + " warp").setSingleChoiceItems(names, selected, (choice, which) -> {
             if (!active() && !busy) {
-                patternDraft = which == 1;
-                patternWarpId = which < 2 ? SongWarps.OFF : library.warps.get(which - 2).id;
-                refreshPatternWarp();
-                owner.invalidateControls();
+                if (scope == 0) patternDraft = includeDraft && which == 1;
+                if (scope == 0 && patternDraft) {
+                    refreshPatternWarp();
+                    owner.invalidateControls();
+                } else {
+                    owner.pattern.warpRefs[scope] = which == 0 ? SongWarps.OFF : library.warps.get(which - start).id;
+                    owner.edited();
+                }
             }
             choice.dismiss();
         }).setNegativeButton("Cancel", null).show();
@@ -520,7 +549,7 @@ final class SongDesk {
 
     String shownWarpLabel() {
         if (active()) {
-            ProjectLibrary.Warp warp = resolveWarp(library.song.get(Math.max(0, row)).warp);
+            ProjectLibrary.Warp warp = resolveRowWarp(library.song.get(Math.max(0, row)), shownPattern());
             return warp == null ? "ROW WARP  ·  OFF" : "ROW WARP  ·  " + warp.name;
         }
         ProjectLibrary.Warp warp = resolveWarp(editorWarpId);
@@ -916,7 +945,9 @@ final class SongDesk {
         JSONObject manifest = library.encode(backup, include).put("kind", backup ? "song" : "pack");
         if (kit) manifest.put("kit", owner.pattern.snapshot()).put("mutes", owner.pattern.mutedGroups())
             .put("fileSlices", owner.fileSliceMask());
-        if (backup) manifest.put("draft", owner.pattern.snapshot());
+        if (backup) manifest.put("draft", owner.pattern.snapshot())
+            .put("draftWarpRefs", ProjectLibrary.encodeWarpRefs(owner.pattern))
+            .put("draftWarpBypass", owner.pattern.warpBypass);
         return new Export(manifest, wav, wav ? sampleSources() : null);
     }
 
@@ -1056,6 +1087,10 @@ final class SongDesk {
                 Pattern draft = kind.equals("song")
                     ? Pattern.fromSnapshot(template, archive.manifest.getString("draft")) : null;
                 if (draft != null && kit == null) throw new IOException("Song kit is missing");
+                if (draft != null) {
+                    project.readWarpRefs(archive.manifest.optJSONArray("draftWarpRefs"), draft);
+                    draft.warpBypass = ProjectLibrary.readWarpBypass(archive.manifest, "draftWarpBypass");
+                }
                 ProjectArchive.Imported ready = archive;
                 ui.post(() -> {
                     if (owner.isFinishing() || owner.isDestroyed()) { ready.discard(); return; }
@@ -1088,8 +1123,10 @@ final class SongDesk {
             int count = project.patterns.size();
             dialog = owner.dialog().setTitle("Import " + count + (count == 1 ? " pattern" : " patterns"))
                 .setPositiveButton(kit == null ? "Import" : "Patterns only", (d, w) -> {
-                    merge(project);
-                    save();
+                    try {
+                        library.mergePatterns(project);
+                        save();
+                    } catch (IOException failure) { owner.toast("Import failed: " + failure.getMessage()); }
                 });
             if (kit != null) dialog.setNeutralButton("Use pack kit", (d, w) -> {
                 restoring[0] = true;
@@ -1138,21 +1175,21 @@ final class SongDesk {
                         next.warpDraft = library.warpDraft;
                         next.loop = library.loop;
                         next.selected = library.selected;
-                        for (ProjectLibrary.Entry entry : project.patterns) next.add(entry.name, entry.pattern);
                     }
                     try {
+                        if (draft == null) next.mergePatterns(project);
                         String state = next.encode(true, null).toString();
                         library = next;
                         if (draft != null) {
                             cursor = scroll = warpPass = 0;
                             editorWarpId = SongWarps.OFF;
-                            clearPatternWarp();
+                            endWarpAudition();
                         }
                         owner.restoreProject(pattern, installed, archive.manifest.optInt("fileSlices", 0), STORAGE, state);
                         if (draft != null) owner.toast("Song loaded");
-                    } catch (JSONException invalid) {
+                    } catch (IOException | JSONException invalid) {
                         for (File wav : installed) if (wav != null) wav.delete();
-                        owner.toast("Could not restore the project");
+                        owner.toast("Could not restore the project: " + invalid.getMessage());
                     }
                 });
             } catch (IOException | SecurityException failure) {
@@ -1160,10 +1197,6 @@ final class SongDesk {
                 complete("Could not restore kit: " + failure.getMessage());
             } finally { archive.discard(); }
         });
-    }
-
-    private void merge(ProjectLibrary source) {
-        for (ProjectLibrary.Entry entry : source.patterns) library.add(entry.name, entry.pattern);
     }
 
     private void complete(String message) {

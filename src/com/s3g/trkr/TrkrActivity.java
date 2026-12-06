@@ -129,6 +129,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         if (state != null) sampleTarget = state.getInt("sampleTarget");
         audio = new TrkrAudio(getSystemService(AudioManager.class), pattern);
         song = new SongDesk(this, store, files, ui);
+        song.refreshPatternWarp();
         displays = getSystemService(DisplayManager.class);
         LinearLayout main = new LinearLayout(this);
         main.setOrientation(LinearLayout.HORIZONTAL);

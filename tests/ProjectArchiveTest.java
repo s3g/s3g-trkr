@@ -24,6 +24,9 @@ public final class ProjectArchiveTest {
         draft.setGate(255, false);
         draft.toggleLock(0, 255);
         draft.set(3, 19, Burst.FIRST_FX + 3);
+        draft.warpRefs[0] = "early";
+        draft.warpRefs[2] = "late";
+        draft.warpBypass = 1 << 1;
         ProjectLibrary bank = new ProjectLibrary();
         String main = bank.add("Pulse α", draft).id;
         draft.setGate(255, true);
@@ -32,6 +35,8 @@ public final class ProjectArchiveTest {
         timing.set(0, SongWarps.SHAPE, 187);
         timing.setCycle(-4);
         bank.warps.add(new ProjectLibrary.Warp("early", "Early Rise", timing));
+        bank.warps.add(new ProjectLibrary.Warp("late", "Late Rise", new SongWarps()));
+        bank.warps.add(new ProjectLibrary.Warp("unused", "Unused", new SongWarps()));
         bank.defaultWarp = "early";
         bank.song.add(new ProjectLibrary.Row(main, 2, 3, 129, "early"));
         bank.song.add(new ProjectLibrary.Row(fill, 1, 1));
@@ -47,6 +52,19 @@ public final class ProjectArchiveTest {
             "selected patterns round-trip without publishing a song arrangement");
         check(!library.patterns.get(0).pattern.gate(255) && library.patterns.get(0).pattern.locked(0, 255),
             "a saved pattern is independent of later working edits");
+        check(library.warps.size() == 2 && library.patterns.get(0).pattern.warpRefs[0].equals("early")
+                && library.patterns.get(0).pattern.warpRefs[2].equals("late")
+                && library.patterns.get(0).pattern.warpBypass == (1 << 1),
+            "packs carry timing assignments, referenced warps and per-head bypass");
+        ProjectLibrary destination = new ProjectLibrary();
+        destination.warps.add(new ProjectLibrary.Warp("early", "Early Rise", new SongWarps()));
+        destination.warps.add(new ProjectLibrary.Warp("late", "Late Rise", new SongWarps()));
+        destination.mergePatterns(library);
+        String imported = destination.patterns.get(0).pattern.warpRefs[0];
+        check(!imported.equals("early") && destination.warps.get(destination.warpIndex(imported)).shape.sameShape(timing)
+                && destination.warps.get(0).shape.cycle() == 4 && destination.warps.size() == 3
+                && destination.patterns.get(0).pattern.warpRefs[2].equals("late"),
+            "pack merges reuse identical warps and preserve both versions of conflicting warps");
 
         ByteBuffer pcm = ByteBuffer.allocate(46).order(ByteOrder.LITTLE_ENDIAN);
         pcm.put("RIFF".getBytes(StandardCharsets.US_ASCII)).putInt(38)
@@ -54,7 +72,8 @@ public final class ProjectArchiveTest {
             .putShort((short) 1).putInt(48000).putInt(96000).putShort((short) 2).putShort((short) 16)
             .put("data".getBytes(StandardCharsets.US_ASCII)).putInt(2).putShort((short) 2560);
         JSONObject backup = bank.encode(true, null).put("kind", "song").put("kit", draft.snapshot())
-            .put("draft", draft.snapshot());
+            .put("draft", draft.snapshot()).put("draftWarpRefs", ProjectLibrary.encodeWarpRefs(draft))
+            .put("draftWarpBypass", draft.warpBypass);
         bytes.reset();
         ProjectArchive.write(bytes, backup, true, g -> g == 2 ? new ByteArrayInputStream(pcm.array()) : null);
         ProjectArchive.Imported song = ProjectArchive.read(new ByteArrayInputStream(bytes.toByteArray()), cache);
@@ -67,8 +86,13 @@ public final class ProjectArchiveTest {
                 && library.defaultWarp.equals("early") && library.warps.get(0).name.equals("Early Rise")
                 && library.warps.get(0).shape.cycle() == -4 && library.warps.get(0).shape.value(0, SongWarps.SHAPE) == 187,
                 "song backup restores row tempos and named warps");
-            check(library.song.get(1).tempo(138) == 138 && library.song.get(1).warp.equals(SongWarps.GLOBAL),
-                "inherited tempo and warp use the song defaults");
+            check(library.song.get(1).tempo(138) == 138 && library.song.get(1).warp.equals(SongWarps.PATTERN),
+                "new rows inherit the project tempo and their pattern's shared warp");
+            Pattern working = Pattern.fromSnapshot(draft, song.manifest.getString("draft"));
+            library.readWarpRefs(song.manifest.getJSONArray("draftWarpRefs"), working);
+            working.warpBypass = ProjectLibrary.readWarpBypass(song.manifest, "draftWarpBypass");
+            check(java.util.Arrays.equals(working.warpRefs, draft.warpRefs) && working.warpBypass == draft.warpBypass,
+                "song backup restores working warp assignments and bypass");
             check(song.media[0] == null && Wav.read(new FileInputStream(song.media[2])).stereo[1] == 2560,
                 "backed-up WAVs return to the correct kit slots");
         } finally { song.discard(); }
@@ -77,12 +101,17 @@ public final class ProjectArchiveTest {
         legacy.remove("warps");
         legacy.remove("defaultWarp");
         legacy.remove("warpDraft");
+        for (int i = 0; i < legacy.getJSONArray("patterns").length(); ++i) {
+            JSONObject entry = legacy.getJSONArray("patterns").getJSONObject(i);
+            entry.remove("warpRefs");
+            entry.remove("warpBypass");
+        }
         for (int i = 0; i < legacy.getJSONArray("song").length(); ++i) {
             legacy.getJSONArray("song").getJSONObject(i).remove("bpm");
             legacy.getJSONArray("song").getJSONObject(i).remove("warp");
         }
         ProjectLibrary old = ProjectLibrary.decode(legacy, draft);
-        check(old.warps.isEmpty() && old.defaultWarp.equals(SongWarps.OFF)
+        check(old.warps.isEmpty() && old.defaultWarp.equals(SongWarps.OFF) && old.patterns.get(0).pattern.warpBypass == 0
             && old.song.get(0).tempo(138) == 138 && old.song.get(0).warp.equals(SongWarps.GLOBAL),
             "older songs inherit the project tempo with straight song timing");
 

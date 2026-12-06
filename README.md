@@ -1,4 +1,4 @@
-# s3g trkr
+# s3g TRKR
 
 A percussion-oriented value-grid sequencer for the AYN Thor. The upper display
 shows the active plane and records touch paths. The lower display has HEAD,
@@ -76,9 +76,12 @@ the stored pitch and **SPEED** displays its playback ratio. All three show
   path takes one beat and an eight-cell path takes two. **DRAWN** fits the
   finger's relative timing to that path's own loop length. Tap either
   timeline to switch timing. The bright marker follows the current visit.
-  **WARP** auditions the warp draft or a saved warp on the working pattern
-  using the chosen head timings. Choose **STRAIGHT**, **DRAWN**, or **Off**
-  to end the warp audition. Song rows use their own warp assignments.
+  **WARP** opens assignments for the pattern and the currently selected head.
+  Both pick from the same Warp Library. **Off** clears that assignment.
+  **BYPASS** skips both warp layers for the selected head. Tap **BYPASSED**
+  to restore that head's warp timing. Pattern saves keep the bypass setting.
+  Use **Warp draft** on the pattern to audition the current composition.
+  **STRAIGHT** and **DRAWN** change the authored timing and end draft audition.
 - Each head's **RATE** changes its step length to an eighth, sixteenth, or
   thirty-second note. Playback runs on a 96-tick-per-quarter-note grid.
   **REWIND** restores the saved path starts.
@@ -230,7 +233,7 @@ use the same pattern. **LOOP** controls whether the arrangement repeats.
 During playback, a tap on another row queues it for the next bar. The upper
 grid follows the sounding pattern. **EXIT SONG** returns to the working grid.
 
-### Song timing warps
+### Timing warps
 
 In **SONG → WARPS**, choose a fixed cycle of 1, 2, 4, 8, 16, or 32 beats,
 or follow **Head A**, **B**, **X**, or **Y**. A head reference uses the
@@ -241,13 +244,17 @@ in order. A pass can apply a curve, steps, or Euclidean timing over its
 range, and **Mix** controls how much of it is applied. The graph shows the
 result against straight timing.
 
-**SAVE WARP** adds the composition to the song's named library. **LIBRARY**
-loads a named warp into the editor. **GLOBAL WARP** chooses the default
-that rows set to **Global** use. In **ARRANGE**, choose that default, a
-named warp, or **Off** for each row. A warp runs across all heads and starts
-with the row, including when a row is queued during playback. The path's
-**STRAIGHT** or **DRAWN** setting still determines its authored timing.
-The complete warp library and row assignments travel with saved songs.
+**SAVE WARP** adds the composition to the Warp Library. **LIBRARY** loads a
+named warp into the editor. Use **SONG → MANAGE → PATTERN WARP** to choose
+the working pattern's shared warp. Each head can use a different warp across its
+four planes. The head warp runs first, then the shared pattern warp shapes
+the result. Pattern saves keep all five assignments.
+
+In **ARRANGE**, a row's **WARP** setting chooses the shared layer.
+**Pattern** follows the saved pattern, **Global** follows the **GLOBAL WARP**
+selection, and a named warp sets the layer for that row. **Off** bypasses
+the shared layer. The pattern's head warps still apply. Both layers restart
+at the start of every row. Saved songs carry the library and assignments.
 
 ### Song files and pattern packs
 
@@ -261,8 +268,8 @@ arrangement, kit, and its accessible WAVs. **LOAD SONG** opens a saved
 files are listed when USB sharing is active. **Browse device** opens
 Android's file picker.
 
-**PATTERN PACKS → Export pattern pack** writes selected patterns to
-`.trkrpack`, optionally with the active kit and WAVs. **Import pattern pack**
+**PATTERN PACKS → Export pattern pack** writes selected patterns and their
+referenced warps to `.trkrpack`, optionally with the active kit and WAVs. **Import pattern pack**
 adds new slots with fresh IDs. A bundled kit is applied if you choose
 **Use pack kit**. When restoring a kit, sample slots with no bundled WAV can
 be relinked in ENGINE. Both archive formats

@@ -29,7 +29,8 @@ final class TrkrAudio {
     private static native void reopen(long handle, int rate);
     private static native void configure(long handle, int[] settings);
     private static native void setMixer(long handle, int muted, int soloed);
-    private static native void setPatternWarp(long handle, int[] offsets);
+    private static native void setPatternWarp(long handle, int group, int[] offsets);
+    private static native void setWarpBypass(long handle, int mask);
     static native long prepareSample(int rate, short[] pcm, int[] cuts);
     static native int[] detectSlices(int rate, short[] pcm, int sensitivity);
     static native boolean usesFluCoMa();
@@ -58,7 +59,16 @@ final class TrkrAudio {
     private final AtomicLongArray incoming = new AtomicLongArray(Pattern.GROUPS);
     private final AtomicLongArray retired = new AtomicLongArray(Pattern.GROUPS);
     final MidiOut midi = new MidiOut();
-    private volatile int[] pendingSettings, pendingPatternWarp = new int[0];
+    private volatile int[] pendingSettings;
+    private static final class PatternWarps {
+        final int[][] offsets;
+        final int bypass;
+        PatternWarps(int[][] offsets, int bypass) {
+            this.offsets = offsets;
+            this.bypass = bypass;
+        }
+    }
+    private volatile PatternWarps pendingPatternWarps = new PatternWarps(new int[Pattern.GROUPS + 1][0], 0);
     private volatile int pendingMixer;
     private volatile boolean active, closed;
     volatile boolean playing;
@@ -90,7 +100,7 @@ final class TrkrAudio {
     void changeMixer(Pattern pattern) {
         pendingMixer = (pattern.soloedGroups() << Pattern.GROUPS) | pattern.mutedGroups();
     }
-    void changePatternWarp(int[] offsets) { pendingPatternWarp = offsets; }
+    void changePatternWarps(int[][] offsets, int bypass) { pendingPatternWarps = new PatternWarps(offsets, bypass); }
     void playPad(int lane) { pads.getAndUpdate(mask -> mask | (1 << lane)); }
     boolean startSong(int[][] patterns, int[] rows, int[][] warps, int token, boolean loop) {
         long prepared = prepareSong(patterns, rows, warps, token, loop);
@@ -247,8 +257,9 @@ final class TrkrAudio {
         int blocks = 0;
         int routeId = Integer.MIN_VALUE;
         int[] applied = null;
-        int[] appliedWarp = null;
+        int[][] appliedWarps = new int[Pattern.GROUPS + 1][];
         int appliedMixer = -1;
+        int appliedBypass = -1;
         int[] histogram = new int[81];
         int measured = 0;
         long window = System.nanoTime();
@@ -277,10 +288,15 @@ final class TrkrAudio {
                 configure(handle, settings);
                 applied = settings;
             }
-            int[] warp = pendingPatternWarp;
-            if (warp != appliedWarp) {
-                setPatternWarp(handle, warp);
-                appliedWarp = warp;
+            PatternWarps warps = pendingPatternWarps;
+            for (int i = 0; i < warps.offsets.length; ++i) {
+                if (warps.offsets[i] == appliedWarps[i]) continue;
+                setPatternWarp(handle, i - 1, warps.offsets[i]);
+                appliedWarps[i] = warps.offsets[i];
+            }
+            if (warps.bypass != appliedBypass) {
+                setWarpBypass(handle, warps.bypass);
+                appliedBypass = warps.bypass;
             }
             for (int g = 0; g < Pattern.GROUPS; ++g) {
                 if (retired.get(g) != 0 || incoming.get(g) == 0) continue;

@@ -47,17 +47,27 @@ extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setMixer(
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setPatternWarp(
-        JNIEnv* env, jclass, jlong handle, jintArray settings) {
+        JNIEnv* env, jclass, jlong handle, jint group, jintArray settings) {
+    if (group < -1 || group >= trkr::groups) return;
     auto& engine = *reinterpret_cast<Engine*>(handle);
+    auto set = [&](const int* offsets, int length) {
+        if (group == -1) engine.setPatternWarp(offsets, length);
+        else engine.setHeadWarp(group, offsets, length);
+    };
     int length = env->GetArrayLength(settings);
     if (length == 0) {
-        engine.setPatternWarp(nullptr, 0);
+        set(nullptr, 0);
         return;
     }
     if (length < 2 || length > trkr::maxWarpTicks + 1) return;
     std::array<jint, trkr::maxWarpTicks + 1> offsets;
     env->GetIntArrayRegion(settings, 0, length, offsets.data());
-    if (!env->ExceptionCheck() && validWarp(offsets.data(), length)) engine.setPatternWarp(offsets.data(), length);
+    if (!env->ExceptionCheck() && validWarp(offsets.data(), length)) set(offsets.data(), length);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setWarpBypass(
+        JNIEnv*, jclass, jlong handle, jint mask) {
+    reinterpret_cast<Engine*>(handle)->setWarpBypass(mask);
 }
 
 extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_prepareSample(
@@ -142,7 +152,9 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_prepareSong(
         JNIEnv* env, jclass, jobjectArray patterns, jintArray rows, jobjectArray warps, jint token, jboolean loop) {
     int count = env->GetArrayLength(patterns), size = env->GetArrayLength(rows);
     int warpCount = env->GetArrayLength(warps);
-    if (count < 1 || count > 32 || size < 4 || size > 256 || size % 4 != 0 || warpCount > 64 || token <= 0) return 0;
+    constexpr int rowWords = 5 + trkr::groups, maxRows = 64;
+    if (count < 1 || count > 32 || size < rowWords || size > rowWords * maxRows || size % rowWords != 0
+            || warpCount > maxRows * (trkr::groups + 1) || token <= 0) return 0;
     try {
         auto song = std::make_unique<Song>();
         song->token = token;
@@ -167,14 +179,22 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_prepareSong(
             env->DeleteLocalRef(warp);
             if (env->ExceptionCheck() || !validWarp(offsets.data(), length)) return 0;
         }
-        std::array<jint, 256> packed {};
+        std::array<jint, rowWords * maxRows> packed {};
         env->GetIntArrayRegion(rows, 0, size, packed.data());
         if (env->ExceptionCheck()) return 0;
-        for (int i = 0; i < size; i += 4) {
+        for (int i = 0; i < size; i += rowWords) {
             int pattern = packed[i], ticks = packed[i + 1], bpm = packed[i + 2], warp = packed[i + 3];
             if (pattern < 0 || pattern >= count || ticks < 1 || ticks > 4 * trkr::ppqn * 16 * 16
                     || bpm < trkr::minBpm || bpm > trkr::maxBpm || warp < -1 || warp >= warpCount) return 0;
-            song->rows.push_back({pattern, ticks, bpm, warp});
+            Song::Row row {pattern, ticks, bpm, warp};
+            for (int g = 0; g < trkr::groups; ++g) {
+                int headWarp = packed[i + 4 + g];
+                if (headWarp < -1 || headWarp >= warpCount) return 0;
+                row.headWarps[g] = headWarp;
+            }
+            row.bypassHeads = packed[i + 4 + trkr::groups];
+            if (row.bypassHeads < 0 || row.bypassHeads >= (1 << trkr::groups)) return 0;
+            song->rows.push_back(row);
         }
         return reinterpret_cast<jlong>(song.release());
     } catch (const std::bad_alloc&) { return 0; }

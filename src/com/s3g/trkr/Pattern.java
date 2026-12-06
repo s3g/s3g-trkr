@@ -47,12 +47,16 @@ final class Pattern {
     private static final int[] DEFAULT_PAN = {0, 8, 26, -24};
     final int[] values = new int[WORDS];
     final long[][] locks = new long[PLANES][MASK_WORDS];
+    final String[] warpRefs = new String[GROUPS + 1];
+    int warpBypass;
     int pulses = 5, scale = 0, root = 0;
     int density = 50, bias = 0, rhythmPulses = 64;
     boolean noteNumbers, pathScope;
     private int mutes, solos;
 
     Pattern(SharedPreferences store) {
+        for (int i = 0; i < warpRefs.length; ++i) warpRefs[i] = store.getString("pattern.warp." + i, SongWarps.OFF);
+        warpBypass = store.getInt("pattern.warp.bypass", 0) & ((1 << GROUPS) - 1);
         setTempo(124);
         values[1] = 1;
         values[STRAIGHT] = 0xffff;
@@ -291,6 +295,8 @@ final class Pattern {
 
     Pattern(Pattern source) {
         System.arraycopy(source.values, 0, values, 0, WORDS);
+        System.arraycopy(source.warpRefs, 0, warpRefs, 0, warpRefs.length);
+        warpBypass = source.warpBypass;
         for (int p = 0; p < PLANES; ++p) System.arraycopy(source.locks[p], 0, locks[p], 0, MASK_WORDS);
         pulses = source.pulses;
         scale = source.scale;
@@ -334,6 +340,8 @@ final class Pattern {
         if ((words != WORDS && words != SLICE_BASE && words != SYNTH_BASE) || raw.remaining() != words * 4 + extra)
             throw new IllegalArgumentException("Unsupported pattern size");
         Pattern copy = new Pattern(template);
+        Arrays.fill(copy.warpRefs, SongWarps.OFF);
+        copy.warpBypass = 0;
         copy.mutes = 0;
         copy.solos = 0;
         if (words == SYNTH_BASE) copy.resetSynths();
@@ -536,6 +544,8 @@ final class Pattern {
             .putBoolean("noteNumbers", noteNumbers).putBoolean("pathScope", pathScope)
             .putInt("density", density).putInt("beatBias", bias).putInt("rhythmPulses", rhythmPulses)
             .putInt("mix.mutes", mutes);
+        for (int i = 0; i < warpRefs.length; ++i) e.putString("pattern.warp." + i, warpRefs[i]);
+        e.putInt("pattern.warp.bypass", warpBypass);
         for (int p = 0; p < PLANES; p++)
             for (int i = 0; i < MASK_WORDS; ++i) e.putLong("locks." + p + "." + i, locks[p][i]);
     }

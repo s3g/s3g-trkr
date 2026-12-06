@@ -7,7 +7,7 @@ import org.json.JSONObject;
 
 /** A shared timing curve assembled from four serial transforms. */
 final class SongWarps {
-    static final String OFF = "off", GLOBAL = "global";
+    static final String OFF = "off", GLOBAL = "global", PATTERN = "pattern";
     static final int ONE = 65536, PASSES = 4;
     static final int TYPE = 0, FROM = 1, TO = 2, REPEAT = 3, SHAPE = 4, GRID = 5, PULSES = 6, MIX = 7;
     static final int BYPASS = 0, CURVE = 1, STEPS = 2, EUCLID = 3;
@@ -30,6 +30,10 @@ final class SongWarps {
     SongWarps(SongWarps source) {
         cycle = source.cycle;
         for (int i = 0; i < PASSES; ++i) stages[i] = source.stages[i].clone();
+    }
+
+    boolean sameShape(SongWarps other) {
+        return cycle == other.cycle && java.util.Arrays.deepEquals(stages, other.stages);
     }
 
     int cycle() { return cycle; }

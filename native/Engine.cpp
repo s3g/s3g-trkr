@@ -13,10 +13,20 @@ constexpr std::array<int, planes> limits {127, 127, 100, firstBurst + burstSlots
 int scaledTicks(int ticks, int rate) {
     return std::max(1, ticks * (rate == 0 ? 2 : 1) / (rate == 2 ? 2 : 1));
 }
+
+int64_t warpTime(const std::vector<int>* offsets, int64_t time) {
+    if (!offsets || time <= 0) return time;
+    int period = int(offsets->size()) - 1;
+    int64_t tick = time / clockOne;
+    int slot = int(tick % period);
+    int width = (*offsets)[slot + 1] - (*offsets)[slot];
+    return tick / period * offsets->back() + (*offsets)[slot] + width * (time % clockOne) / clockOne;
+}
 }
 
 Engine::Engine(int rate) : rate_(rate), waves_(TableWaves::get()) {
     patternWarp_.reserve(maxWarpTicks + 1);
+    for (auto& warp : patternHeadWarps_) warp.reserve(maxWarpTicks + 1);
     for (int i = 0; i < 128; ++i) ratios_[i] = std::exp2((i - 48) / 12.f);
     for (int i = 0; i < sineSize; ++i) sine_[i] = std::sin(tau * i / sineSize);
     reopen(rate);
@@ -57,10 +67,50 @@ void Engine::setPatternWarp(const int* offsets, int count) {
     if (song_) return;
     // Keep the current visit's fraction when comparing timing live.
     double fraction = double(phase_) / tickThreshold_;
+    const int64_t previousLinearTime = linearTickStart_ + phase_ / (int64_t(rate_) * 60);
     warp_ = patternWarp_.empty() ? nullptr : &patternWarp_;
     warpStart_ = std::max<int64_t>(tick_, 0);
     refreshTickThreshold();
     phase_ = int64_t(fraction * tickThreshold_);
+    const int64_t drift = linearTickStart_ + phase_ / (int64_t(rate_) * 60) - previousLinearTime;
+    for (int g = 0; g < groups; ++g) {
+        if (!(bypassHeads_ & (1 << g))) continue;
+        headClocks_[g].origin += drift;
+        headClocks_[g].due += drift;
+    }
+}
+
+void Engine::setHeadWarp(int group, const int* offsets, int count) {
+    auto& working = patternHeadWarps_[group];
+    if (count == int(working.size()) && (count == 0 || std::equal(offsets, offsets + count, working.begin()))) return;
+    if (count == 0) working.clear();
+    else working.assign(offsets, offsets + count);
+    if (song_) return;
+    auto& clock = headClocks_[group];
+    clock.offsets = working.empty() ? nullptr : &working;
+    if (clock.offsets) localHeadMask_ |= 1 << group;
+    else localHeadMask_ &= ~(1 << group);
+    // Start the new head layer on the next shared tick without restarting its path.
+    if (!(bypassHeads_ & (1 << group))) restartHeadClock(group, tick_ + 1);
+}
+
+void Engine::setWarpBypass(int mask) {
+    patternBypassHeads_ = mask & ((1 << groups) - 1);
+    if (song_) return;
+    int changed = bypassHeads_ ^ patternBypassHeads_;
+    bypassHeads_ = patternBypassHeads_;
+    for (int g = 0; g < groups; ++g)
+        if (changed & (1 << g)) restartHeadClock(g, tick_ + 1);
+}
+
+int64_t Engine::linearTime(int64_t tick) const {
+    return warpStart_ * clockOne + warpTime(warp_, (tick - warpStart_) * clockOne);
+}
+
+void Engine::restartHeadClock(int group, int64_t tick) {
+    auto& clock = headClocks_[group];
+    clock.tick = 0;
+    clock.origin = clock.due = (bypassHeads_ & (1 << group)) ? linearTime(tick) : tick * clockOne;
 }
 
 float Engine::Envelope::held(int frames) const {
@@ -310,6 +360,13 @@ void Engine::reset() {
     songFinished_ = false;
     rowStart_ = rowEnd_ = warpStart_ = 0;
     warp_ = !song_ && !patternWarp_.empty() ? &patternWarp_ : nullptr;
+    bypassHeads_ = song_ ? 0 : patternBypassHeads_;
+    localHeadMask_ = 0;
+    for (int g = 0; g < groups; ++g) {
+        auto& working = patternHeadWarps_[g];
+        headClocks_[g].offsets = !song_ && !working.empty() ? &working : nullptr;
+        if (headClocks_[g].offsets) localHeadMask_ |= 1 << g;
+    }
     refreshTickThreshold();
     resetHeads();
 }
@@ -318,6 +375,7 @@ void Engine::resetHeads() {
     contacts_ = {};
     flashes_ = {};
     repeat_ = {};
+    for (int g = 0; g < groups; ++g) restartHeadClock(g, rowStart_);
     for (auto& plane : heads_)
         for (auto& head : plane) {
             head.index = 0;
@@ -363,6 +421,13 @@ void Engine::configureSongRow() {
     if (row.bpm) bpm_ = std::clamp(row.bpm, minBpm, maxBpm);
     warp_ = row.warp < 0 ? nullptr : &song_->warpOffsets[row.warp];
     warpStart_ = rowStart_;
+    bypassHeads_ = row.bypassHeads;
+    localHeadMask_ = 0;
+    for (int g = 0; g < groups; ++g) {
+        int index = row.headWarps[g];
+        headClocks_[g].offsets = index < 0 ? nullptr : &song_->warpOffsets[index];
+        if (headClocks_[g].offsets) localHeadMask_ |= 1 << g;
+    }
 }
 
 void Engine::refreshTickThreshold() {
@@ -372,9 +437,20 @@ void Engine::refreshTickThreshold() {
         duration = (*warp_)[tick + 1] - (*warp_)[tick];
     }
     tickThreshold_ = int64_t(rate_) * 60 * duration;
+    linearTickStart_ = linearTime(std::max<int64_t>(0, tick_));
 }
 
-int64_t Engine::framesAfterTicks(int64_t numerator, int denominator) const {
+int64_t Engine::framesAfterTicks(int group, int64_t numerator, int denominator) const {
+    if (bypassHeads_ & (1 << group)) return numerator * rate_ * 60 / (int64_t(denominator) * bpm_ * ppqn);
+    const auto& clock = headClocks_[group];
+    if (clock.offsets && clock.tick > 0) {
+        int64_t authored = (clock.tick - 1) * clockOne;
+        int64_t base = clock.origin - warpStart_ * clockOne;
+        int64_t begin = base + warpTime(clock.offsets, authored);
+        int64_t end = base + warpTime(clock.offsets, authored + numerator * clockOne / denominator);
+        int64_t duration = warpTime(warp_, end) - warpTime(warp_, begin);
+        return int64_t(double(duration) * rate_ * 60 / (int64_t(clockOne) * bpm_ * ppqn));
+    }
     if (!warp_) return numerator * rate_ * 60 / (int64_t(denominator) * bpm_ * ppqn);
     int period = int(warp_->size()) - 1;
     int start = int(std::max<int64_t>(0, tick_ - warpStart_) % period);
@@ -409,14 +485,45 @@ uint32_t Engine::random(uint32_t& seed) {
     return seed;
 }
 
-void Engine::step(int pads, int offset, MidiBlock& midi) {
-    ++tick_;
+void Engine::scheduleHeads(bool sharedTick, int pads, int offset, MidiBlock& midi) {
+    const int timedHeads = localHeadMask_ | bypassHeads_;
+    int advance = sharedTick ? ((1 << groups) - 1) & ~timedHeads : 0;
+    if (!timedHeads) {
+        if (advance || pads) step(advance, pads, offset, midi);
+        return;
+    }
+    const int64_t current = tick_ * clockOne;
+    const int64_t linearNow = bypassHeads_ ? linearTickStart_ + phase_ / (int64_t(rate_) * 60) : 0;
+    for (;;) {
+        for (int g = 0; g < groups; ++g) {
+            if (!(timedHeads & (1 << g))) continue;
+            auto& clock = headClocks_[g];
+            bool bypass = (bypassHeads_ & (1 << g)) != 0;
+            if (bypass) {
+                if (clock.due > linearNow) continue;
+            } else {
+                if (clock.due >= current + clockOne) continue;
+                int64_t fraction = std::max<int64_t>(0, clock.due - current);
+                int64_t threshold = tickThreshold_ / clockOne * fraction
+                    + (tickThreshold_ % clockOne) * fraction / clockOne;
+                if (phase_ < threshold) continue;
+            }
+            advance |= 1 << g;
+            clock.due = clock.origin + warpTime(bypass ? nullptr : clock.offsets, ++clock.tick * clockOne);
+        }
+        if (!advance && !pads) break;
+        step(advance, pads, offset, midi);
+        advance = pads = 0;
+    }
+}
+
+void Engine::step(int groupsToAdvance, int pads, int offset, MidiBlock& midi) {
     int triggered = pads;
     for (int p = 0; p < planes; ++p) {
         std::bitset<cells> seen, contact;
         for (int g = 0; g < groups; ++g) {
             auto& head = heads_[p][g];
-            if (head.advance() && p == 0) triggered |= 1 << g;
+            if ((groupsToAdvance & (1 << g)) && head.advance() && p == 0) triggered |= 1 << g;
             if (head.count > 1) {
                 auto position = head.position();
                 if (seen.test(position)) contact.set(position);
@@ -466,7 +573,7 @@ void Engine::hit(int g, int offset, MidiBlock& midi, bool manual, int previewCel
             child.velocity = std::clamp(strike.velocity * event[2] / 100, 1, 127);
             child.fx = 0;
             child.transpose = std::clamp(event[1], -48, 48);
-            int64_t shift = framesAfterTicks(dwell * std::clamp(event[0], 0, 999), 1000);
+            int64_t shift = framesAfterTicks(g, dwell * std::clamp(event[0], 0, 999), 1000);
             if (shift == 0) fire(g, child, offset, midi);
             else repeat_[g][i] = {child, frame_ + shift};
         }
@@ -478,7 +585,7 @@ void Engine::hit(int g, int offset, MidiBlock& midi, bool manual, int previewCel
     int count = strike.fx == 2 ? 1 : (strike.fx == 3 ? 2 : 0);
     for (int i = 0; i < count; ++i) {
         strike.velocity = std::max(1, strike.velocity * 3 / 4);
-        repeat_[g][i] = {strike, frame_ + framesAfterTicks((i + 1) * ppqn, 12)};
+        repeat_[g][i] = {strike, frame_ + framesAfterTicks(g, (i + 1) * ppqn, 12)};
     }
 }
 
@@ -734,11 +841,13 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, int jum
             do {
                 if (tick_ >= 0) phase_ -= tickThreshold_;
                 if (song_ && !advanceSong()) { playing = false; break; }
-                step(pads, i, midi);
-                pads = 0;
+                ++tick_;
                 refreshTickThreshold();
+                scheduleHeads(true, pads, i, midi);
+                pads = 0;
             } while (phase_ >= tickThreshold_);
-        } else if (pads) {
+        } else if (playing && (localHeadMask_ || bypassHeads_)) scheduleHeads(false, pads, i, midi);
+        else if (pads) {
             for (int g = 0; g < groups; ++g)
                 if (pads & (1 << g)) hit(g, i, midi, true);
         }

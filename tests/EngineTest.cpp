@@ -206,6 +206,84 @@ void songBpmAndWarps() {
     check(preview.position(0, 0) == 0, "clearing the audition restores straight clock timing");
 }
 
+void layeredHeadWarps() {
+    Fixture f;
+    f.group(0, 2) = f.group(1, 2) = 2;
+    f.path(0, 0, 24, {20, 21, 22});
+    f.dwell(0, 0, 1) = 36;
+    f.dwell(0, 0, 2) = 12;
+    f.path(0, 1, 24, {30, 31, 32});
+    f.path(1, 1, 24, {1, 11, 12});
+    for (int plane : {0, 1}) {
+        f.dwell(plane, 1, 1) = 36;
+        f.dwell(plane, 1, 2) = 12;
+    }
+    f.cell(2, 2) = f.cell(2, 3) = 0;
+    f.apply();
+    std::vector<int> curve(97);
+    for (int i = 0; i < 96; ++i)
+        curve[i + 1] = curve[i] + trkr::clockOne * (i < 48 ? 1 : 3) / 2;
+    f.engine.setHeadWarp(1, curve.data(), int(curve.size()));
+    auto hit = [&](int frame, int head, int a, int b) {
+        if (frame > f.frame) f.render(frame - f.frame);
+        check(f.position(0, head) == (head == 0 ? 20 : 30), "head holds until its own clock boundary");
+        f.render(1);
+        check(f.position(0, 0) == a && f.position(0, 1) == b && f.midi.count == 1
+                && f.midi.hits[0].channel == head && f.midi.hits[0].offset == 0,
+            "local warp advances the addressed head and its MIDI on the same sample");
+    };
+    hit(720, 1, 20, 31);
+    check(f.position(1, 1) == 11, "linked planes share the head's clock");
+    hit(1440, 0, 21, 31);
+
+    f.engine.setPatternWarp(curve.data(), int(curve.size()));
+    f.frame = 0;
+    f.render(1, true, 0, 0, true);
+    hit(360, 1, 20, 31);
+    hit(720, 0, 21, 31);
+
+    f.engine.setWarpBypass(1 << 1);
+    f.frame = 0;
+    f.render(1, true, 0, 0, true);
+    hit(720, 0, 21, 30);
+    hit(1440, 1, 21, 31);
+    f.engine.setWarpBypass(0);
+    f.frame = 0;
+    f.render(1, true, 0, 0, true);
+    hit(360, 1, 20, 31);
+
+    f.engine.swapSong(new trkr::Song {{f.settings},
+        {{0, 96, 100, -1, {-1, 0, -1, -1}}, {0, 96, 100, 0, {-1, 0, -1, -1}}}, 15, true, {curve}});
+    f.frame = 0;
+    f.render(1);
+    hit(720, 1, 20, 31);
+    hit(1440, 0, 21, 31);
+    f.render(5761 - f.frame);
+    check((f.display[trkr::displaySong] & 255) == 2 && f.position(0, 1) == 30,
+        "row transitions restart the selected head warp at its path start");
+    hit(6120, 1, 20, 31);
+    hit(6480, 0, 21, 31);
+
+    delete f.engine.swapSong(new trkr::Song {{f.settings},
+        {{0, 96, 100, 0, {-1, 0, -1, -1}, 1 << 1}}, 17, true, {curve}});
+    f.frame = 0;
+    f.render(1);
+    hit(720, 0, 21, 30);
+    hit(1440, 1, 21, 31);
+
+    // The first local tick after the shared origin is at half a tick.
+    Fixture fractional;
+    fractional.path(0, 1, 1, {30, 31});
+    fractional.dwell(0, 1, 1) = 1000;
+    fractional.engine.swapSong(new trkr::Song {{fractional.settings},
+        {{0, 96, 100, -1, {-1, 0, -1, -1}}}, 16, true, {curve}});
+    fractional.render(30);
+    check(fractional.position(0, 1) == 30, "fractional head ticks wait for their audio sample");
+    fractional.render(1);
+    check(fractional.position(0, 1) == 31 && fractional.display[trkr::displayWarp] == 0,
+        "fractional head ticks can land between shared clock ticks");
+}
+
 void cellModes() {
     Fixture grid;
     grid.path(0, 0, 24, {0, 8, 17, 255});
@@ -289,6 +367,7 @@ void cellModes() {
 
 int main() {
     songBpmAndWarps();
+    layeredHeadWarps();
     presetAudition();
     cellModes();
     Fixture dual;

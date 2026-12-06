@@ -51,7 +51,11 @@ struct MidiBlock {
 };
 
 struct Song {
-    struct Row { int pattern, ticks, bpm = 0, warp = -1; };
+    struct Row {
+        int pattern, ticks, bpm = 0, warp = -1;
+        std::array<int, groups> headWarps {-1, -1, -1, -1};
+        int bypassHeads = 0;
+    };
     std::vector<std::array<int, settingsSize>> patterns;
     std::vector<Row> rows;
     int token = 0;
@@ -68,6 +72,8 @@ public:
     void configure(const int* words);
     void setMixer(int muted, int soloed);
     void setPatternWarp(const int* offsets, int count);
+    void setHeadWarp(int group, const int* offsets, int count);
+    void setWarpBypass(int mask);
     void render(int16_t* stereo, int frames, bool playing, int pads, int jump, bool rewind,
                 int64_t* display, MidiBlock& midi, int preview = 0, int queue = 0);
     void reopen(int rate);
@@ -137,6 +143,10 @@ private:
         std::array<int, lockFields> locked {};
     };
     struct Repeat { Strike strike {}; int64_t frame = 0; };
+    struct HeadClock {
+        const std::vector<int>* offsets = nullptr;
+        int64_t origin = 0, tick = 0, due = 0;
+    };
 
     void reset();
     void updateMixTargets();
@@ -144,9 +154,12 @@ private:
     bool advanceSong();
     void configureSongRow();
     void refreshTickThreshold();
-    int64_t framesAfterTicks(int64_t numerator, int denominator) const;
+    int64_t framesAfterTicks(int group, int64_t numerator, int denominator) const;
     void jumpTo(int encoded);
-    void step(int pads, int offset, MidiBlock& midi);
+    void scheduleHeads(bool sharedTick, int pads, int offset, MidiBlock& midi);
+    void step(int groupsToAdvance, int pads, int offset, MidiBlock& midi);
+    void restartHeadClock(int group, int64_t tick);
+    int64_t linearTime(int64_t tick) const;
     void hit(int group, int offset, MidiBlock& midi, bool manual, int previewCell = -1);
     void fire(int group, const Strike& strike, int offset, MidiBlock& midi);
     void startVoice(Voice& voice, const Group& config, const Strike& strike, int group, int note, int cueEnd = -1);
@@ -194,6 +207,10 @@ private:
     int64_t rowStart_ = 0, rowEnd_ = 0, queueAt_ = 0, warpStart_ = 0;
     std::vector<int> patternWarp_;
     const std::vector<int>* warp_ = nullptr;
+    std::array<std::vector<int>, groups> patternHeadWarps_;
+    std::array<HeadClock, groups> headClocks_;
+    int localHeadMask_ = 0, bypassHeads_ = 0, patternBypassHeads_ = 0;
+    int64_t linearTickStart_ = 0;
     bool songFinished_ = false;
 };
 }
