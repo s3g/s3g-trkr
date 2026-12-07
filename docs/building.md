@@ -63,16 +63,54 @@ The grid migration and recall test uses Platform 34's `android.jar`. Set
 ```sh
 javac -cp "$ANDROID_JAR" -d build/pattern-test \
   src/com/s3g/trkr/Pattern.java src/com/s3g/trkr/VoicePatch.java \
-  src/com/s3g/trkr/Burst.java src/com/s3g/trkr/SongWarps.java tests/GridMigrationTest.java
+  src/com/s3g/trkr/Burst.java src/com/s3g/trkr/SongWarps.java \
+  src/com/s3g/trkr/MixEffects.java tests/GridMigrationTest.java
 java -cp "build/pattern-test:$ANDROID_JAR" com.s3g.trkr.GridMigrationTest
 ```
 
 ## Thor diagnostics
 
 The C++ engine renders 192-frame stereo blocks on an urgent-priority
-AudioTrack worker. TRKR requests the fast track and starts with a
-960-frame buffer target for the Thor's regular speaker route.
-The negotiated route and buffer may vary. Use `adb logcat -s TRKR TRKR-audio`
-to see display assignment, audio route, buffer, underruns, deadline misses
-and the render p99 bucket. These render measurements cover processing time
-on the audio worker. Physical input-to-sound latency requires its own measurement.
+AudioTrack worker. One block is 4 ms at 48 kHz and 2 ms at 96 kHz.
+Live mixer drags send a compact snapshot of levels, pans, sends and effects.
+Pattern edits and kit loads still use full snapshots.
+
+`adb logcat -s TRKR TRKR-audio` reports the route, buffer and underruns,
+render time, time to prepare each block for the write, and time in the
+device write. The settings counters distinguish full and compact updates.
+Write timing includes time waiting for AudioTrack to make room. Measure
+physical output latency separately.
+
+### Performance test APK
+
+```sh
+bash scripts/build-apk.sh --performance
+adb install -r build/trkr-performance.apk
+```
+
+Open **TRKR Performance Test** on the Thor and choose **System 48** for
+the speaker or jack, or select a rate with the Audiohub attached. The test
+animates the two displays with a fixed fixture and runs a short song with
+WAV kit changes, full settings edits, mixer-only edits, and two smaller
+buffer candidates. The candidates run at fixed sizes so underruns stay
+visible. The regular app retains its adaptive buffer settings.
+
+The test runs independently of USB debugging. When it finishes, reconnect
+and use the following commands to retrieve the reports for the routes you ran.
+
+```sh
+adb shell -n run-as com.s3g.trkr.performance cat files/performance-system.json
+adb shell -n run-as com.s3g.trkr.performance cat files/performance-audiohub48.json
+adb shell -n run-as com.s3g.trkr.performance cat files/performance-audiohub96.json
+```
+
+For a short USB-connected run use
+`adb shell am start -n com.s3g.trkr.performance/com.s3g.trkr.PerformanceActivity --ei autorun 0 --ei seconds 10`.
+In **Latency** mode, **A** plays a short tone through the sample engine
+and **B** plays a reference tone through the output check.
+To arm it from ADB, replace the `autorun` and `seconds` extras with
+`--ez latency true`. Add `--ei latencyBuffer 768` or `--ei latencyBuffer 576`
+to measure a fixed buffer on the jack.
+The test logs the Android input event and dispatch timestamps under
+`TRKR-perf`. Use an analog capture with synchronized clocks to measure
+the elapsed time from input event to output.

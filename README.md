@@ -5,7 +5,7 @@ of values to make a rhythm, then draw another route for velocity, chance, or
 effects. Four independent head groups can run different path lengths and rates.
 Play with the onboard drum engines, trigger external gear over MIDI, or do both.
 
-![s3g TRKR on the AYN Thor. The upper Rhythm grid shows a red path with jumps between rows, alongside the lower HEAD controls.](docs/images/thor.png)
+![s3g TRKR on the AYN Thor. The upper Rhythm grid shows four overlapping colored paths. The lower screen shows the MIX page with four level and pan strips.](docs/images/thor.png)
 
 ## Install
 

@@ -8,6 +8,7 @@
 using trkr::Engine;
 using trkr::Sample;
 using trkr::Song;
+using trkr::WorkingLoad;
 
 namespace {
 bool validWarp(const int* offsets, int length) {
@@ -41,9 +42,26 @@ extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_configure(
     if (!env->ExceptionCheck()) reinterpret_cast<Engine*>(handle)->configure(words.data());
 }
 
+extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_configureMixer(
+        JNIEnv* env, jclass, jlong handle, jintArray settings) {
+    std::array<jint, trkr::mixerWords> words;
+    env->GetIntArrayRegion(settings, 0, words.size(), words.data());
+    if (!env->ExceptionCheck()) reinterpret_cast<Engine*>(handle)->configureMixer(words.data());
+}
+
 extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setMixer(
         JNIEnv*, jclass, jlong handle, jint muted, jint soloed) {
     reinterpret_cast<Engine*>(handle)->setMixer(muted, soloed);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setOutputGain(
+        JNIEnv*, jclass, jlong handle, jfloat gain) {
+    reinterpret_cast<Engine*>(handle)->setOutputGain(gain);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_checkOutput(
+        JNIEnv*, jclass, jlong handle, jint channels) {
+    reinterpret_cast<Engine*>(handle)->checkOutput(channels);
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setPatternWarp(
@@ -71,13 +89,16 @@ extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setWarpBypass(
 }
 
 extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_prepareSample(
-        JNIEnv* env, jclass, jint rate, jshortArray pcm, jintArray cuts) {
+        JNIEnv* env, jclass, jint rate, jshortArray pcm, jint sourceRate, jint sourceFrames, jintArray cuts) {
     auto count = env->GetArrayLength(pcm);
-    if (rate < 8000 || rate > 96000 || count < 2 || count % 2 != 0 || count > rate * 30 * 2)
+    if (rate < 8000 || rate > 96000 || count < 2 || count % 2 != 0 || count > rate * 30 * 2
+            || sourceRate < 8000 || sourceRate > 96000 || sourceFrames < 1 || sourceFrames > sourceRate * 30)
         return 0;
     Sample* sample = nullptr;
     try {
         sample = new Sample {rate, std::vector<int16_t>(count)};
+        sample->sourceRate = sourceRate;
+        sample->sourceFrames = sourceFrames;
         env->GetShortArrayRegion(pcm, 0, count, sample->stereo.data());
         if (!env->ExceptionCheck()) {
             int markers = cuts ? env->GetArrayLength(cuts) : 0;
@@ -88,8 +109,11 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_prepareSample(
                 }
                 bool valid = !markers || sample->cuts[0] == 0;
                 for (int i = 0; i < markers; ++i)
-                    valid &= sample->cuts[i] < count / 2 && (!i || sample->cuts[i] > sample->cuts[i - 1]);
-                if (valid && !env->ExceptionCheck()) return reinterpret_cast<jlong>(sample);
+                    valid &= sample->cuts[i] < sourceFrames && (!i || sample->cuts[i] > sample->cuts[i - 1]);
+                if (valid && !env->ExceptionCheck()) {
+                    for (auto& cut : sample->cuts) cut = sample->frameAt(cut);
+                    return reinterpret_cast<jlong>(sample);
+                }
             }
         }
     } catch (const std::bad_alloc&) {}
@@ -148,11 +172,69 @@ extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_freeSample(
     delete reinterpret_cast<Sample*>(sample);
 }
 
+extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_prepareWorkingLoad(
+        JNIEnv* env, jclass, jintArray settings, jobjectArray warps, jlongArray samples,
+        jint replacements, jint mixer, jint bypass, jboolean restartPaths) {
+    constexpr int groups = trkr::groups, mask = (1 << groups) - 1;
+    if (env->GetArrayLength(settings) != trkr::settingsSize || env->GetArrayLength(warps) != groups + 1
+            || env->GetArrayLength(samples) != groups || replacements < 0 || replacements > mask) return 0;
+    try {
+        auto load = std::make_unique<WorkingLoad>();
+        load->restartPaths = restartPaths;
+        load->replacements = replacements;
+        load->mutes = mixer & mask;
+        load->solos = (mixer >> groups) & mask;
+        load->bypass = bypass & mask;
+        env->GetIntArrayRegion(settings, 0, load->settings.size(), load->settings.data());
+        if (env->ExceptionCheck()) return 0;
+        if (restartPaths) {
+            for (int i = 0; i <= groups; ++i) {
+                auto warp = static_cast<jintArray>(env->GetObjectArrayElement(warps, i));
+                if (!warp) return 0;
+                int size = env->GetArrayLength(warp);
+                bool valid = size == 0;
+                if (size >= 2 && size <= trkr::maxWarpTicks + 1) {
+                    load->warps[i].resize(size);
+                    env->GetIntArrayRegion(warp, 0, size, load->warps[i].data());
+                    valid = !env->ExceptionCheck() && validWarp(load->warps[i].data(), size);
+                }
+                env->DeleteLocalRef(warp);
+                if (!valid) return 0;
+            }
+        }
+        std::array<jlong, groups> handles {};
+        env->GetLongArrayRegion(samples, 0, groups, handles.data());
+        if (env->ExceptionCheck()) return 0;
+        for (int g = 0; g < groups; ++g) {
+            if (handles[g] && (!(replacements & (1 << g))
+                || std::find(handles.begin(), handles.begin() + g, handles[g]) != handles.begin() + g)) return 0;
+        }
+        for (int g = 0; g < groups; ++g)
+            load->samples[g].reset(reinterpret_cast<Sample*>(handles[g]));
+        return reinterpret_cast<jlong>(load.release());
+    } catch (const std::bad_alloc&) { return 0; }
+}
+
+extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_queueWorkingLoad(
+        JNIEnv*, jclass, jlong handle, jlong load) {
+    return reinterpret_cast<jlong>(reinterpret_cast<Engine*>(handle)->queueWorkingLoad(reinterpret_cast<WorkingLoad*>(load)));
+}
+
+extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_takeWorkingLoad(
+        JNIEnv*, jclass, jlong handle) {
+    return reinterpret_cast<jlong>(reinterpret_cast<Engine*>(handle)->takeWorkingLoad());
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_freeWorkingLoad(JNIEnv*, jclass, jlong load) {
+    delete reinterpret_cast<WorkingLoad*>(load);
+}
+
 extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_prepareSong(
-        JNIEnv* env, jclass, jobjectArray patterns, jintArray rows, jobjectArray warps, jint token, jboolean loop) {
+        JNIEnv* env, jclass, jobjectArray patterns, jintArray rows, jobjectArray warps,
+        jintArray kits, jlongArray samples, jint token, jboolean loop, jint rate) {
     int count = env->GetArrayLength(patterns), size = env->GetArrayLength(rows);
     int warpCount = env->GetArrayLength(warps);
-    constexpr int rowWords = 5 + trkr::groups, maxRows = 64;
+    constexpr int rowWords = 7 + trkr::groups, maxRows = 64;
     if (count < 1 || count > 32 || size < rowWords || size > rowWords * maxRows || size % rowWords != 0
             || warpCount > maxRows * (trkr::groups + 1) || token <= 0) return 0;
     try {
@@ -194,8 +276,41 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_prepareSong(
             }
             row.bypassHeads = packed[i + 4 + trkr::groups];
             if (row.bypassHeads < 0 || row.bypassHeads >= (1 << trkr::groups)) return 0;
+            row.loopIn = packed[i + 5 + trkr::groups];
+            row.loopTicks = packed[i + 6 + trkr::groups];
+            constexpr int range = trkr::maxPoints * 2 * trkr::stepTicks;
+            if (row.loopIn < 0 || row.loopTicks < 0 || row.loopIn > range
+                    || row.loopTicks > range - row.loopIn
+                    || (row.loopTicks == 0 && row.loopIn != 0)
+                    || row.loopIn % trkr::stepTicks != 0 || row.loopTicks % trkr::stepTicks != 0) return 0;
             song->rows.push_back(row);
         }
+        constexpr int kitWords = 1 + trkr::groups;
+        int sampleCount = env->GetArrayLength(samples);
+        if (env->GetArrayLength(kits) != count * kitWords || sampleCount > count * trkr::groups) return 0;
+        std::array<jint, 32 * kitWords> packedKits {};
+        env->GetIntArrayRegion(kits, 0, count * kitWords, packedKits.data());
+        if (env->ExceptionCheck()) return 0;
+        song->kits.resize(count);
+        for (int p = 0; p < count; ++p) {
+            auto& kit = song->kits[p];
+            kit.mutes = packedKits[p * kitWords];
+            if (kit.mutes < -1 || kit.mutes >= (1 << trkr::groups)) return 0;
+            for (int g = 0; g < trkr::groups; ++g) {
+                kit.samples[g] = packedKits[p * kitWords + g + 1];
+                if (kit.samples[g] < -1 || kit.samples[g] >= sampleCount) return 0;
+            }
+        }
+        std::array<jlong, 32 * trkr::groups> handles {};
+        env->GetLongArrayRegion(samples, 0, sampleCount, handles.data());
+        if (env->ExceptionCheck()) return 0;
+        for (int i = 0; i < sampleCount; ++i)
+            if (!handles[i] || std::find(handles.begin(), handles.begin() + i, handles[i]) != handles.begin() + i)
+                return 0;
+        Engine::prepareSongLoops(*song, rate);
+        song->samples.reserve(sampleCount);
+        for (int i = 0; i < sampleCount; ++i)
+            song->samples.emplace_back(reinterpret_cast<Sample*>(handles[i]));
         return reinterpret_cast<jlong>(song.release());
     } catch (const std::bad_alloc&) { return 0; }
 }
@@ -205,9 +320,9 @@ extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_freeSong(
     delete reinterpret_cast<Song*>(song);
 }
 
-extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setSong(
+extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_setSong(
         JNIEnv*, jclass, jlong handle, jlong song) {
-    delete reinterpret_cast<Engine*>(handle)->swapSong(reinterpret_cast<Song*>(song));
+    return reinterpret_cast<jlong>(reinterpret_cast<Engine*>(handle)->swapSong(reinterpret_cast<Song*>(song)));
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_render(

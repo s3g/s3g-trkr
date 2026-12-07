@@ -1,9 +1,12 @@
 #pragma once
 
 #include "DrumSynthesis.h"
+#include "MixFx.h"
+#include "PriorityDuck.h"
 #include <array>
 #include <bitset>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace trkr {
@@ -24,7 +27,12 @@ constexpr int synthesisOffset = burstOffset + burstSlots * burstWords, synthesis
 constexpr int synthesisWords = 8, sliceOffset = synthesisPatchOffset + groups * drumModels * 2 * synthesisWords;
 constexpr int gridSizeOffset = sliceOffset + groups * cells;
 constexpr int lockBypassOffset = gridSizeOffset + 1, lockCountOffset = lockBypassOffset + 1, lockOffset = lockCountOffset + 1;
-constexpr int lockCapacity = 1024, lockFields = voiceWords + 3 * synthesisWords, settingsSize = lockOffset + 2 * lockCapacity;
+constexpr int lockCapacity = 1024, lockFields = voiceWords + 3 * synthesisWords;
+constexpr int mixFxOffset = lockOffset + 2 * lockCapacity, fxControlOffset = mixFxOffset + groups * fxBusses;
+constexpr int duckOffset = fxControlOffset + fxControls;
+constexpr int settingsSize = duckOffset + PriorityDuck::controls;
+constexpr int mixerWords = 2 * groups + settingsSize - mixFxOffset;
+static_assert(groups == PriorityDuck::parts);
 constexpr int sliceModel = 7, sliceMode = 3;
 enum VoiceField {
     DrumNote, AmpAttack, AmpDecay, AmpSustain, AmpRelease, Gate, Tune, Cutoff,
@@ -33,12 +41,16 @@ enum VoiceField {
 constexpr int displayStride = 6;
 constexpr int displayHeads = 1 + planes * displayStride + groups;
 constexpr int displaySong = displayHeads + planes;
-constexpr int displayWarp = displaySong + 1, displaySize = displayWarp + 1, blockFrames = 192, midiCapacity = 64;
+constexpr int displayWarp = displaySong + 1, displayPeak = displayWarp + 1;
+constexpr int displayRms = displayPeak + 1, displayDuck = displayRms + 1;
+constexpr int displaySize = displayDuck + 1, blockFrames = 192, midiCapacity = 64;
 
 struct Sample {
     int rate;
     std::vector<int16_t> stereo;
     std::vector<int> cuts {};
+    int sourceRate = 0, sourceFrames = 0;
+    int frameAt(int sourceFrame) const;
 };
 
 struct MidiHit {
@@ -51,16 +63,39 @@ struct MidiBlock {
 };
 
 struct Song {
+    struct Kit {
+        int mutes = -1;
+        std::array<int, groups> samples {-1, -1, -1, -1};
+    };
     struct Row {
         int pattern, ticks, bpm = 0, warp = -1;
         std::array<int, groups> headWarps {-1, -1, -1, -1};
         int bypassHeads = 0;
+        int loopIn = 0, loopTicks = 0;
+    };
+    struct LoopStart {
+        struct Head { int index = 0, direction = 1, remaining = 0; bool fresh = true; };
+        struct Clock { int64_t tick = 0, origin = 0, due = 0; };
+        std::array<std::array<Head, groups>, planes> heads {};
+        std::array<Clock, groups> clocks {};
+        std::array<std::bitset<cells>, planes> contacts {};
     };
     std::vector<std::array<int, settingsSize>> patterns;
     std::vector<Row> rows;
     int token = 0;
     bool loop = true;
     std::vector<std::vector<int>> warpOffsets;
+    std::vector<Kit> kits;
+    std::vector<std::unique_ptr<Sample>> samples;
+    std::vector<LoopStart> loopStarts;
+};
+
+struct WorkingLoad {
+    std::array<int, settingsSize> settings {};
+    std::array<std::vector<int>, groups + 1> warps;
+    std::array<std::unique_ptr<Sample>, groups> samples;
+    int replacements = 0, mutes = 0, solos = 0, bypass = 0;
+    bool restartPaths = false;
 };
 
 class Engine {
@@ -70,7 +105,10 @@ public:
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
     void configure(const int* words);
+    void configureMixer(const int* words);
     void setMixer(int muted, int soloed);
+    void setOutputGain(float gain);
+    void checkOutput(int channels);
     void setPatternWarp(const int* offsets, int count);
     void setHeadWarp(int group, const int* offsets, int count);
     void setWarpBypass(int mask);
@@ -81,6 +119,9 @@ public:
     void previewSlice(int group, int start, int end);
     void previewPreset(int group, int model, int synthesis, int mode, int slices, int cueEnd, const int* patch);
     Song* swapSong(Song* song);
+    static void prepareSongLoops(Song& song, int rate);
+    WorkingLoad* queueWorkingLoad(WorkingLoad* load);
+    WorkingLoad* takeWorkingLoad();
 
 private:
     struct Head {
@@ -117,6 +158,8 @@ private:
         float gain = 0, pan = .5f;
         float left = 0, right = 0, targetLeft = 0, targetRight = 0, deltaLeft = 0, deltaRight = 0;
         int mixFrames = 0;
+        std::array<float, fxBusses> sends {}, sendTargets {}, sendDeltas {};
+        int sendFrames = 0;
     };
     struct Voice {
         Envelope amplitude, filter;
@@ -153,10 +196,19 @@ private:
     void resetHeads();
     bool advanceSong();
     void configureSongRow();
+    void setRowWarps(const Song& song, const Song::Row& row);
+    void restoreLoopStart(int64_t boundary);
+    void seekHeads(int end);
+    int64_t headPhase(int group) const;
+    void configureVoices(const int* words, bool updateSliceMap);
+    void configureMix(const int* levelsAndPans, const int* effects);
+    void applyWorkingLoad(int64_t nextTick);
+    const Song::Kit* songKit() const;
+    void bindSample(int group, Sample* sample);
     void refreshTickThreshold();
     int64_t framesAfterTicks(int group, int64_t numerator, int denominator) const;
-    void scheduleHeads(bool sharedTick, int pads, int offset, MidiBlock& midi);
-    void step(int groupsToAdvance, int pads, int offset, MidiBlock& midi);
+    void scheduleHeads(bool sharedTick, int pads, int offset, MidiBlock& midi, bool positionOnly = false);
+    void step(int groupsToAdvance, int pads, int offset, MidiBlock& midi, bool positionOnly);
     void restartHeadClock(int group, int64_t tick);
     int64_t linearTime(int64_t tick) const;
     void hit(int group, int offset, MidiBlock& midi, bool manual, int previewCell = -1);
@@ -187,6 +239,7 @@ private:
     std::bitset<cells> hitsEnabled_;
     std::array<std::array<Head, groups>, planes> heads_ {};
     std::array<Group, groups> group_ {};
+    std::array<Sample*, groups> workingSamples_ {};
     std::array<std::array<Voice, 2>, groups> voices_ {};
     Voice slicePreview_ {};
     Voice presetPreview_ {};
@@ -201,9 +254,19 @@ private:
     const TableWaves& waves_;
     std::array<float, drumModels> pitchStep_ {};
     float noiseSmoothing_ = 0;
+    MixFx mixFx_;
+    PriorityDuck priorityDuck_;
+    bool mixSends_ = false;
+    float outputGain_ = 1, outputTarget_ = 1, outputSlew_ = 0;
+    float limiter_ = 1, limiterRelease_ = 0, outputPeak_ = 0, outputPower_ = 0;
+    int checkChannels_ = 0, checkFrames_ = 0;
+    std::unique_ptr<WorkingLoad> pendingLoad_, appliedLoad_;
+    int64_t loadAt_ = 0;
+    std::array<MixFx::Stereo, 384> loadFade_ {};
+    int loadFadeFrame_ = 0, loadFadeLength_ = 0;
     Song* song_ = nullptr;
     int songRow_ = -1, queuedRow_ = -1;
-    int64_t rowStart_ = 0, rowEnd_ = 0, queueAt_ = 0, warpStart_ = 0;
+    int64_t rowStart_ = 0, rowEnd_ = 0, queueAt_ = 0, warpStart_ = 0, loopAt_ = 0;
     std::vector<int> patternWarp_;
     const std::vector<int>* warp_ = nullptr;
     std::array<std::vector<int>, groups> patternHeadWarps_;

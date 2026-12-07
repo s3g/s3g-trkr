@@ -21,12 +21,17 @@ final class Pattern {
     static final int SLICE_BASE = SYNTH_PATCH_BASE + GROUPS * VoicePatch.SYNTHS * 2 * VoicePatch.SYNTH_WORDS;
     static final int GRID_SIZE = SLICE_BASE + GROUPS * CELLS;
     static final int LOCK_BYPASS = GRID_SIZE + 1, LOCK_COUNT = LOCK_BYPASS + 1, LOCK_BASE = LOCK_COUNT + 1;
-    static final int LOCK_CAPACITY = 1024, WORDS = LOCK_BASE + LOCK_CAPACITY * 2;
+    static final int LOCK_CAPACITY = 1024, MIX_FX = LOCK_BASE + LOCK_CAPACITY * 2;
+    static final int OLD_MIX_WORDS = MIX_FX + MixEffects.LEGACY_WORDS;
+    static final int OLD_BUS_WORDS = MIX_FX + MixEffects.BUS_WORDS;
+    static final int WORDS = MIX_FX + MixEffects.WORDS;
     static final int SLICE_MODEL = 7, SLICE_MODE = 3;
     static final int MASK_WORDS = CELLS / Long.SIZE, DISPLAY_STRIDE = MASK_WORDS + 2;
     static final int DISPLAY_HEADS = 1 + PLANES * DISPLAY_STRIDE + GROUPS;
     static final int DISPLAY_SONG = DISPLAY_HEADS + PLANES;
-    static final int DISPLAY_WARP = DISPLAY_SONG + 1, DISPLAY_WORDS = DISPLAY_WARP + 1;
+    static final int DISPLAY_WARP = DISPLAY_SONG + 1, DISPLAY_PEAK = DISPLAY_WARP + 1;
+    static final int DISPLAY_RMS = DISPLAY_PEAK + 1, DISPLAY_DUCK = DISPLAY_RMS + 1;
+    static final int DISPLAY_WORDS = DISPLAY_DUCK + 1;
     private static final int OLD_COLS = 6, OLD_CELLS = 30, OLD_HEAD_WORDS = 130;
     private static final int OLD_GROUP_BASE = 2 + PLANES * OLD_CELLS;
     private static final int OLD_HEAD_BASE = OLD_GROUP_BASE + GROUPS * GROUP_WORDS;
@@ -45,6 +50,11 @@ final class Pattern {
     };
     private static final int[] MAX = {127, 127, 100, FX.length - 1};
     private static final int[] DEFAULT_PAN = {0, 8, 26, -24};
+    private static final int[] KIT_RANGES = {GROUP_BASE, HEAD_BASE, VOICE_BASE, STRAIGHT,
+        DRUM_BASE, BURST_BASE, SYNTH_BASE, SLICE_BASE, MIX_FX, WORDS};
+    private static final int LEGACY_KIT_WORDS = 1 + HEAD_BASE - GROUP_BASE + STRAIGHT - VOICE_BASE
+        + BURST_BASE - DRUM_BASE + SLICE_BASE - SYNTH_BASE;
+    private static final int KIT_WORDS = LEGACY_KIT_WORDS + MixEffects.WORDS;
     final int[] values = new int[WORDS];
     final long[][] locks = new long[PLANES][MASK_WORDS];
     final String[] warpRefs = new String[GROUPS + 1];
@@ -54,9 +64,9 @@ final class Pattern {
     boolean noteNumbers, pathScope;
     private int mutes, solos;
 
-    Pattern(SharedPreferences store) {
-        for (int i = 0; i < warpRefs.length; ++i) warpRefs[i] = store.getString("pattern.warp." + i, SongWarps.OFF);
-        warpBypass = store.getInt("pattern.warp.bypass", 0) & ((1 << GROUPS) - 1);
+    Pattern() {
+        Arrays.fill(warpRefs, SongWarps.OFF);
+        MixEffects.defaults(values, MIX_FX);
         setTempo(124);
         values[1] = 1;
         values[STRAIGHT] = 0xffff;
@@ -91,9 +101,18 @@ final class Pattern {
         seedPath(1, 0, 18, 0, 1, 3, 4, 2, 5, 6);
         seedPath(1, 1, 48, 5, 4, 2);
         seedPath(2, 2, 72, 3, 0, 4, 6);
-        decode(store.getString("values.16.cells", store.getString("values.16.voices", store.getString("values.16.synth",
-            store.getString("values.16.mix", store.getString("values.16.rhythm",
-                store.getString("values.16", store.getString("values", ""))))))));
+    }
+
+    Pattern(SharedPreferences store) {
+        this();
+        for (int i = 0; i < warpRefs.length; ++i) warpRefs[i] = store.getString("pattern.warp." + i, SongWarps.OFF);
+        warpBypass = store.getInt("pattern.warp.bypass", 0) & ((1 << GROUPS) - 1);
+        for (String key : new String[]{"values.16.duckfx", "values.16.busfx", "values.16.mixfx", "values.16.cells", "values.16.voices",
+                "values.16.synth", "values.16.mix", "values.16.rhythm", "values.16", "values"}) {
+            if (!store.contains(key)) continue;
+            decode(store.getString(key, ""));
+            break;
+        }
         for (int p = 0; p < PLANES; p++) {
             for (int i = 0; i < MASK_WORDS; ++i) locks[p][i] = store.getLong("locks." + p + "." + i, 0L);
             if (!store.contains("locks." + p + ".0")) {
@@ -165,6 +184,14 @@ final class Pattern {
     void setPan(int g, int value) { values[PAN_BASE + g] = Math.max(-100, Math.min(100, value)); }
     boolean internal(int g) { return (group(g, 2) & 1) != 0; }
     int mutedGroups() { return mutes; }
+    int send(int group, int bus) { return values[MIX_FX + group * MixEffects.BUSSES + bus]; }
+    void setSend(int group, int bus, int value) {
+        values[MIX_FX + group * MixEffects.BUSSES + bus] = Math.max(0, Math.min(100, value));
+    }
+    int effect(int field) { return values[MIX_FX + MixEffects.SEND_WORDS + field]; }
+    void setEffect(int field, int value) {
+        values[MIX_FX + MixEffects.SEND_WORDS + field] = Math.max(MixEffects.MIN[field], Math.min(MixEffects.MAX[field], value));
+    }
     void setMutes(int mask) { mutes = mask & ((1 << GROUPS) - 1); }
     int soloedGroups() { return solos; }
     boolean muted(int g) { return (mutes & (1 << g)) != 0; }
@@ -311,17 +338,67 @@ final class Pattern {
     }
 
     void useKit(Pattern kit) {
-        for (int g = 0; g < GROUPS; ++g) {
-            int mode = group(g, 4);
-            System.arraycopy(kit.values, GROUP_BASE + g * GROUP_WORDS, values,
-                GROUP_BASE + g * GROUP_WORDS, GROUP_WORDS);
-            setGroup(g, 4, mode);
+        int[] modes = new int[GROUPS];
+        for (int g = 0; g < GROUPS; ++g) modes[g] = group(g, 4);
+        copyKit(kit);
+        for (int g = 0; g < GROUPS; ++g) setGroup(g, 4, modes[g]);
+    }
+
+    void copyKit(Pattern kit) {
+        for (int range = 0; range < KIT_RANGES.length; range += 2) {
+            int first = KIT_RANGES[range], last = KIT_RANGES[range + 1];
+            System.arraycopy(kit.values, first, values, first, last - first);
         }
-        System.arraycopy(kit.values, VOICE_BASE, values, VOICE_BASE, STRAIGHT - VOICE_BASE);
-        System.arraycopy(kit.values, DRUM_BASE, values, DRUM_BASE, BURST_BASE - DRUM_BASE);
-        System.arraycopy(kit.values, SYNTH_BASE, values, SYNTH_BASE, SLICE_BASE - SYNTH_BASE);
         mutes = kit.mutes;
         solos = kit.solos;
+    }
+
+    int[] mixerSnapshot() {
+        int[] words = new int[2 * GROUPS + MixEffects.WORDS];
+        for (int g = 0; g < GROUPS; ++g) {
+            words[g * 2] = level(g);
+            words[g * 2 + 1] = pan(g);
+        }
+        System.arraycopy(values, MIX_FX, words, 2 * GROUPS, MixEffects.WORDS);
+        return words;
+    }
+
+    static void keepSequence(int[] active, int[] next) {
+        int start = 0;
+        for (int range = 0; range < KIT_RANGES.length; range += 2) {
+            int end = KIT_RANGES[range];
+            System.arraycopy(active, start, next, start, end - start);
+            start = KIT_RANGES[range + 1];
+        }
+        System.arraycopy(active, start, next, start, WORDS - start);
+    }
+
+    String kitSnapshot() {
+        ByteBuffer words = ByteBuffer.allocate(KIT_WORDS * Integer.BYTES);
+        for (int range = 0; range < KIT_RANGES.length; range += 2)
+            for (int i = KIT_RANGES[range]; i < KIT_RANGES[range + 1]; ++i) words.putInt(values[i]);
+        words.putInt(mutes);
+        return Base64.getEncoder().encodeToString(words.array());
+    }
+
+    static Pattern fromKit(Pattern template, String snapshot) {
+        ByteBuffer words = ByteBuffer.wrap(Base64.getDecoder().decode(snapshot));
+        int bytes = words.remaining();
+        int fxWords = bytes / Integer.BYTES - LEGACY_KIT_WORDS;
+        if ((fxWords != 0 && fxWords != MixEffects.LEGACY_WORDS && fxWords != MixEffects.BUS_WORDS && fxWords != MixEffects.WORDS)
+                || bytes != (LEGACY_KIT_WORDS + fxWords) * Integer.BYTES)
+            throw new IllegalArgumentException("Invalid kit size");
+        Pattern result = new Pattern(template);
+        MixEffects.defaults(result.values, MIX_FX);
+        for (int range = 0; range < KIT_RANGES.length - 2; range += 2)
+            for (int i = KIT_RANGES[range]; i < KIT_RANGES[range + 1]; ++i) result.values[i] = words.getInt();
+        for (int i = 0; i < fxWords; ++i) result.values[MIX_FX + i] = words.getInt();
+        int mutes = words.getInt();
+        if (mutes < 0 || mutes >= (1 << GROUPS) || !result.valid(result.values))
+            throw new IllegalArgumentException("Invalid kit settings");
+        result.mutes = mutes;
+        result.solos = 0;
+        return result;
     }
 
     String snapshot() {
@@ -337,7 +414,8 @@ final class Pattern {
         ByteBuffer raw = ByteBuffer.wrap(Base64.getDecoder().decode(data));
         int extra = 8 * 4 + PLANES * MASK_WORDS * Long.BYTES;
         int words = (raw.remaining() - extra) / 4;
-        if ((words != WORDS && words != SLICE_BASE && words != SYNTH_BASE) || raw.remaining() != words * 4 + extra)
+        if ((words != WORDS && words != OLD_BUS_WORDS && words != OLD_MIX_WORDS
+                && words != MIX_FX && words != SLICE_BASE && words != SYNTH_BASE) || raw.remaining() != words * 4 + extra)
             throw new IllegalArgumentException("Unsupported pattern size");
         Pattern copy = new Pattern(template);
         Arrays.fill(copy.warpRefs, SongWarps.OFF);
@@ -345,7 +423,8 @@ final class Pattern {
         copy.mutes = 0;
         copy.solos = 0;
         if (words == SYNTH_BASE) copy.resetSynths();
-        if (words < WORDS) Arrays.fill(copy.values, SLICE_BASE, WORDS, 0);
+        if (words < MIX_FX) Arrays.fill(copy.values, SLICE_BASE, MIX_FX, 0);
+        if (words < WORDS) MixEffects.defaults(copy.values, MIX_FX);
         for (int i = 0; i < words; ++i) copy.values[i] = raw.getInt();
         if (!copy.valid(copy.values)) throw new IllegalArgumentException("Invalid pattern");
         for (long[] plane : copy.locks) for (int i = 0; i < plane.length; ++i) plane[i] = raw.getLong();
@@ -539,7 +618,7 @@ final class Pattern {
     void writePreferences(SharedPreferences.Editor e) {
         ByteBuffer raw = ByteBuffer.allocate(WORDS * 4);
         for (int value : values) raw.putInt(value);
-        e.putString("values.16.cells", Base64.getEncoder().encodeToString(raw.array()))
+        e.putString("values.16.duckfx", Base64.getEncoder().encodeToString(raw.array()))
             .putInt("pulses", pulses).putInt("root", root).putInt("scale", scale)
             .putBoolean("noteNumbers", noteNumbers).putBoolean("pathScope", pathScope)
             .putInt("density", density).putInt("beatBias", bias).putInt("rhythmPulses", rhythmPulses)
@@ -554,7 +633,8 @@ final class Pattern {
         if (encoded.isEmpty()) return;
         try {
             ByteBuffer raw = ByteBuffer.wrap(Base64.getDecoder().decode(encoded));
-            if (raw.remaining() != WORDS * 4 && raw.remaining() != SLICE_BASE * 4
+            if (raw.remaining() != WORDS * 4 && raw.remaining() != OLD_BUS_WORDS * 4 && raw.remaining() != OLD_MIX_WORDS * 4
+                && raw.remaining() != MIX_FX * 4 && raw.remaining() != SLICE_BASE * 4
                 && raw.remaining() != SYNTH_BASE * 4 && raw.remaining() != BURST_BASE * 4
                 && raw.remaining() != DRUM_BASE * 4 && raw.remaining() != GATE_BASE * 4
                 && raw.remaining() != VOICE_BASE * 4 && raw.remaining() != OLD_WORDS * 4) return;
@@ -674,7 +754,7 @@ final class Pattern {
                 previous = time;
             }
         }
-        return true;
+        return MixEffects.valid(saved, MIX_FX);
     }
 
     private static boolean in(int value, int min, int max) { return value >= min && value <= max; }

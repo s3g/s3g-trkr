@@ -60,6 +60,8 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     private final int[] sampleFrames = new int[Pattern.GROUPS];
     private final int[] sampleCueEnd = new int[Pattern.GROUPS];
     private final String[][] sampleCueNames = new String[Pattern.GROUPS][];
+    private final PlaybackSource[] sampleSources = new PlaybackSource[Pattern.GROUPS];
+    private int observedSampleRate;
     private SliceEditor pendingSliceSave;
     private AlertDialog presetPrompt;
     SoundBrowser soundBrowser;
@@ -75,6 +77,38 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     int envelopePage, envelopeFocus;
     boolean envelopeEditing;
     private LockUndo lockUndo;
+    private volatile int loadSerial;
+    private int workspaceSerial, loadingSamples;
+    String loadStatus = "";
+
+    private static final class ReadyWav {
+        final long handle;
+        final PlaybackSource source;
+        final int frames, cueEnd;
+        final String[] cueNames;
+        final String name;
+
+        ReadyWav(long handle, PlaybackSource source, int frames, int cueEnd, String[] cueNames, String name) {
+            this.handle = handle;
+            this.source = source;
+            this.frames = frames;
+            this.cueEnd = cueEnd;
+            this.cueNames = cueNames;
+            this.name = name;
+        }
+    }
+
+    private static final class PlaybackSource {
+        final Uri uri;
+        final int[] cuts;
+        int rate;
+
+        PlaybackSource(Uri uri, int[] cuts, int rate) {
+            this.uri = uri;
+            this.cuts = cuts;
+            this.rate = rate;
+        }
+    }
 
     private static final class LockUndo {
         final Pattern pattern;
@@ -109,6 +143,11 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             }
             if (now >= nextStatus) {
                 audio.reclaimSamples();
+                int rate = audio.sampleRate();
+                if (rate != observedSampleRate) {
+                    observedSampleRate = rate;
+                    for (int g = 0; g < Pattern.GROUPS; ++g) matchSampleRate(g, rate);
+                }
                 if (deck != null) deck.invalidate();
                 else fallback.invalidate();
                 nextStatus = now + 250;
@@ -128,6 +167,9 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         pattern = new Pattern(store);
         if (state != null) sampleTarget = state.getInt("sampleTarget");
         audio = new TrkrAudio(getSystemService(AudioManager.class), pattern);
+        for (TrkrAudio.Output profile : TrkrAudio.Output.values())
+            audio.setOutputDb(profile, store.getInt("output.db." + profile.name(), profile.defaultDb));
+        audio.setFastUsb(store.getBoolean("output.fastAudiohub", true));
         song = new SongDesk(this, store, files, ui);
         song.refreshPatternWarp();
         displays = getSystemService(DisplayManager.class);
@@ -264,16 +306,144 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         invalidateControls();
     }
 
-    void loadPattern(Pattern next) {
-        audio.playing = false;
-        audio.rewind();
-        pattern = next;
-        cell = pattern.clipCell(cell);
-        lockUndo = null;
-        edited();
+    void cancelWorkingLoad() {
+        ++loadSerial;
+        loadingSamples = 0;
+        loadStatus = "";
+        audio.cancelLoad();
+    }
+
+    void loadKit(ProjectLibrary.Kit kit) {
+        queueWorkingLoad(null, kit, kit.name, null);
+    }
+
+    void loadPattern(Pattern next, ProjectLibrary.Kit kit, String label, Runnable reached) {
+        queueWorkingLoad(next, kit, label, reached);
+    }
+
+    private void queueWorkingLoad(Pattern sequence, ProjectLibrary.Kit kit, String label, Runnable reached) {
+        cancelWorkingLoad();
+        int request = loadSerial, workspace = workspaceSerial;
+        int replace = kit == null ? 0 : (1 << Pattern.GROUPS) - 1;
+        loadingSamples = replace;
+        boolean readWavs = false;
+        if (kit != null) {
+            for (int g = 0; g < Pattern.GROUPS; ++g) {
+                ++sampleGeneration[g];
+                readWavs |= !kit.sources[g].isEmpty();
+            }
+        }
+        ReadyWav[] prepared = new ReadyWav[Pattern.GROUPS];
+        if (!readWavs) {
+            submitWorkingLoad(request, workspace, sequence, kit, label, reached, replace, prepared);
+            return;
+        }
+        loadStatus = "PREPARING  " + label;
+        invalidateControls();
+        int rate = audio.sampleRate();
+        files.execute(() -> {
+            for (int g = 0; g < Pattern.GROUPS; ++g) {
+                if (request != loadSerial) break;
+                if (kit.sources[g].isEmpty()) continue;
+                try {
+                    prepared[g] = readWav(Uri.parse(kit.sources[g]), rate, (kit.cueMask & (1 << g)) != 0, false, g);
+                } catch (IOException | SecurityException failure) {
+                    Log.w("TRKR", "Kit WAV unavailable for " + Pattern.PADS[g], failure);
+                }
+            }
+            ui.post(() -> submitWorkingLoad(request, workspace, sequence, kit, label, reached, replace, prepared));
+        });
+    }
+
+    private void submitWorkingLoad(int request, int workspace, Pattern sequence, ProjectLibrary.Kit kit, String label,
+                                   Runnable reached, int replacements, ReadyWav[] prepared) {
+        if (destroyed || request != loadSerial || song.active()) {
+            discardWavs(prepared);
+            return;
+        }
+        Pattern next = new Pattern(sequence == null ? pattern : sequence);
+        if (kit != null) next.copyKit(kit.sound);
+        else next.useKit(pattern);
+        next.setTempo(pattern.tempo());
+        int[][] warps = song.patternWarpOffsets(next, sequence == null);
+        long[] handles = new long[Pattern.GROUPS];
+        for (int g = 0; g < handles.length; ++g)
+            if (prepared[g] != null) handles[g] = prepared[g].handle;
+        boolean queued = audio.queueLoad(next, warps, handles, replacements, sequence != null, () -> {
+            if (workspace != workspaceSerial) {
+                audio.change(pattern);
+                song.refreshPatternWarp();
+                return;
+            }
+            if (sequence == null) {
+                // A live kit swap leaves the current grid and path edits in place.
+                pattern.copyKit(kit.sound);
+            } else {
+                next.setTempo(pattern.tempo());
+                pattern = next;
+                cell = pattern.clipCell(cell);
+                lockUndo = null;
+            }
+            SharedPreferences.Editor editor = store.edit();
+            boolean missing = false;
+            if (request == loadSerial) loadingSamples = 0;
+            if (kit != null) {
+                for (int g = 0; g < Pattern.GROUPS; ++g) {
+                    String uri = kit.sources[g];
+                    if (uri.isEmpty()) editor.remove("wav." + g);
+                    else editor.putString("wav." + g, uri);
+                    editor.putBoolean("wav.cues." + g, (kit.cueMask & (1 << g)) != 0);
+                    if ((replacements & (1 << g)) == 0) continue;
+                    ++sampleGeneration[g];
+                    acceptWav(g, prepared[g]);
+                    if (prepared[g] == null && pattern.group(g, 0) >= VoicePatch.SYNTHS) {
+                        sampleName[g] = "RELINK WAV";
+                        missing = true;
+                    }
+                    matchSampleRate(g, audio.sampleRate());
+                }
+            }
+            pattern.writePreferences(editor);
+            editor.apply();
+            if (request == loadSerial) loadStatus = "";
+            if (reached != null) reached.run();
+            if (missing) toast("Some kit WAVs need to be relinked");
+            ++editVersion;
+            audio.change(pattern);
+            song.refreshPatternWarp();
+            invalidateControls();
+        });
+        if (queued) loadStatus = (audio.playing ? "NEXT BAR  " : "LOADING  ") + label;
+        else {
+            discardWavs(prepared);
+            loadingSamples = 0;
+            loadStatus = "";
+            toast("Could not load " + label);
+        }
+        invalidateControls();
+    }
+
+    private static void discardWavs(ReadyWav[] wavs) {
+        for (ReadyWav wav : wavs) if (wav != null) TrkrAudio.discardSample(wav.handle);
+    }
+
+    private void acceptWav(int g, ReadyWav wav) {
+        sampleSources[g] = wav == null ? null : wav.source;
+        sampleFrames[g] = wav == null ? 0 : wav.frames;
+        sampleCueEnd[g] = wav == null ? 0 : wav.cueEnd;
+        sampleCueNames[g] = wav == null ? null : wav.cueNames;
+        sampleName[g] = wav == null ? "" : wav.name;
+    }
+
+    private void clearSample(int g) {
+        ++sampleGeneration[g];
+        acceptWav(g, null);
+        audio.setSample(g, 0);
     }
 
     void restoreProject(Pattern next, File[] media, int fileSlices, String libraryKey, String libraryState) {
+        cancelWorkingLoad();
+        ++workspaceSerial;
         SharedPreferences.Editor editor = store.edit().putString(libraryKey, libraryState);
         next.writePreferences(editor);
         for (int g = 0; g < media.length; ++g) {
@@ -291,11 +461,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         audio.change(pattern);
         song.refreshPatternWarp();
         for (int g = 0; g < media.length; ++g) {
-            ++sampleGeneration[g];
-            sampleFrames[g] = 0;
-            sampleCueEnd[g] = 0;
-            sampleCueNames[g] = null;
-            audio.setSample(g, 0);
+            clearSample(g);
             if (media[g] == null) {
                 sampleName[g] = pattern.group(g, 0) >= VoicePatch.SYNTHS ? "RELINK WAV" : "";
             } else {
@@ -578,7 +744,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     void togglePlay() {
-        if (page == SONG || song.active()) { song.togglePlay(); return; }
+        if (song.active()) return;
         audio.playing = !audio.playing;
         if (!audio.playing) audio.midi.silence();
         invalidateControls();
@@ -697,42 +863,18 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         int generation = ++sampleGeneration[g];
         files.execute(() -> {
             try {
-                Wav wav = Wav.read(getContentResolver().openInputStream(uri));
-                int[] cuts = null;
-                String[] cueNames = null;
-                int frames = wav.stereo.length / 2, cueEnd = 0;
-                try {
-                    byte[] bytes = WavCues.readBytes(getContentResolver().openInputStream(uri));
-                    List<WavCues.Cue> cues = WavCues.read(bytes, frames);
-                    if (!cues.isEmpty()) {
-                        cueEnd = cues.size() > 1 ? cues.get(1).frame : frames;
-                        if (readCues) {
-                            cuts = cues.stream().mapToInt(cue -> cue.frame).toArray();
-                            cueNames = cues.stream().map(cue -> cue.name).toArray(String[]::new);
-                        }
-                    }
-                } catch (IOException | SecurityException unavailable) {
-                    Log.i("TRKR", "WAV cues unavailable for " + Pattern.PADS[g], unavailable);
-                }
-                final boolean marked = cuts != null;
-                final int firstCueEnd = cueEnd;
-                final String[] names = cueNames;
-                if (readCues && changeMode && !marked) throw new IOException("This WAV has no usable cue markers");
-                long sample = TrkrAudio.prepareSample(wav.rate, wav.stereo, cuts);
-                if (sample == 0) throw new IOException("Sample could not be prepared");
-                String name = "file".equals(uri.getScheme()) ? new File(uri.getPath()).getName() : sampleTitle(uri);
+                ReadyWav wav = readWav(uri, audio.sampleRate(), readCues, readCues && changeMode, g);
+                boolean marked = wav.source.cuts != null;
                 ui.post(() -> {
                     if (destroyed || generation != sampleGeneration[g]
                             || (ready != null && (pattern != expected || soundSelection[g] != soundChoice || song.active()))) {
-                        TrkrAudio.discardSample(sample);
+                        TrkrAudio.discardSample(wav.handle);
                         deleteSharedSample(owned);
                         return;
                     }
-                    audio.setSample(g, sample);
-                    sampleFrames[g] = frames;
-                    sampleCueEnd[g] = firstCueEnd;
-                    sampleCueNames[g] = names;
-                    sampleName[g] = name;
+                    audio.setSample(g, wav.handle);
+                    acceptWav(g, wav);
+                    matchSampleRate(g, audio.sampleRate());
                     if (selected) {
                         if (pattern.group(g, 0) < 6) pattern.setGroup(g, 0, 6);
                         store.edit().putString("wav." + g, uri.toString()).putBoolean("wav.cues." + g, marked).apply();
@@ -754,6 +896,68 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                         invalidateControls();
                     }
                 });
+            }
+        });
+    }
+
+    private ReadyWav readWav(Uri uri, int rate, boolean readCues, boolean requireCues, int g) throws IOException {
+        Wav wav = Wav.read(getContentResolver().openInputStream(uri), rate);
+        List<WavCues.Cue> cues;
+        try {
+            cues = readSampleCues(uri, wav.sourceFrames);
+        } catch (IOException | SecurityException unavailable) {
+            cues = java.util.Collections.emptyList();
+            Log.i("TRKR", "WAV cues unavailable for " + Pattern.PADS[g], unavailable);
+        }
+        int[] cuts = readCues ? cueFrames(cues) : null;
+        String[] names = cuts == null ? null : cues.stream().map(cue -> cue.name).toArray(String[]::new);
+        if (requireCues && cuts == null) throw new IOException("This WAV has no usable cue markers");
+        int cueEnd = cues.isEmpty() ? 0 : cues.size() > 1 ? cues.get(1).frame : wav.sourceFrames;
+        String name = "file".equals(uri.getScheme()) ? new File(uri.getPath()).getName() : sampleTitle(uri);
+        long handle = TrkrAudio.preparePlaybackSample(wav, cuts);
+        if (handle == 0) throw new IOException("Sample could not be prepared");
+        Log.i("TRKR", "Sample " + Pattern.PADS[g] + " " + wav.sourceRate + " -> " + wav.rate + " Hz PCM16");
+        return new ReadyWav(handle, new PlaybackSource(uri, cuts, wav.rate), wav.sourceFrames, cueEnd, names, name);
+    }
+
+    private List<WavCues.Cue> readSampleCues(Uri uri, int frames) throws IOException {
+        byte[] bytes = WavCues.readBytes(getContentResolver().openInputStream(uri));
+        return WavCues.read(bytes, frames);
+    }
+
+    private static int[] cueFrames(List<WavCues.Cue> cues) {
+        return cues.isEmpty() ? null : cues.stream().mapToInt(cue -> cue.frame).toArray();
+    }
+
+    long prepareKitSample(String source, boolean withCues, int rate) throws IOException {
+        Uri uri = Uri.parse(source);
+        Wav wav = Wav.read(getContentResolver().openInputStream(uri), rate);
+        int[] cuts = withCues ? cueFrames(readSampleCues(uri, wav.sourceFrames)) : null;
+        return TrkrAudio.preparePlaybackSample(wav, cuts);
+    }
+
+    private void matchSampleRate(int g, int rate) {
+        if ((loadingSamples & (1 << g)) != 0) return;
+        PlaybackSource source = sampleSources[g];
+        if (source == null || source.rate == rate) return;
+        files.execute(() -> {
+            if (audio.sampleRate() != rate) return;
+            try {
+                Wav wav = Wav.read(getContentResolver().openInputStream(source.uri), rate);
+                long sample = TrkrAudio.preparePlaybackSample(wav, source.cuts);
+                if (sample == 0) throw new IOException("Sample could not be prepared");
+                ui.post(() -> {
+                    if (destroyed || (loadingSamples & (1 << g)) != 0 || sampleSources[g] != source
+                            || audio.sampleRate() != rate || source.rate == rate) {
+                        TrkrAudio.discardSample(sample);
+                        return;
+                    }
+                    audio.setSample(g, sample);
+                    source.rate = rate;
+                    Log.i("TRKR", "Sample " + Pattern.PADS[g] + " prepared for " + rate + " Hz output");
+                });
+            } catch (IOException | SecurityException failure) {
+                Log.w("TRKR", "Could not rematch sample " + Pattern.PADS[g] + " to " + rate + " Hz", failure);
             }
         });
     }
@@ -1045,7 +1249,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         });
     }
 
-    void mixChanged() { audio.change(pattern); }
+    void mixChanged() { audio.changeMix(pattern); }
 
     void saveWorkspace() { pattern.save(store); }
 
@@ -1138,6 +1342,92 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         audio.changeMixer(pattern);
         if (!solo) saveWorkspace();
         invalidateControls();
+    }
+
+    static String outputDbLabel(int db) { return (db > 0 ? "+" : "") + db + " dB"; }
+    static String outputRateLabel(int rate) {
+        return (rate % 1000 == 0 ? String.valueOf(rate / 1000) : String.valueOf(rate / 1000.0)) + " kHz";
+    }
+
+    void chooseOutput() {
+        boolean jack = audio.analogJack();
+        TrkrAudio.Output profile = audio.outputProfile();
+        String level = "Master " + outputDbLabel(audio.outputDb(profile));
+        String usb = "Audiohub rate · " + (audio.fastUsb() ? "Prefer 96 kHz" : "48 kHz stereo");
+        String check = "Output check · −18 dBFS";
+        String[] options = jack ? new String[]{level, usb, check, "Jack mode · " + (audio.lineOut() ? "Line Out" : "Headphones")}
+            : new String[]{level, usb, check};
+        String fallback = profile == TrkrAudio.Output.AUDIOHUB && audio.audiohubFallback() ? " fallback" : "";
+        dialog().setTitle(profile.label + " · " + outputRateLabel(audio.sampleRate()) + fallback)
+            .setItems(options, (d, which) -> {
+                if (which == 0) chooseMaster(profile);
+                else if (which == 1) chooseAudiohubRate();
+                else if (which == 2) chooseOutputCheck();
+                else chooseJackMode();
+            }).setNegativeButton("Close", null).show();
+    }
+
+    private void chooseMaster(TrkrAudio.Output profile) {
+        String title = profile.label + " master";
+        int initial = audio.outputDb(profile), min = TrkrAudio.MIN_OUTPUT_DB;
+        android.widget.SeekBar bar = new android.widget.SeekBar(this);
+        bar.setMax(TrkrAudio.MAX_OUTPUT_DB - min);
+        bar.setProgress(initial - min);
+        bar.setContentDescription(title);
+        boolean[] applied = {false};
+        AlertDialog prompt = dialog().setTitle(title + " · " + outputDbLabel(initial)).setView(bar)
+            .setPositiveButton("Apply", (d, which) -> {
+                applied[0] = true;
+                store.edit().putInt("output.db." + profile.name(), audio.outputDb(profile)).apply();
+            }).setNegativeButton("Cancel", null).create();
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar seekBar, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                int db = min + progress;
+                audio.setOutputDb(profile, db);
+                prompt.setTitle(title + " · " + outputDbLabel(db));
+                invalidateControls();
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar seekBar) {}
+        });
+        prompt.setOnDismissListener(d -> {
+            if (!applied[0]) audio.setOutputDb(profile, initial);
+            invalidateControls();
+        });
+        prompt.show();
+    }
+
+    private void chooseAudiohubRate() {
+        dialog().setTitle("Audiohub rate preference")
+            .setSingleChoiceItems(new String[]{"48 kHz stereo", "Prefer 96 kHz fast output"},
+                audio.fastUsb() ? 1 : 0, (d, which) -> {
+                    boolean enabled = which == 1;
+                    audio.setFastUsb(enabled);
+                    store.edit().putBoolean("output.fastAudiohub", enabled).apply();
+                    invalidateControls();
+                    d.dismiss();
+                }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void chooseJackMode() {
+        dialog().setTitle("Jack mode")
+            .setSingleChoiceItems(new String[]{"Headphones", "Line Out"}, audio.lineOut() ? 1 : 0, (d, which) -> {
+                audio.setLineOut(which == 1);
+                invalidateControls();
+                d.dismiss();
+            }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void chooseOutputCheck() {
+        dialog().setTitle("Output check · 1 kHz · −18 dBFS")
+            .setItems(new String[]{"Left", "Right", "Both"}, (d, which) -> {
+                if (audio.playing) {
+                    if (song.active()) song.togglePlay();
+                    else togglePlay();
+                }
+                audio.checkOutput(which + 1);
+            }).setNegativeButton("Cancel", null).show();
     }
 
     private void chooseNumber(String title, int max, int value, java.util.function.IntConsumer apply) {

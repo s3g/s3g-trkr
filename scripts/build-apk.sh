@@ -23,6 +23,17 @@ if [[ -n "${JAVA_HOME:-}" ]]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
 javac -version
 
 build="$root/build"
+manifest="$root/AndroidManifest.xml"
+output="$build/s3g-trkr.apk"
+extra_sources=()
+if [[ ${1:-} == --performance ]]; then
+    manifest="$root/tests/android/AndroidManifest.xml"
+    output="$build/trkr-performance.apk"
+    extra_sources=("$root/tests/android/PerformanceActivity.java")
+elif [[ $# != 0 ]]; then
+    printf 'Usage: %s [--performance]\n' "$0" >&2
+    exit 2
+fi
 native="$build/android-arm64"
 analysis_deps="${TRKR_ANALYSIS_DEPS:-$root/../s3g-thru/third_party}"
 cmake -S "$root" -B "$native" -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
@@ -41,11 +52,11 @@ if [[ -f "$analysis_deps/flucoma-core/include/flucoma/algorithms/public/MelBands
     for license in "$analysis_deps"/eigen/COPYING.*; do cp "$license" "$work/assets/licenses/Eigen-${license##*/}"; done
 fi
 javac --release 8 -encoding UTF-8 -classpath "$android" \
-    -d "$work/classes" "$root"/src/com/s3g/trkr/*.java
+    -d "$work/classes" "$root"/src/com/s3g/trkr/*.java ${extra_sources[@]+"${extra_sources[@]}"}
 jar cf "$work/classes.jar" -C "$work/classes" .
 "$tools/d8" --min-api 26 --lib "$android" --output "$work/dex" "$work/classes.jar"
-"$tools/aapt2" link --manifest "$root/AndroidManifest.xml" -I "$android" -A "$work/assets" \
-    --min-sdk-version 26 --target-sdk-version 34 --version-code 27 --version-name 0.15.2 \
+"$tools/aapt2" link --manifest "$manifest" -I "$android" -A "$work/assets" \
+    --min-sdk-version 26 --target-sdk-version 34 --version-code 35 --version-name 0.20.1 \
     -o "$work/trkr.apk"
 cp "$work/dex/classes.dex" "$work/"
 cp "$native/libtrkr.so" "$work/lib/arm64-v8a/"
@@ -65,5 +76,5 @@ fi
 "$tools/apksigner" sign --ks "$key" --ks-key-alias trkr-debug --ks-pass pass:android \
     --out "$work/s3g-trkr.apk" "$work/aligned.apk"
 "$tools/apksigner" verify "$work/s3g-trkr.apk"
-mv "$work/s3g-trkr.apk" "$build/s3g-trkr.apk"
-printf 'Built %s\n' "$build/s3g-trkr.apk"
+mv "$work/s3g-trkr.apk" "$output"
+printf 'Built %s\n' "$output"

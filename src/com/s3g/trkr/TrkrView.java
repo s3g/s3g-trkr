@@ -20,8 +20,13 @@ final class TrkrView extends View {
     private static final String[] PAGES = {"HEAD", "TABLE", "ENGINE", "EDIT", "MIX", "SONG"};
     private static final int TAB_WIDTH = 88, TAB_STRIDE = 96;
     private static final int MIX_WIDTH = 132, MIX_STRIDE = 145;
-    private static final int LEVEL_TOP = 199, LEVEL_BOTTOM = 311, PAN_TOP = 326, PAN_BOTTOM = 405;
+    private static final int OUTPUT_Y = 124, OUTPUT_HEIGHT = 34, OUTPUT_WIDTH = 218;
+    private static final int LEVEL_TOP = 232, LEVEL_BOTTOM = 311, PAN_TOP = 326, PAN_BOTTOM = 405;
     private static final int MIX_BUTTON_TOP = 416, MIX_BUTTON_HEIGHT = 36;
+    private static final String[] MIX_VIEWS = {"LEVELS", "SENDS", "EFFECTS"};
+    private static final int MIX_LEVEL = 0, MIX_PAN = 1, MIX_SEND = 2, MIX_EFFECT = 3;
+    private static final int SEND_TOP = 219, SEND_STRIDE = 75, SEND_HEIGHT = 54;
+    private static final int EFFECT_TOP = 228, EFFECT_STRIDE = 78, EFFECT_HEIGHT = 70;
     private static final String[] RATES = {"½×", "1×", "2×"};
     private static final String[] STEP_LABELS = {"1/8 STEP", "1/16 STEP", "1/32 STEP"};
     private static final String TABLE_CONTROLS = "D-PAD SELECT  ·  STICK EDIT  ·  L1 + D-PAD NUDGE";
@@ -59,8 +64,9 @@ final class TrkrView extends View {
     private final String[] labels = new String[Pattern.CELLS];
     private final boolean[] lockLabels = new boolean[Pattern.CELLS];
     private int capturePlane, captureGroup, count, capturePointer = -1;
-    private int mixPointer = -1, mixGroup;
-    private boolean mixPan, mixDirty;
+    private int mixPointer = -1, mixGroup, mixControl, mixTarget;
+    private int mixView, effectBus;
+    private boolean mixDirty;
     private int envelopePointer = -1, dragField, dragGroup, dragModel, dragInitial, dragCell;
     private boolean envelopeDirty, dragLock;
     private SoundBrowser browserTouch;
@@ -176,10 +182,10 @@ final class TrkrView extends View {
             if (owner.readout[hit] != 0) fill(c, x + 18, 485, 5, 17, COLORS[g]);
             text(c, Pattern.MODELS[pattern.group(g, 0)], x + 31, 500, 16, TEXT);
         }
-        if (lastBuffer != audio.bufferFrames || lastRate != audio.rate
+        if (lastBuffer != audio.bufferFrames || lastRate != audio.sampleRate()
             || lastXruns != audio.underruns || lastP99 != audio.p99Micros) {
             lastBuffer = audio.bufferFrames;
-            lastRate = audio.rate;
+            lastRate = audio.sampleRate();
             lastXruns = audio.underruns;
             lastP99 = audio.p99Micros;
             meter = lastRate + " Hz   " + lastBuffer + "f   XRUN " + lastXruns + "   P99 ≤" + lastP99 + "µs";
@@ -309,7 +315,8 @@ final class TrkrView extends View {
         }
         if (owner.soundBrowser != null) { drawSoundBrowser(c, owner.soundBrowser); return; }
         if (owner.page == TrkrActivity.SONG) { drawSong(c); return; }
-        for (int i = 0; i < Pattern.GROUPS; ++i) {
+        if (owner.page == TrkrActivity.MIXER) mixTabs(c, MIX_VIEWS, mixView, 66, 48);
+        else for (int i = 0; i < Pattern.GROUPS; ++i) {
             int x = 24 + i * 145;
             boolean selected = owner.group == i;
             fill(c, x, 66, 137, 48, selected ? COLORS[i] : PANEL);
@@ -443,13 +450,15 @@ final class TrkrView extends View {
 
     private void drawSongManagement(Canvas c, SongDesk desk) {
         text(c, "PATTERN", 24, 135, 13, DIM);
-        text(c, crop(desk.selectedLabel(), 43), 124, 135, 14, TEXT);
+        boolean loading = !owner.loadStatus.isEmpty();
+        text(c, crop(loading ? owner.loadStatus : desk.selectedLabel(), 43), 124, 135, 14, loading ? HIT : TEXT);
         button(c, "LOAD PATTERN", 24, PATTERN_ACTION_Y, 273, MANAGE_ACTION_HEIGHT, false);
         button(c, "SAVE PATTERN", 316, PATTERN_ACTION_Y, 275, MANAGE_ACTION_HEIGHT, false);
         button(c, "UPDATE PATTERN", 24, PATTERN_TOOLS_Y, 273, MANAGE_ACTION_HEIGHT, false);
         button(c, "PATTERN TOOLS", 316, PATTERN_TOOLS_Y, 275, MANAGE_ACTION_HEIGHT, false);
-        button(c, "PATTERN WARP  ·  " + desk.warpLabel(owner.pattern.warpRefs[0]),
-            24, PATTERN_WARP_Y, 567, PATTERN_WARP_HEIGHT, false);
+        button(c, crop("PATTERN WARP  ·  " + desk.warpLabel(owner.pattern.warpRefs[0]), 25),
+            24, PATTERN_WARP_Y, 273, PATTERN_WARP_HEIGHT, false);
+        button(c, crop(desk.selectedKitLabel(), 24), 316, PATTERN_WARP_Y, 275, PATTERN_WARP_HEIGHT, false);
 
         fill(c, 24, 315, 567, 1, LINE);
         text(c, "SONG", 24, 333, 13, DIM);
@@ -461,6 +470,7 @@ final class TrkrView extends View {
         button(c, "WEB SHARING", 24, FILES_Y, 175, MANAGE_ACTION_HEIGHT, false);
         button(c, "PATTERN PACKS", 220, FILES_Y, 175, MANAGE_ACTION_HEIGHT, false);
         button(c, "SPREADSHEETS", 416, FILES_Y, 175, MANAGE_ACTION_HEIGHT, false);
+        button(c, owner.audio.playing ? "PAUSE PATTERN" : "PLAY PATTERN", 24, 496, 567, 32, false);
     }
 
     private void drawArrangement(Canvas c, SongDesk desk) {
@@ -480,7 +490,7 @@ final class TrkrView extends View {
         if (library.song.isEmpty()) text(c, "Use + ROW to arrange saved patterns.", 24, 249, 16, DIM);
         else {
             text(c, "PATTERN", 74, 190, 12, DIM);
-            text(c, "SPAN", 233, 190, 12, DIM);
+            text(c, "SPAN / LOOP", 226, 190, 12, DIM);
             text(c, "BPM", 328, 190, 12, DIM);
             text(c, "WARP", 412, 190, 12, DIM);
         }
@@ -493,7 +503,8 @@ final class TrkrView extends View {
             if (queued || index == desk.cursor) box(c, 24, y, 567, 38, queued ? COLORS[1] : DIM, 1);
             text(c, Integer.toString(index + 1), 37, y + 25, 16, ink);
             text(c, crop(library.label(library.index(row.pattern)), 17), 74, y + 25, 14, ink);
-            text(c, row.bars + "B  ×" + row.repeats, 233, y + 25, 14, ink);
+            text(c, row.bars + "B  ×" + row.repeats, 233, y + (row.loops() ? 16 : 25), 13, ink);
+            if (row.loops()) text(c, row.loopIn + "–" + row.loopOut, 233, y + 31, 12, playing ? BACK : HIT);
             text(c, Integer.toString(row.tempo(owner.pattern.tempo())), 328, y + 25, 15, row.bpm == 0 && !playing ? DIM : ink);
             text(c, crop(desk.warpLabel(row.warp), 18), 412, y + 25, 14, ink);
         }
@@ -602,7 +613,8 @@ final class TrkrView extends View {
             return;
         }
         if (desk.view() == SongDesk.MANAGE) {
-            tapSongManagement(desk, x, y);
+            if (y >= 496 && y < 528) owner.togglePlay();
+            else tapSongManagement(desk, x, y);
             return;
         }
         boolean active = desk.active();
@@ -623,6 +635,7 @@ final class TrkrView extends View {
                 int row = desk.scroll + offset / SONG_ROW_STRIDE;
                 if (!active && x >= 404) desk.chooseRowWarp(row);
                 else if (!active && x >= 313) desk.chooseBpm(row);
+                else if (!active && x >= 223) desk.chooseRowLoop(row);
                 else desk.chooseRow(row);
             }
         } else if (y >= 423 && y < 461 && desk.library.song.size() > SongDesk.VISIBLE_ROWS) {
@@ -657,7 +670,8 @@ final class TrkrView extends View {
 
     private void tapSongManagement(SongDesk desk, float x, float y) {
         if (x >= 24 && x < 591 && y >= PATTERN_WARP_Y && y < PATTERN_WARP_Y + PATTERN_WARP_HEIGHT) {
-            desk.choosePatternWarp();
+            if (x < 297) desk.choosePatternWarp();
+            else if (x >= 316) desk.chooseKits();
             return;
         }
         if (y >= FILES_Y && y < FILES_Y + MANAGE_ACTION_HEIGHT) {
@@ -739,14 +753,26 @@ final class TrkrView extends View {
     }
 
     private void drawMixer(Canvas c, Pattern p) {
+        TrkrAudio.Output profile = owner.audio.outputProfile();
+        int db = owner.audio.outputDb(profile);
+        button(c, "MASTER  " + TrkrActivity.outputDbLabel(db), 24, OUTPUT_Y, OUTPUT_WIDTH, OUTPUT_HEIGHT, false);
+        String route = profile.label + "  ·  " + TrkrActivity.outputRateLabel(owner.audio.sampleRate());
+        text(c, route.toUpperCase(java.util.Locale.ROOT),
+            258, 146, 13, TEXT);
+        int rms = (int) owner.readout[Pattern.DISPLAY_RMS], peak = (int) owner.readout[Pattern.DISPLAY_PEAK];
+        text(c, "PEAK " + dbFs(peak), 454, 136, 12, DIM);
+        text(c, "RMS  " + dbFs(rms), 454, 153, 12, DIM);
+        if (mixView == 1) { drawSends(c, p); return; }
+        if (mixView == 2) { drawEffects(c, p); return; }
         for (int g = 0; g < Pattern.GROUPS; ++g) {
             int x = 24 + g * MIX_STRIDE;
             boolean active = p.internal(g);
             int color = p.heardInMix(g) ? COLORS[g] : DIM;
             int level = p.level(g), pan = p.pan(g);
-            fill(c, x, 129, MIX_WIDTH, 328, PANEL);
-            centered(c, Pattern.MODELS[p.group(g, 0)], x, 150, MIX_WIDTH, 16, color);
-            centered(c, active ? "LEVEL " + level : "MIDI ONLY", x, 182, MIX_WIDTH, 14, color);
+            fill(c, x, 172, MIX_WIDTH, 285, PANEL);
+            if (owner.group == g) fill(c, x, 172, MIX_WIDTH, 2, COLORS[g]);
+            centered(c, Pattern.PADS[g] + "  " + Pattern.MODELS[p.group(g, 0)], x, 194, MIX_WIDTH, 15, color);
+            centered(c, active ? "LEVEL " + level : "MIDI ONLY", x, 217, MIX_WIDTH, 14, color);
             fill(c, x + 52, LEVEL_TOP, 28, LEVEL_BOTTOM - LEVEL_TOP, BACK);
             if (active) {
                 int y = LEVEL_BOTTOM - Math.round(level * (LEVEL_BOTTOM - LEVEL_TOP) / 100f);
@@ -767,14 +793,124 @@ final class TrkrView extends View {
         }
     }
 
+    private void mixTabs(Canvas c, String[] names, int selected, int y, int height) {
+        for (int i = 0; i < names.length; ++i)
+            button(c, names[i], 24 + i * 196, y, 175, height, selected == i);
+    }
+
+    private void drawSends(Canvas c, Pattern pattern) {
+        for (int g = 0; g < Pattern.GROUPS; ++g) {
+            int x = 24 + g * MIX_STRIDE;
+            boolean enabled = pattern.internal(g);
+            int color = pattern.heardInMix(g) ? COLORS[g] : DIM;
+            fill(c, x, 172, MIX_WIDTH, 285, PANEL);
+            if (owner.group == g) fill(c, x, 172, MIX_WIDTH, 2, COLORS[g]);
+            centered(c, Pattern.PADS[g] + "  " + Pattern.MODELS[pattern.group(g, 0)], x, 196, MIX_WIDTH, 15, color);
+            if (!enabled) {
+                centered(c, "MIDI ONLY", x, 239, MIX_WIDTH, 14, DIM);
+                continue;
+            }
+            for (int bus = 0; bus < MixEffects.BUSSES; ++bus) {
+                int y = SEND_TOP + bus * SEND_STRIDE;
+                int value = pattern.send(g, bus);
+                box(c, x + 8, y, 116, SEND_HEIGHT, LINE, 1);
+                centered(c, MixEffects.SEND_LABELS[bus] + "  " + value + "%", x, y + 22, MIX_WIDTH, 15, color);
+                mixBar(c, x + 16, y + 38, 100, value / 100f, color);
+            }
+        }
+    }
+
+    private void drawEffects(Canvas c, Pattern pattern) {
+        for (int i = 0; i < MixEffects.NAMES.length; ++i)
+            button(c, MixEffects.NAMES[i], 24 + i * MIX_STRIDE, 172, MIX_WIDTH, 46, effectBus == i);
+        int[] fields = MixEffects.CONTROLS[effectBus];
+        for (int i = 0; i < fields.length; ++i) {
+            int field = fields[i], value = pattern.effect(field);
+            int x = 24 + (i % 3) * 196, y = EFFECT_TOP + (i / 3) * EFFECT_STRIDE;
+            fill(c, x, y, 175, EFFECT_HEIGHT, PANEL);
+            box(c, x, y, 175, EFFECT_HEIGHT, LINE, 1);
+            text(c, MixEffects.LABELS[field], x + 13, y + 22, 14, DIM);
+            boolean enabled = effectEnabled(pattern, field);
+            int ink = field == MixEffects.DUCK_KEY && value > 0 ? COLORS[value - 1] : TEXT;
+            text(c, enabled ? MixEffects.label(field, value) : "—", x + 13, y + 47, 20, enabled ? ink : DIM);
+            if (MixEffects.cycles(field)) text(c, "›", x + 146, y + 47, 20, HIT);
+            else if (enabled) {
+                mixBar(c, x + 13, y + 58, 149, MixEffects.sliderPosition(field, value), HIT);
+            }
+        }
+        if (effectBus == MixEffects.PRIORITY) {
+            int reduction = (int) owner.readout[Pattern.DISPLAY_DUCK];
+            String amount = reduction / 10 + "." + reduction % 10 + " dB";
+            text(c, "GAIN REDUCTION  " + amount, 24, 467, 12, reduction > 0 ? HIT : DIM);
+        }
+    }
+
+    private static boolean effectEnabled(Pattern pattern, int field) {
+        return field != MixEffects.BUS_SHAPE || pattern.effect(MixEffects.BUS_CIRCUIT) != MixEffects.SOFT;
+    }
+
+    private void mixBar(Canvas c, int x, int y, int width, float amount, int color) {
+        fill(c, x, y, width, 3, LINE);
+        fill(c, x, y, width * amount, 3, color);
+        fill(c, x + width * amount - 2, y - 3, 4, 9, color);
+    }
+
+    private static int mixTabAt(float x) {
+        int index = (int) ((x - 24) / 196);
+        return x < 24 || index < 0 || index > 2 || x - 24 - index * 196 >= 175 ? -1 : index;
+    }
+
+    private int mixFieldIndex(float x, float y) {
+        int column = mixTabAt(x);
+        if (column < 0 || y < EFFECT_TOP) return -1;
+        int row = (int) ((y - EFFECT_TOP) / EFFECT_STRIDE);
+        int index = row * 3 + column;
+        return index >= MixEffects.CONTROLS[effectBus].length
+            || y - EFFECT_TOP - row * EFFECT_STRIDE >= EFFECT_HEIGHT ? -1 : index;
+    }
+
+    private static String dbFs(int level) {
+        return level < 33 ? "—" : Math.round(20 * Math.log10(level / 32767.0)) + " dBFS";
+    }
+
     private int mixerStripAt(float x) {
         int strip = (int) ((x - 24) / MIX_STRIDE);
         return x < 24 || strip >= Pattern.GROUPS || x >= 24 + strip * MIX_STRIDE + MIX_WIDTH ? -1 : strip;
     }
 
     private void tapMixer(float x, float y) {
-        if (y < MIX_BUTTON_TOP || y >= MIX_BUTTON_TOP + MIX_BUTTON_HEIGHT) return;
+        if (y >= 66 && y < 114) {
+            int tab = mixTabAt(x);
+            if (tab >= 0) { mixView = tab; invalidate(); }
+            return;
+        }
+        if (x < 24 + OUTPUT_WIDTH && y >= OUTPUT_Y && y < OUTPUT_Y + OUTPUT_HEIGHT) {
+            owner.chooseOutput();
+            return;
+        }
+        if (mixView == 2) {
+            if (y >= 172 && y < 218) {
+                int tab = mixerStripAt(x);
+                if (tab >= 0) { effectBus = tab; invalidate(); }
+            } else {
+                int index = mixFieldIndex(x, y);
+                if (index < 0) return;
+                int field = MixEffects.CONTROLS[effectBus][index];
+                if (!MixEffects.cycles(field)) return;
+                owner.pattern.setEffect(field, (owner.pattern.effect(field) + 1) % (MixEffects.MAX[field] + 1));
+                owner.mixChanged();
+                owner.saveWorkspace();
+                invalidate();
+            }
+            return;
+        }
         int strip = mixerStripAt(x);
+        if (strip >= 0 && y >= 172 && y < 210) {
+            owner.group = strip;
+            owner.invalidateControls();
+            return;
+        }
+        if (mixView != 0 || y < MIX_BUTTON_TOP || y >= MIX_BUTTON_TOP + MIX_BUTTON_HEIGHT) return;
         if (strip < 0 || !owner.pattern.internal(strip)) return;
         float local = x - 24 - strip * MIX_STRIDE;
         if (local >= 4 && local < 64) owner.toggleMixerButton(strip, false);
@@ -786,12 +922,30 @@ final class TrkrView extends View {
             case MotionEvent.ACTION_DOWN:
                 if (owner.page != TrkrActivity.MIXER) return false;
                 float x = (event.getX() - x0) / scale, y = (event.getY() - y0) / scale;
-                int g = mixerStripAt(x);
-                if (g < 0 || !owner.pattern.internal(g)) return false;
-                if ((y < LEVEL_TOP - 10 || y >= LEVEL_BOTTOM + 13) && (y < PAN_TOP || y >= PAN_BOTTOM))
-                    return false;
-                mixGroup = g;
-                mixPan = y >= PAN_TOP;
+                if (mixView == 2) {
+                    int index = mixFieldIndex(x, y);
+                    if (index < 0) return false;
+                    int field = MixEffects.CONTROLS[effectBus][index];
+                    if (MixEffects.cycles(field) || !effectEnabled(owner.pattern, field)) return false;
+                    mixControl = MIX_EFFECT;
+                    mixTarget = field;
+                    mixGroup = index % 3;
+                } else {
+                    int g = mixerStripAt(x);
+                    if (g < 0 || !owner.pattern.internal(g)) return false;
+                    mixGroup = g;
+                    if (mixView == 1) {
+                        if (y < SEND_TOP) return false;
+                        int bus = (int) ((y - SEND_TOP) / SEND_STRIDE);
+                        if (bus >= MixEffects.BUSSES || y - SEND_TOP - bus * SEND_STRIDE >= SEND_HEIGHT) return false;
+                        mixControl = MIX_SEND;
+                        mixTarget = bus;
+                    } else {
+                        if ((y < LEVEL_TOP - 10 || y >= LEVEL_BOTTOM + 13) && (y < PAN_TOP || y >= PAN_BOTTOM))
+                            return false;
+                        mixControl = y >= PAN_TOP ? MIX_PAN : MIX_LEVEL;
+                    }
+                }
                 mixPointer = event.getPointerId(0);
                 updateMixer(event, 0);
                 return true;
@@ -821,8 +975,18 @@ final class TrkrView extends View {
 
     private void updateMixer(MotionEvent event, int pointer) {
         Pattern p = owner.pattern;
-        if (mixPan) {
-            float x = (event.getX(pointer) - x0) / scale;
+        float x = (event.getX(pointer) - x0) / scale;
+        if (mixControl == MIX_SEND) {
+            int value = Math.round(x - (40 + mixGroup * MIX_STRIDE));
+            value = Math.max(0, Math.min(100, value));
+            if (value == p.send(mixGroup, mixTarget)) return;
+            p.setSend(mixGroup, mixTarget, value);
+        } else if (mixControl == MIX_EFFECT) {
+            float fraction = (x - (37 + mixGroup * 196)) / 149;
+            int value = MixEffects.sliderValue(mixTarget, fraction);
+            if (value == p.effect(mixTarget)) return;
+            p.setEffect(mixTarget, value);
+        } else if (mixControl == MIX_PAN) {
             int pan = Math.round((x - (24 + mixGroup * MIX_STRIDE + 66)) * 2);
             pan = Math.max(-100, Math.min(100, pan));
             if (Math.abs(pan) <= 4) pan = 0;
@@ -1311,13 +1475,13 @@ final class TrkrView extends View {
         }
         if (owner.soundBrowser != null) { tapSoundBrowser(x, y, owner.soundBrowser); return; }
         if (owner.page == TrkrActivity.SONG) { tapSong(x, y); return; }
+        if (y >= 475 && y < 523) { owner.togglePlay(); return; }
+        if (owner.page == TrkrActivity.MIXER) { tapMixer(x, y); return; }
         if (y >= 66 && y < 114) {
             owner.group = (int) (x - 24) / 145;
             owner.invalidateControls();
             return;
         }
-        if (y >= 475 && y < 523) { owner.togglePlay(); return; }
-        if (owner.page == TrkrActivity.MIXER) { tapMixer(x, y); return; }
         Pattern p = owner.pattern;
         int plane = owner.plane, g = owner.group;
         if (owner.page == TrkrActivity.HEAD) {

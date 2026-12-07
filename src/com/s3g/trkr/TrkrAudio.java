@@ -1,12 +1,15 @@
 package com.s3g.trkr;
 
 import android.media.AudioAttributes;
+import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTimestamp;
 import android.media.AudioTrack;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Process;
 import android.util.Log;
 
@@ -22,43 +25,82 @@ final class TrkrAudio {
     static final String TAG = "TRKR-audio";
     private static final int BLOCK = 192;
     private static final int HISTORY = 64;
+    private static final int AUDIOHUB_RATE = 96_000, AUDIOHUB_FRAMES = 1920, AUDIOHUB_STARTUP = 2880;
+    static final int MIN_OUTPUT_DB = -18, MAX_OUTPUT_DB = 18;
+
+    enum Output {
+        DEVICE("Device", 0), HEADPHONES("Headphones", 0), LINE("Line Out", 12),
+        AUDIOHUB("Audiohub", 12), USB("USB Audio", 0);
+
+        final String label;
+        final int defaultDb;
+        Output(String label, int defaultDb) { this.label = label; this.defaultDb = defaultDb; }
+    }
     static { System.loadLibrary("trkr"); }
 
     private static native long create(int rate);
     private static native void destroy(long handle);
     private static native void reopen(long handle, int rate);
     private static native void configure(long handle, int[] settings);
+    private static native void configureMixer(long handle, int[] settings);
     private static native void setMixer(long handle, int muted, int soloed);
+    private static native void setOutputGain(long handle, float gain);
+    private static native void checkOutput(long handle, int channels);
     private static native void setPatternWarp(long handle, int group, int[] offsets);
     private static native void setWarpBypass(long handle, int mask);
-    static native long prepareSample(int rate, short[] pcm, int[] cuts);
+    private static native long prepareSample(int rate, short[] pcm, int sourceRate, int sourceFrames, int[] cuts);
     static native int[] detectSlices(int rate, short[] pcm, int sensitivity);
     static native boolean usesFluCoMa();
     private static native void setSlicePreview(long handle, int group, int start, int end);
     private static native void setPresetPreview(long handle, int[] request);
     private static native long swapSample(long handle, int group, long sample);
     private static native void freeSample(long sample);
-    private static native long prepareSong(int[][] patterns, int[] rows, int[][] warps, int token, boolean loop);
-    private static native void setSong(long handle, long song);
+    private static native long prepareWorkingLoad(int[] settings, int[][] warps, long[] samples,
+                                                 int replacements, int mixer, int bypass, boolean restartPaths);
+    private static native long queueWorkingLoad(long engine, long load);
+    private static native long takeWorkingLoad(long engine);
+    private static native void freeWorkingLoad(long load);
+    static native long prepareSong(int[][] patterns, int[] rows, int[][] warps, int[] kits,
+                                   long[] samples, int token, boolean loop, int rate);
+    private static native long setSong(long handle, long song);
     private static native void freeSong(long song);
     static void discardSample(long sample) { freeSample(sample); }
+    static long preparePlaybackSample(Wav wav, int[] cuts) {
+        return prepareSample(wav.rate, wav.stereo, wav.sourceRate, wav.sourceFrames, cuts);
+    }
     private static native void render(long handle, short[] pcm, boolean playing,
                                       int pads, boolean rewind, int preview, int queue, long[] display, int[] midi);
 
     private final Thread worker;
-    private final int systemBurst;
+    private final AudioManager manager;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final AudioDeviceCallback devices = new AudioDeviceCallback() {
+        @Override public void onAudioDevicesAdded(AudioDeviceInfo[] changed) { refreshAudiohub(); }
+        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] changed) {
+            for (AudioDeviceInfo device : changed) if (usesJack(device)) lineOut = false;
+            refreshAudiohub();
+        }
+    };
+    private volatile AudioDeviceInfo audiohub, routed;
+    private volatile AudioTrack currentTrack;
+    private volatile boolean lineOut, fastUsb = true;
+    private volatile boolean audiohubFallback;
+    private volatile int confirmedRate = Wav.PLAYBACK_RATE;
+    private volatile int[] outputDb = Arrays.stream(Output.values()).mapToInt(profile -> profile.defaultDb).toArray();
+    private final int systemBurst, probeBufferFrames;
     private final AtomicInteger pads = new AtomicInteger();
     private final AtomicInteger preview = new AtomicInteger();
+    private final AtomicInteger checkChannels = new AtomicInteger();
     private final AtomicReference<int[]> slicePreview = new AtomicReference<>();
     private final AtomicReference<int[]> presetPreview = new AtomicReference<>();
     private final AtomicBoolean rewind = new AtomicBoolean();
     private final AtomicLong songIncoming = new AtomicLong();
+    private final AtomicLong songRetired = new AtomicLong();
     private final AtomicInteger songQueue = new AtomicInteger();
     private boolean renderingSong;
     private final AtomicLongArray incoming = new AtomicLongArray(Pattern.GROUPS);
     private final AtomicLongArray retired = new AtomicLongArray(Pattern.GROUPS);
     final MidiOut midi = new MidiOut();
-    private volatile int[] pendingSettings;
     private static final class PatternWarps {
         final int[][] offsets;
         final int bypass;
@@ -67,21 +109,142 @@ final class TrkrAudio {
             this.bypass = bypass;
         }
     }
-    private volatile PatternWarps pendingPatternWarps = new PatternWarps(new int[Pattern.GROUPS + 1][0], 0);
-    private volatile int pendingMixer;
+    private static final class Working {
+        final int id, mixer;
+        final int[] settings, mixSettings;
+        PatternWarps warps;
+
+        Working(int id, int mixer, int[] settings, int[] mixSettings, PatternWarps warps) {
+            this.id = id;
+            this.mixer = mixer;
+            this.settings = settings;
+            this.mixSettings = mixSettings;
+            this.warps = warps;
+        }
+    }
+
+    private static final class WorkingChange {
+        final long handle;
+        final Working state;
+        final boolean restartPaths;
+        final Runnable reached;
+        long retired, heardFrame;
+
+        WorkingChange(long handle, Working state, boolean restartPaths, Runnable reached) {
+            this.handle = handle;
+            this.state = state;
+            this.restartPaths = restartPaths;
+            this.reached = reached;
+        }
+    }
+
+    private static final WorkingChange CANCEL_LOAD = new WorkingChange(0, null, false, null);
+    private final AtomicReference<WorkingChange> workingIncoming = new AtomicReference<>();
+    private volatile Working working;
+    private Working engineWorking;
+    private WorkingChange engineQueued, waitingForOutput;
+    private int workingId;
     private volatile boolean active, closed;
     volatile boolean playing;
     volatile int rate, bufferFrames, underruns, p99Micros, deadlineMisses;
+    volatile AudioTiming.Snapshot timing;
     volatile boolean fast;
     volatile String error = "";
     private final long[] published = new long[Pattern.DISPLAY_WORDS];
     private volatile int revision;
 
-    TrkrAudio(AudioManager manager, Pattern initial) {
+    TrkrAudio(AudioManager manager, Pattern initial) { this(manager, initial, 0); }
+
+    TrkrAudio(AudioManager manager, Pattern initial, int probeBufferFrames) {
+        this.manager = manager;
+        this.probeBufferFrames = probeBufferFrames;
         systemBurst = outputBurst(manager);
-        change(initial);
+        working = new Working(0, mixer(initial), initial.values.clone(), null, new PatternWarps(new int[Pattern.GROUPS + 1][0], 0));
         worker = new Thread(this::run, "trkr-output");
         worker.start();
+    }
+
+    static int limitOutputDb(int db) { return Math.max(MIN_OUTPUT_DB, Math.min(MAX_OUTPUT_DB, db)); }
+
+    void setOutputDb(Output profile, int db) {
+        int[] gains = outputDb.clone();
+        gains[profile.ordinal()] = limitOutputDb(db);
+        outputDb = gains;
+    }
+
+    int outputDb(Output profile) { return outputDb[profile.ordinal()]; }
+    boolean analogJack() { return usesJack(routed); }
+    boolean lineOut() { return lineOut; }
+    void setLineOut(boolean enabled) { lineOut = enabled && analogJack(); }
+    boolean fastUsb() { return fastUsb; }
+    void setFastUsb(boolean enabled) {
+        if (fastUsb == enabled) return;
+        fastUsb = enabled;
+        Log.i(TAG, "Audiohub rate preference: " + (enabled ? "96 kHz preferred" : "48 kHz stereo"));
+    }
+    boolean audiohubFallback() { return fastUsb && audiohubFallback; }
+    int sampleRate() { return confirmedRate; }
+    void checkOutput(int channels) { checkChannels.set(channels); }
+
+    Output outputProfile() {
+        AudioDeviceInfo device = routed;
+        if (device == null) return Output.DEVICE;
+        if (usesJack(device)) return lineOut ? Output.LINE : Output.HEADPHONES;
+        int type = device.getType();
+        if (type == AudioDeviceInfo.TYPE_LINE_ANALOG || type == AudioDeviceInfo.TYPE_AUX_LINE) return Output.LINE;
+        if (isUsb(type)) return isAudiohub(device) ? Output.AUDIOHUB : Output.USB;
+        if (type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+            return Output.HEADPHONES;
+        return Output.DEVICE;
+    }
+
+    private static boolean usesJack(AudioDeviceInfo device) {
+        if (device == null) return false;
+        int type = device.getType();
+        return type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || type == AudioDeviceInfo.TYPE_WIRED_HEADSET;
+    }
+
+    private static boolean isUsb(int type) {
+        return type == AudioDeviceInfo.TYPE_USB_DEVICE || type == AudioDeviceInfo.TYPE_USB_HEADSET;
+    }
+
+    private static boolean isAudiohub(AudioDeviceInfo device) {
+        return isUsb(device.getType()) && device.getProductName().toString().contains("Audiohub 2x4");
+    }
+
+    private void refreshAudiohub() {
+        AudioDeviceInfo found = null;
+        for (AudioDeviceInfo device : manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+            if (isAudiohub(device) && Arrays.stream(device.getSampleRates()).anyMatch(rate -> rate == AUDIOHUB_RATE)
+                    && Arrays.stream(device.getChannelCounts()).anyMatch(count -> count == 4)) {
+                found = device;
+                break;
+            }
+        }
+        AudioDeviceInfo previous = audiohub;
+        if (found == null || previous == null || found.getId() != previous.getId()) audiohub = found;
+    }
+
+    private AudioDeviceInfo requestedAudiohub() { return fastUsb ? audiohub : null; }
+
+    private void updateRoute(AudioTrack track) {
+        AudioDeviceInfo next = track.getRoutedDevice();
+        if (currentTrack != track) return;
+        AudioDeviceInfo previous = routed;
+        int channels = track.getChannelCount();
+        AudioDeviceInfo request = requestedAudiohub();
+        boolean confirmed = next != null && (channels != 4 || request != null && next.getId() == request.getId());
+        boolean changedRate = confirmed && confirmedRate != track.getSampleRate();
+        if (changedRate) confirmedRate = track.getSampleRate();
+        boolean changedRoute = previous != next && (previous == null || next == null || previous.getId() != next.getId());
+        if (changedRoute) {
+            if (usesJack(previous)) lineOut = false;
+            routed = next;
+        }
+        if (next != null && (changedRoute || changedRate))
+            Log.i(TAG, "Route " + next.getProductName() + " type=" + next.getType()
+                + " rate=" + track.getSampleRate() + " channels=" + channels
+                + " fast=" + fast);
     }
 
     private static int outputBurst(AudioManager manager) {
@@ -92,23 +255,64 @@ final class TrkrAudio {
         return BLOCK;
     }
 
+    private static int mixer(Pattern pattern) {
+        return (pattern.soloedGroups() << Pattern.GROUPS) | pattern.mutedGroups();
+    }
+
     void change(Pattern pattern) {
-        pendingSettings = pattern.values.clone();
-        changeMixer(pattern);
+        Working previous = working;
+        working = new Working(previous.id, mixer(pattern), pattern.values.clone(), null, previous.warps);
     }
+
+    void changeMix(Pattern pattern) {
+        Working previous = working;
+        working = new Working(previous.id, mixer(pattern), previous.settings, pattern.mixerSnapshot(), previous.warps);
+    }
+
     void changeMixer(Pattern pattern) {
-        pendingMixer = (pattern.soloedGroups() << Pattern.GROUPS) | pattern.mutedGroups();
+        Working previous = working;
+        working = new Working(previous.id, mixer(pattern), previous.settings, previous.mixSettings, previous.warps);
     }
-    void changePatternWarps(int[][] offsets, int bypass) { pendingPatternWarps = new PatternWarps(offsets, bypass); }
+
+    void changePatternWarps(int[][] offsets, int bypass) {
+        Working previous = working;
+        working = new Working(previous.id, previous.mixer, previous.settings, previous.mixSettings, new PatternWarps(offsets, bypass));
+    }
+
+    boolean queueLoad(Pattern pattern, int[][] offsets, long[] samples, int replacements, boolean restartPaths, Runnable reached) {
+        if (closed) return false;
+        Working next = new Working(++workingId, mixer(pattern), pattern.values.clone(), null,
+            new PatternWarps(offsets, pattern.warpBypass));
+        long handle = prepareWorkingLoad(next.settings, offsets, samples, replacements, next.mixer,
+            pattern.warpBypass, restartPaths);
+        if (handle == 0) return false;
+        releaseWorking(workingIncoming.getAndSet(new WorkingChange(handle, next, restartPaths, reached)));
+        return true;
+    }
+
+    void cancelLoad() { releaseWorking(workingIncoming.getAndSet(CANCEL_LOAD)); }
+
+    private static void releaseWorking(WorkingChange load) {
+        if (load != null && load.handle != 0) freeWorkingLoad(load.handle);
+    }
+
+    private void presentWorkingLoad() {
+        WorkingChange finished = waitingForOutput;
+        if (finished == null) return;
+        waitingForOutput = null;
+        ui.post(() -> {
+            freeWorkingLoad(finished.retired);
+            if (closed) return;
+            working = finished.state;
+            finished.reached.run();
+        });
+    }
     void playPad(int lane) { pads.getAndUpdate(mask -> mask | (1 << lane)); }
-    boolean startSong(int[][] patterns, int[] rows, int[][] warps, int token, boolean loop) {
-        long prepared = prepareSong(patterns, rows, warps, token, loop);
-        if (prepared == 0) return false;
+    void startSong(long prepared) {
         songQueue.set(0);
         rewind.set(false);
         releaseSong(songIncoming.getAndSet(prepared));
         playing = true;
-        return true;
     }
     void queueSongRow(int row) { songQueue.set(row + 1); }
     void leaveSong() {
@@ -117,7 +321,7 @@ final class TrkrAudio {
         releaseSong(songIncoming.getAndSet(-1));
         midi.silence();
     }
-    private static void releaseSong(long song) { if (song != 0 && song != -1) freeSong(song); }
+    static void releaseSong(long song) { if (song != 0 && song != -1) freeSong(song); }
     void preview(int group, int cell) { preview.set(1 + group * Pattern.CELLS + cell); }
     void previewSlice(int group, int start, int end) { slicePreview.set(new int[]{group, start, end}); }
     void stopSlicePreview() { previewSlice(-1, 0, 0); }
@@ -131,13 +335,19 @@ final class TrkrAudio {
     }
     private static void discardPendingSample(long sample) { if (sample != 0 && sample != -1) freeSample(sample); }
     void reclaimSamples() {
+        releaseSong(songRetired.getAndSet(0));
         for (int g = 0; g < Pattern.GROUPS; ++g) freeSample(retired.getAndSet(g, 0));
     }
     void foreground(boolean enabled) {
-        if (!enabled) {
+        if (enabled) {
+            refreshAudiohub();
+            manager.registerAudioDeviceCallback(devices, ui);
+        } else {
+            manager.unregisterAudioDeviceCallback(devices);
             playing = false;
             pads.set(0);
             preview.set(0);
+            checkChannels.set(0);
             slicePreview.set(null);
             presetPreview.set(null);
             midi.silence();
@@ -167,8 +377,9 @@ final class TrkrAudio {
     private void run() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
         short[] pcm = new short[BLOCK * 2];
+        short[] quad = new short[BLOCK * 4];
         long[][] history = new long[HISTORY][Pattern.DISPLAY_WORDS];
-        long handle = create(48000);
+        long handle = create(Wav.PLAYBACK_RATE);
         int failures = 0;
         try {
             while (!closed) {
@@ -183,7 +394,7 @@ final class TrkrAudio {
                     continue;
                 }
                 try {
-                    output(handle, pcm, history);
+                    output(handle, pcm, quad, history);
                     failures = 0;
                 } catch (IllegalArgumentException | IllegalStateException failure) {
                     error = "AUDIO REOPENING";
@@ -194,96 +405,178 @@ final class TrkrAudio {
             }
         } finally {
             releaseSong(songIncoming.getAndSet(0));
+            releaseWorking(workingIncoming.getAndSet(null));
+            presentWorkingLoad();
             reclaimSamples();
             for (int g = 0; g < Pattern.GROUPS; ++g) discardPendingSample(incoming.getAndSet(g, 0));
             destroy(handle);
         }
     }
 
-    private void output(long handle, short[] pcm, long[][] history) {
-        final int channels = AudioFormat.CHANNEL_OUT_STEREO;
-        final int format = AudioFormat.ENCODING_PCM_16BIT;
-        int nativeRate = AudioTrack.getNativeOutputSampleRate(AudioManager.STREAM_MUSIC);
-        if (nativeRate < 8000) nativeRate = 48000;
-        int minimumBytes = AudioTrack.getMinBufferSize(nativeRate, channels, format);
-        if (minimumBytes <= 0) throw new IllegalStateException("No PCM16 stereo output");
-        int capacityFrames = systemBurst * 6;
-        AudioTrack track = new AudioTrack.Builder()
-            .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-            .setAudioFormat(new AudioFormat.Builder().setSampleRate(nativeRate)
-                .setChannelMask(channels).setEncoding(format).build())
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .setBufferSizeInBytes(capacityFrames * 4)
-            .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-            .build();
+    private void output(long handle, short[] pcm, short[] quad, long[][] history) {
+        AudioDeviceInfo request = requestedAudiohub();
+        audiohubFallback = false;
+        if (request != null) {
+            AudioTrack track = openFastAudiohub(request, AUDIOHUB_FRAMES * 2);
+            if (track == null) track = openFastAudiohub(request, AUDIOHUB_FRAMES);
+            if (track != null) {
+                try {
+                    if (runTrack(handle, track, pcm, quad, history, AUDIOHUB_STARTUP, request)) return;
+                } catch (IllegalStateException failure) {
+                    Log.w(TAG, "Audiohub stream stopped", failure);
+                }
+            }
+            if (!active || closed || request != requestedAudiohub()) return;
+            audiohubFallback = true;
+            Log.i(TAG, "Audiohub fast output unavailable, using stereo");
+        }
+        int stereo = AudioFormat.CHANNEL_OUT_STEREO;
+        int rate = Wav.PLAYBACK_RATE;
+        int minimumBytes = AudioTrack.getMinBufferSize(rate, stereo, AudioFormat.ENCODING_PCM_16BIT);
+        AudioTrack track = minimumBytes > 0 ? openTrack(rate, stereo, systemBurst * 6) : null;
+        if (track == null) {
+            rate = AudioTrack.getNativeOutputSampleRate(AudioManager.STREAM_MUSIC);
+            minimumBytes = AudioTrack.getMinBufferSize(rate, stereo, AudioFormat.ENCODING_PCM_16BIT);
+            if (minimumBytes > 0 && rate != Wav.PLAYBACK_RATE) track = openTrack(rate, stereo, systemBurst * 6);
+        }
+        if (track == null) throw new IllegalStateException("No PCM16 stereo output");
+        runTrack(handle, track, pcm, pcm, history, minimumBytes / 4, request);
+    }
+
+    private static AudioTrack openFastAudiohub(AudioDeviceInfo request, int capacity) {
+        AudioTrack track = openTrack(AUDIOHUB_RATE, AudioFormat.CHANNEL_OUT_QUAD, capacity);
+        if (track == null) return null;
+        if (track.setPreferredDevice(request) && track.getSampleRate() == AUDIOHUB_RATE
+                && track.getChannelCount() == 4
+                && track.getPerformanceMode() == AudioTrack.PERFORMANCE_MODE_LOW_LATENCY) return track;
+        track.release();
+        return null;
+    }
+
+    private static AudioTrack openTrack(int rate, int channels, int capacity) {
+        AudioTrack track;
         try {
-            runTrack(handle, track, pcm, history, minimumBytes / 4);
+            track = new AudioTrack.Builder()
+                .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                .setAudioFormat(new AudioFormat.Builder().setSampleRate(rate)
+                    .setChannelMask(channels).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .setBufferSizeInBytes(capacity * Integer.bitCount(channels) * Short.BYTES)
+                .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                .build();
+        } catch (IllegalArgumentException | IllegalStateException unavailable) {
+            return null;
+        }
+        if (track.getState() == AudioTrack.STATE_INITIALIZED) return track;
+        track.release();
+        return null;
+    }
+
+    private boolean runTrack(long handle, AudioTrack track, short[] pcm, short[] wire,
+                             long[][] history, int minimumFrames, AudioDeviceInfo request) {
+        android.media.AudioRouting.OnRoutingChangedListener listener = route -> updateRoute(track);
+        try {
+            currentTrack = track;
+            track.addOnRoutingChangedListener(listener, ui);
+            return stream(handle, track, pcm, wire, history, minimumFrames, request);
         } finally {
+            presentWorkingLoad();
+            currentTrack = null;
+            track.removeOnRoutingChangedListener(listener);
             track.release();
+            midi.silence();
         }
     }
 
-    private void runTrack(long handle, AudioTrack track, short[] pcm, long[][] history,
-                          int minimumFrames) {
-        if (track.getState() != AudioTrack.STATE_INITIALIZED)
-            throw new IllegalStateException("AudioTrack initialization failed");
+    private boolean stream(long handle, AudioTrack track, short[] pcm, short[] wire, long[][] history,
+                           int minimumFrames, AudioDeviceInfo request) {
         rate = track.getSampleRate();
+        boolean quad = pcm != wire;
+        int channels = track.getChannelCount();
         reopen(handle, rate);
         fast = track.getPerformanceMode() == AudioTrack.PERFORMANCE_MODE_LOW_LATENCY;
         int capacity = track.getBufferCapacityInFrames();
         // The Thor speaker mixer repeatedly underruns at 768 frames and
         // settles at 960. A granted fast track can use the shorter queue.
-        int requested = Math.min(capacity, fast ? systemBurst * 2 :
-            Math.min(minimumFrames, systemBurst * 5));
+        int requested = Math.min(capacity, quad ? AUDIOHUB_STARTUP
+            : fast ? systemBurst * 2 : Math.min(minimumFrames, systemBurst * 5));
+        if (!quad && probeBufferFrames > 0) requested = Math.min(capacity, probeBufferFrames);
         resize(track, requested);
-        Arrays.fill(pcm, (short) 0);
+        Arrays.fill(wire, (short) 0);
         int primed = 0;
         while (primed < bufferFrames && active && !closed) {
-            int written = track.write(pcm, 0, 2 * Math.min(BLOCK, bufferFrames - primed),
+            int written = track.write(wire, 0, channels * Math.min(BLOCK, bufferFrames - primed),
                 AudioTrack.WRITE_NON_BLOCKING);
             if (written < 0) throw new IllegalStateException("PCM prime error " + written);
             if (written == 0) break;
-            primed += written / 2;
+            primed += written / channels;
         }
         track.play();
+        updateRoute(track);
         error = "";
         underruns = p99Micros = deadlineMisses = 0;
         int blocks = 0;
-        int routeId = Integer.MIN_VALUE;
-        int[] applied = null;
+        int appliedOutputDb = Integer.MIN_VALUE;
+        int[] applied = null, appliedMix = null;
         int[][] appliedWarps = new int[Pattern.GROUPS + 1][];
         int appliedMixer = -1;
         int appliedBypass = -1;
-        int[] histogram = new int[81];
-        int measured = 0;
-        long window = System.nanoTime();
+        AudioTiming profile = new AudioTiming(rate, BLOCK);
+        timing = null;
         int lastTunedUnderruns = 0;
         long playbackEpoch = 0, previousHead = 0;
-        long peakNs = 0;
         int[] events = new int[1 + 4 * 64];
         AudioTimestamp stamp = new AudioTimestamp();
         boolean timed = false;
         Log.i(TAG, "Started rate=" + rate + " burstHint=" + systemBurst + " buffer="
             + bufferFrames + " capacity=" + capacity + " prime=" + primed + " fast=" + fast);
-        while (active && !closed) {
-            long song = songIncoming.getAndSet(0);
+        boolean warming = quad;
+        int writeMode = quad ? AudioTrack.WRITE_NON_BLOCKING : AudioTrack.WRITE_BLOCKING;
+        while (active && !closed && request == requestedAudiohub()) {
+            long feedStart = System.nanoTime();
+            WorkingChange incomingLoad = workingIncoming.getAndSet(null);
+            if (incomingLoad != null) {
+                long replaced = queueWorkingLoad(handle, incomingLoad.handle);
+                if (replaced != 0) ui.post(() -> freeWorkingLoad(replaced));
+                engineQueued = incomingLoad == CANCEL_LOAD ? null : incomingLoad;
+            }
+            long song = songRetired.get() == 0 ? songIncoming.getAndSet(0) : 0;
             if (song != 0) {
                 renderingSong = song != -1;
-                setSong(handle, renderingSong ? song : 0);
+                songRetired.set(setSong(handle, renderingSong ? song : 0));
                 applied = null;
             }
-            int mixer = pendingMixer;
+            Working edit = working;
+            if (engineWorking == null || engineWorking.id == edit.id) engineWorking = edit;
+            int mixer = engineWorking.mixer;
             if (appliedMixer != mixer) {
                 setMixer(handle, mixer & ((1 << Pattern.GROUPS) - 1), mixer >>> Pattern.GROUPS);
                 appliedMixer = mixer;
             }
-            int[] settings = pendingSettings;
-            if (!renderingSong && settings != applied) {
-                configure(handle, settings);
-                applied = settings;
+            int db = outputDb(outputProfile());
+            if (db != appliedOutputDb) {
+                setOutputGain(handle, (float) Math.pow(10, db / 20.0));
+                appliedOutputDb = db;
             }
-            PatternWarps warps = pendingPatternWarps;
+            if (!renderingSong) {
+                int[] settings = engineWorking.settings;
+                if (settings != applied) {
+                    long start = System.nanoTime();
+                    configure(handle, settings);
+                    profile.settings(false, System.nanoTime() - start);
+                    applied = settings;
+                    appliedMix = null;
+                }
+                int[] liveMix = engineWorking.mixSettings;
+                if (liveMix != null && liveMix != appliedMix) {
+                    long start = System.nanoTime();
+                    configureMixer(handle, liveMix);
+                    profile.settings(true, System.nanoTime() - start);
+                    appliedMix = liveMix;
+                }
+            }
+            PatternWarps warps = engineWorking.warps;
             for (int i = 0; i < warps.offsets.length; ++i) {
                 if (warps.offsets[i] == appliedWarps[i]) continue;
                 setPatternWarp(handle, i - 1, warps.offsets[i]);
@@ -302,15 +595,35 @@ final class TrkrAudio {
             if (region != null) setSlicePreview(handle, region[0], region[1], region[2]);
             int[] preset = presetPreview.getAndSet(null);
             if (preset != null) setPresetPreview(handle, preset);
+            int check = checkChannels.getAndSet(0);
+            if (check != 0) checkOutput(handle, check);
             long[] display = history[blocks % HISTORY];
             long then = System.nanoTime();
             render(handle, pcm, playing, pads.getAndSet(0), rewind.getAndSet(false),
                 preview.getAndSet(0), songQueue.getAndSet(0), display, events);
             long elapsed = System.nanoTime() - then;
-            peakNs = Math.max(peakNs, elapsed);
-            histogram[(int) Math.min(histogram.length - 1, elapsed / 50_000)]++;
-            ++measured;
-            if (elapsed > 1_000_000_000L * BLOCK / rate) ++deadlineMisses;
+            if (engineQueued != null) {
+                long completedLoad = takeWorkingLoad(handle);
+                if (completedLoad != 0) {
+                    presentWorkingLoad();
+                    WorkingChange finished = engineQueued;
+                    engineQueued = null;
+                    if (finished.restartPaths) finished.state.settings[0] = engineWorking.settings[0];
+                    else {
+                        Pattern.keepSequence(engineWorking.settings, finished.state.settings);
+                        finished.state.warps = engineWorking.warps;
+                    }
+                    engineWorking = finished.state;
+                    applied = engineWorking.settings;
+                    appliedMix = null;
+                    appliedMixer = engineWorking.mixer;
+                    System.arraycopy(engineWorking.warps.offsets, 0, appliedWarps, 0, appliedWarps.length);
+                    appliedBypass = engineWorking.warps.bypass;
+                    finished.retired = completedLoad;
+                    finished.heardFrame = ((long) blocks + 1) * BLOCK;
+                    waitingForOutput = finished;
+                }
+            }
             if ((blocks & 31) == 0) timed = track.getTimestamp(stamp);
             if (events[0] > 0) {
                 long startFrame = primed + (long) blocks * BLOCK;
@@ -323,54 +636,74 @@ final class TrkrAudio {
                 }
             }
             int written = 0;
-            while (written < pcm.length && active && !closed) {
-                int result = track.write(pcm, written, pcm.length - written, AudioTrack.WRITE_BLOCKING);
+            if (quad) {
+                for (int i = 0; i < pcm.length; i += 2) {
+                    wire[2 * i] = pcm[i];
+                    wire[2 * i + 1] = pcm[i + 1];
+                }
+            }
+            long writeStart = System.nanoTime();
+            long writeDeadline = then + 600_000_000L;
+            while (written < wire.length && active && !closed && request == requestedAudiohub()) {
+                int result = track.write(wire, written, wire.length - written, writeMode);
+                if (quad && result == 0) {
+                    if (System.nanoTime() >= writeDeadline) return false;
+                    LockSupport.parkNanos(500_000L);
+                    continue;
+                }
                 if (result <= 0) throw new IllegalStateException("PCM write error " + result);
                 written += result;
             }
+            if (profile.block(BLOCK, elapsed, writeStart - feedStart, System.nanoTime() - writeStart))
+                ++deadlineMisses;
             ++blocks;
             long head = Integer.toUnsignedLong(track.getPlaybackHeadPosition());
             if (previousHead - head > 0x80000000L) playbackEpoch += 0x100000000L;
             previousHead = head;
             long completed = playbackEpoch + head - primed;
+            if (waitingForOutput != null && completed >= waitingForOutput.heardFrame) presentWorkingLoad();
             int heard = (int) Math.min(blocks - 1L, completed / BLOCK - 1);
             if (completed >= BLOCK && heard >= Math.max(0, blocks - HISTORY))
                 publish(history[heard % HISTORY]);
             if ((blocks & 63) == 0) {
-                AudioDeviceInfo route = track.getRoutedDevice();
-                int id = route == null ? -1 : route.getId();
-                if (id != routeId) {
-                    routeId = id;
-                    Log.i(TAG, "Route id=" + id + " type=" + (route == null ? -1 : route.getType()));
-                }
+                updateRoute(track);
+                if (quad && blocks >= rate / BLOCK / 2 && (routed == null || routed.getId() != request.getId()))
+                    return false;
                 underruns = track.getUnderrunCount();
-                if (blocks > 256 && underruns > lastTunedUnderruns && requested < capacity) {
-                    requested = Math.min(capacity, requested + systemBurst);
+                if (warming && blocks * (long) BLOCK >= rate * 5L / 4) {
+                    warming = false;
+                    lastTunedUnderruns = underruns;
+                    if (underruns == 0 || probeBufferFrames > 0) {
+                        requested = Math.min(capacity, probeBufferFrames > 0 ? probeBufferFrames : AUDIOHUB_FRAMES);
+                        resize(track, requested);
+                    }
+                } else if (!warming && probeBufferFrames == 0
+                        && blocks > 256 && underruns > lastTunedUnderruns && requested < capacity) {
+                    requested = Math.min(capacity, requested + (quad ? 480 : systemBurst));
                     resize(track, requested);
                     lastTunedUnderruns = underruns;
                     Log.i(TAG, "Raised buffer=" + bufferFrames + " underruns=" + underruns);
                 }
                 long now = System.nanoTime();
-                if (now - window >= 5_000_000_000L) {
-                    int count = 0;
-                    int bucket = 0;
-                    while (bucket < histogram.length - 1) {
-                        count += histogram[bucket];
-                        if (count * 100L >= measured * 99L) break;
-                        ++bucket;
-                    }
-                    p99Micros = bucket == histogram.length - 1
-                        ? (int) ((peakNs + 999) / 1000) : (bucket + 1) * 50;
-                    Log.i(TAG, "Stats p99BucketUs=" + p99Micros + " misses=" + deadlineMisses
-                        + " underruns=" + underruns + " buffer=" + bufferFrames
+                if (profile.ready(now)) {
+                    AudioDeviceInfo route = routed;
+                    int queuedFrames = (int) Math.max(0L, (long) blocks * BLOCK - completed);
+                    AudioTiming.Snapshot snapshot = profile.snapshot(now, rate, channels, bufferFrames, queuedFrames,
+                        underruns, fast, audiohubFallback, route == null ? "unconfirmed" : route.getProductName().toString());
+                    timing = snapshot;
+                    p99Micros = snapshot.renderP99;
+                    Log.i(TAG, "Stats p99BucketUs=" + p99Micros + " renderP999Us=" + snapshot.renderP999
+                        + " renderMaxUs=" + snapshot.renderMax + " feedP999Us=" + snapshot.feedP999
+                        + " feedMaxUs=" + snapshot.feedMax + " feedMisses=" + snapshot.feedMisses
+                        + " fullUpdates=" + snapshot.fullUpdates + " fullMaxUs=" + snapshot.fullMax
+                        + " mixUpdates=" + snapshot.mixUpdates + " mixMaxUs=" + snapshot.mixMax
+                        + " writeP99Us=" + snapshot.writeP99 + " underruns=" + underruns
+                        + " buffer=" + bufferFrames + " queue=" + queuedFrames + " misses=" + deadlineMisses
                         + " tick=" + (display[0] & 0xffffffffL) + " midiDrops=" + midi.dropped);
-                    window = now;
-                    measured = 0;
-                    peakNs = 0;
-                    Arrays.fill(histogram, 0);
                 }
             }
         }
+        return true;
     }
 
     private void resize(AudioTrack track, int requested) {

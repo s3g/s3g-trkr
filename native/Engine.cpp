@@ -6,6 +6,8 @@
 namespace trkr {
 namespace {
 constexpr float tau = 6.2831853f;
+constexpr float outputCeiling = .89125094f;
+constexpr float referencePeak = .12589254f;
 constexpr std::array<float, drumModels> frequency {51, 176, 3011, 813, 98, 637};
 constexpr std::array<int, engineCount> gmNotes {36, 38, 42, 51, 45, 39, 36, 36};
 constexpr std::array<int, planes> limits {127, 127, 100, firstBurst + burstSlots - 1};
@@ -33,13 +35,33 @@ Engine::Engine(int rate) : rate_(rate), waves_(TableWaves::get()) {
 }
 
 Engine::~Engine() {
-    for (auto& g : group_) delete g.sample;
+    for (auto* sample : workingSamples_) delete sample;
     delete song_;
+}
+
+int Sample::frameAt(int sourceFrame) const {
+    int frames = int(stereo.size() / 2);
+    if (!sourceRate) return std::clamp(sourceFrame, 0, frames);
+    if (sourceFrame >= sourceFrames) return frames;
+    int mapped = int((int64_t(std::max(0, sourceFrame)) * rate + sourceRate / 2) / sourceRate);
+    return std::min(mapped, frames);
+}
+
+void Engine::setOutputGain(float gain) {
+    outputTarget_ = std::clamp(gain, .125f, 8.f);
+}
+
+void Engine::checkOutput(int channels) {
+    checkChannels_ = channels & 3;
+    checkFrames_ = checkChannels_ ? rate_ : 0;
 }
 
 void Engine::reopen(int rate) {
     phase_ = (phase_ / rate_) * rate + (phase_ % rate_) * rate / rate_;
     rate_ = rate;
+    mixFx_.prepare(rate_);
+    priorityDuck_.prepare(rate_);
+    loadFadeFrame_ = loadFadeLength_ = 0;
     mixerReady_ = false;
     voices_ = {};
     slicePreview_ = {};
@@ -48,12 +70,18 @@ void Engine::reopen(int rate) {
     flashes_ = {};
     for (int m = 0; m < drumModels; ++m) pitchStep_[m] = frequency[m] / rate_;
     noiseSmoothing_ = 1.f - std::exp(-tau * 1900.f / rate_);
+    outputGain_ = limiter_ = 1.f;
+    outputPeak_ = outputPower_ = 0;
+    checkFrames_ = 0;
+    outputSlew_ = 220.f / rate_;
+    limiterRelease_ = 1.f - std::exp(-1.f / (rate_ * .060f));
     if (song_ && songRow_ >= 0) configureSongRow();
     refreshTickThreshold();
 }
 
 Song* Engine::swapSong(Song* next) {
     Song* old = song_;
+    if (old) for (int g = 0; g < groups; ++g) bindSample(g, workingSamples_[g]);
     song_ = next;
     reset();
     return old;
@@ -144,15 +172,85 @@ Engine::Envelope Engine::envelope(const int* data, int start) const {
     return result;
 }
 
+WorkingLoad* Engine::queueWorkingLoad(WorkingLoad* load) {
+    auto* previous = pendingLoad_.release();
+    pendingLoad_.reset(load);
+    constexpr int bar = 4 * ppqn;
+    loadAt_ = tick_ < 0 ? 0 : (tick_ / bar + 1) * bar;
+    return previous;
+}
+
+WorkingLoad* Engine::takeWorkingLoad() { return appliedLoad_.release(); }
+
+void Engine::applyWorkingLoad(int64_t nextTick) {
+    if (!pendingLoad_ || appliedLoad_ || song_) return;
+    auto& load = *pendingLoad_;
+    if (load.replacements) {
+        const int fade = std::clamp(rate_ / 500, 1, int(loadFade_.size()));
+        loadFadeFrame_ = loadFadeLength_ = 0;
+        std::fill_n(loadFade_.begin(), fade, MixFx::Stereo{});
+        for (int g = 0; g < groups; ++g) {
+            if (!(load.replacements & (1 << g))) continue;
+            auto* old = workingSamples_[g];
+            if (old) {
+                // Render a short ramp from outgoing WAV voices before releasing their memory.
+                for (auto& voice : voices_[g]) {
+                    if (voice.sample != old || voice.level <= 0) continue;
+                    loadFadeLength_ = fade;
+                    for (int i = 0; i < fade; ++i) {
+                        auto sample = sound(voice);
+                        float gain = 1.f - float(i) / fade;
+                        loadFade_[i][0] += sample[0] * group_[g].left * gain;
+                        loadFade_[i][1] += sample[1] * group_[g].right * gain;
+                    }
+                }
+            }
+            load.samples[g].reset(swapSample(g, load.samples[g].release()));
+        }
+    }
+    if (load.restartPaths) {
+        // The working tempo belongs to the project. Exchange the sequencer
+        // data at the downbeat and preserve the running transport counter.
+        load.settings[0] = bpm_;
+        configure(load.settings.data());
+        patternWarp_.assign(load.warps[0].begin(), load.warps[0].end());
+        warp_ = patternWarp_.empty() ? nullptr : &patternWarp_;
+        warpStart_ = rowStart_ = nextTick;
+        bypassHeads_ = patternBypassHeads_ = load.bypass;
+        localHeadMask_ = 0;
+        for (int g = 0; g < groups; ++g) {
+            auto& warp = patternHeadWarps_[g];
+            warp.assign(load.warps[g + 1].begin(), load.warps[g + 1].end());
+            headClocks_[g].offsets = warp.empty() ? nullptr : &warp;
+            if (!warp.empty()) localHeadMask_ |= 1 << g;
+        }
+        resetHeads();
+    } else {
+        // Room and delay tails stay in the engine. Upcoming hits use the
+        // new voices, without moving any rhythmic heads or warp clocks.
+        repeat_ = {};
+        configureVoices(load.settings.data(), false);
+    }
+    setMixer(load.mutes, load.solos);
+    appliedLoad_ = std::move(pendingLoad_);
+}
+
 Sample* Engine::swapSample(int group, Sample* next) {
+    auto* old = workingSamples_[group];
+    workingSamples_[group] = next;
+    if (!songKit()) bindSample(group, next);
+    return old;
+}
+
+void Engine::bindSample(int group, Sample* next) {
     auto* old = group_[group].sample;
+    if (old == next) return;
     group_[group].sample = next;
     if (old)
         for (auto& voice : voices_[group])
             if (voice.sample == old) voice = {};
     if (old && slicePreview_.sample == old) slicePreview_ = {};
     if (old && presetPreview_.sample == old) presetPreview_ = {};
-    return old;
 }
 
 void Engine::previewSlice(int group, int start, int end) {
@@ -164,8 +262,9 @@ void Engine::previewSlice(int group, int start, int end) {
         return;
     }
     auto* sample = group_[group].sample;
-    int frames = int(sample->stereo.size() / 2);
-    if (start < 0 || start >= end || end > frames) return;
+    start = sample->frameAt(start);
+    end = sample->frameAt(end);
+    if (start >= end) return;
     auto& v = slicePreview_;
     v = {};
     v.sample = sample;
@@ -211,6 +310,7 @@ bool Engine::Head::advance() {
 
 void Engine::configure(const int* words) {
     bpm_ = std::clamp(words[0], minBpm, maxBpm);
+    mixFx_.setTempo(bpm_);
     bounce_ = words[1] & 15;
     int gridCode = words[gridSizeOffset];
     int gridSize = gridCode == 1 ? 8 : gridCode == 2 ? 12 : 16;
@@ -272,6 +372,11 @@ void Engine::configure(const int* words) {
             }
         }
     }
+    configureVoices(words, true);
+}
+
+void Engine::configureVoices(const int* words, bool updateSliceMap) {
+    std::array<int, 2 * groups> levelsAndPans {};
     for (int g = 0; g < groups; ++g) {
         const auto* data = words + groupOffset + g * groupWords;
         auto& group = group_[g];
@@ -280,8 +385,9 @@ void Engine::configure(const int* words) {
         group.channel = std::clamp(data[3], 0, 15);
         group.mode = std::clamp(data[4], 0, group.model == sliceModel ? sliceMode : 2);
         group.slices = std::clamp(data[5], 2, 16);
-        for (int cell = 0; cell < cells; ++cell)
-            slices_[g][cell] = std::clamp(words[sliceOffset + g * cells + cell], 0, 127);
+        if (updateSliceMap)
+            for (int cell = 0; cell < cells; ++cell)
+                slices_[g][cell] = std::clamp(words[sliceOffset + g * cells + cell], 0, 127);
         const auto* patch = words + voiceOffset + (g * engineCount + group.model) * voiceWords;
         std::copy_n(patch, voiceWords, group.patch.begin());
         group.synthesis = static_cast<Synthesis>(std::clamp(words[synthesisOffset + g], 0, 2));
@@ -292,9 +398,38 @@ void Engine::configure(const int* words) {
             std::copy_n(tone, synthesisWords, group.tone.begin());
         }
         prepareVoice(group);
-        group.gain = std::clamp(data[1], 0, 100) / 100.f;
-        group.pan = (std::clamp(words[panOffset + g], -100, 100) + 100) / 200.f;
+        levelsAndPans[2 * g] = data[1];
+        levelsAndPans[2 * g + 1] = words[panOffset + g];
     }
+    configureMix(levelsAndPans.data(), words + mixFxOffset);
+}
+
+void Engine::configureMixer(const int* words) { configureMix(words, words + 2 * groups); }
+
+void Engine::configureMix(const int* levelsAndPans, const int* effects) {
+    mixSends_ = false;
+    for (int g = 0; g < groups; ++g) {
+        auto& group = group_[g];
+        group.gain = std::clamp(levelsAndPans[2 * g], 0, 100) / 100.f;
+        group.pan = (std::clamp(levelsAndPans[2 * g + 1], -100, 100) + 100) / 200.f;
+        std::array<float, fxBusses> targets {};
+        for (int bus = 0; bus < fxBusses; ++bus) {
+            float amount = .01f * std::clamp(effects[g * fxBusses + bus], 0, 100);
+            targets[bus] = amount * amount;
+            mixSends_ |= targets[bus] > 0 || group.sends[bus] > 0;
+        }
+        if (!mixerReady_) {
+            group.sends = targets;
+            group.sendFrames = 0;
+        } else if (group.sendTargets != targets) {
+            group.sendFrames = std::max(1, rate_ / 200);
+            for (int bus = 0; bus < fxBusses; ++bus)
+                group.sendDeltas[bus] = (targets[bus] - group.sends[bus]) / group.sendFrames;
+        }
+        group.sendTargets = targets;
+    }
+    mixFx_.configure(effects + groups * fxBusses);
+    priorityDuck_.configure(effects + groups * fxBusses + fxControls);
     updateMixTargets();
     mixerReady_ = true;
 }
@@ -331,7 +466,8 @@ void Engine::updateMixTargets() {
     for (int g = 0; g < groups; ++g)
         if (group_[g].output & 1) internal |= 1 << g;
     int solos = soloedGroups_ & internal;
-    int audible = (solos ? solos : internal) & ~mutedGroups_;
+    auto* kit = songKit();
+    int audible = (solos ? solos : internal) & ~(kit ? kit->mutes : mutedGroups_);
     for (int g = 0; g < groups; ++g) {
         auto& group = group_[g];
         float gain = audible & (1 << g) ? group.gain : 0.f;
@@ -353,10 +489,11 @@ void Engine::updateMixTargets() {
 void Engine::reset() {
     tick_ = -1;
     phase_ = 0;
+    loadAt_ = 0;
     seed_ = 0xf67c924bu;
     songRow_ = queuedRow_ = -1;
     songFinished_ = false;
-    rowStart_ = rowEnd_ = warpStart_ = 0;
+    rowStart_ = rowEnd_ = warpStart_ = loopAt_ = 0;
     warp_ = !song_ && !patternWarp_.empty() ? &patternWarp_ : nullptr;
     bypassHeads_ = song_ ? 0 : patternBypassHeads_;
     localHeadMask_ = 0;
@@ -390,6 +527,7 @@ bool Engine::advanceSong() {
         next = queuedRow_;
         queuedRow_ = -1;
     } else if (nextTick < rowEnd_) {
+        if (loopAt_ && nextTick >= loopAt_) restoreLoopStart(nextTick);
         return true;
     }
     if (next >= int(song_->rows.size())) {
@@ -402,29 +540,119 @@ bool Engine::advanceSong() {
     }
     songRow_ = next;
     const auto& row = song_->rows[next];
-    rowStart_ = nextTick;
+    rowStart_ = warpStart_ = nextTick;
     rowEnd_ = nextTick + row.ticks;
+    loopAt_ = 0;
     int previousBpm = bpm_;
     configureSongRow();
     // Carry the fraction of an audio frame that crossed the boundary.
     if (bpm_ != previousBpm) phase_ = phase_ * bpm_ / previousBpm;
-    resetHeads();
+    if (row.loopTicks && !song_->loopStarts.empty()) restoreLoopStart(nextTick);
+    else resetHeads();
     return true;
 }
 
 void Engine::configureSongRow() {
     const auto& row = song_->rows[songRow_];
+    auto* kit = songKit();
+    if (kit) mixerReady_ = false;
+    for (int g = 0; g < groups; ++g) {
+        int slot = kit ? kit->samples[g] : -1;
+        bindSample(g, kit ? (slot < 0 ? nullptr : song_->samples[slot].get()) : workingSamples_[g]);
+    }
     configure(song_->patterns[row.pattern].data());
     if (row.bpm) bpm_ = std::clamp(row.bpm, minBpm, maxBpm);
-    warp_ = row.warp < 0 ? nullptr : &song_->warpOffsets[row.warp];
-    warpStart_ = rowStart_;
+    mixFx_.setTempo(bpm_);
+    setRowWarps(*song_, row);
+}
+
+void Engine::setRowWarps(const Song& song, const Song::Row& row) {
+    warp_ = row.warp < 0 ? nullptr : &song.warpOffsets[row.warp];
     bypassHeads_ = row.bypassHeads;
     localHeadMask_ = 0;
     for (int g = 0; g < groups; ++g) {
         int index = row.headWarps[g];
-        headClocks_[g].offsets = index < 0 ? nullptr : &song_->warpOffsets[index];
+        headClocks_[g].offsets = index < 0 ? nullptr : &song.warpOffsets[index];
         if (headClocks_[g].offsets) localHeadMask_ |= 1 << g;
     }
+}
+
+void Engine::restoreLoopStart(int64_t boundary) {
+    const auto& row = song_->rows[songRow_];
+    const auto& start = song_->loopStarts[songRow_];
+    loopAt_ = boundary + row.loopTicks;
+    warpStart_ = boundary - row.loopIn;
+    const int64_t shift = warpStart_ * clockOne;
+    for (int g = 0; g < groups; ++g) {
+        auto& clock = headClocks_[g];
+        clock.tick = start.clocks[g].tick;
+        clock.origin = start.clocks[g].origin + shift;
+        clock.due = start.clocks[g].due + shift;
+        for (int p = 0; p < planes; ++p) {
+            auto& head = heads_[p][g];
+            const auto& cursor = start.heads[p][g];
+            head.index = cursor.index;
+            head.direction = cursor.direction;
+            head.remaining = cursor.remaining;
+            head.fresh = cursor.fresh;
+        }
+    }
+    contacts_ = start.contacts;
+    flashes_ = {};
+    repeat_ = {};
+}
+
+void Engine::prepareSongLoops(Song& song, int rate) {
+    if (std::none_of(song.rows.begin(), song.rows.end(), [](const auto& row) { return row.loopTicks > 0; })) return;
+    Engine seeker(std::clamp(rate, 8000, 192000));
+    song.loopStarts.resize(song.rows.size());
+    for (size_t i = 0; i < song.rows.size(); ++i) {
+        const auto& row = song.rows[i];
+        if (!row.loopTicks) continue;
+        seeker.reset();
+        seeker.configure(song.patterns[row.pattern].data());
+        if (row.bpm) seeker.bpm_ = row.bpm;
+        seeker.setRowWarps(song, row);
+        seeker.resetHeads();
+        seeker.seekHeads(row.loopIn);
+        auto& start = song.loopStarts[i];
+        start.contacts = seeker.contacts_;
+        for (int g = 0; g < groups; ++g) {
+            const auto& clock = seeker.headClocks_[g];
+            start.clocks[g] = {clock.tick, clock.origin, clock.due};
+            for (int p = 0; p < planes; ++p) {
+                const auto& head = seeker.heads_[p][g];
+                start.heads[p][g] = {head.index, head.direction, head.remaining, head.fresh};
+            }
+        }
+    }
+}
+
+void Engine::seekHeads(int end) {
+    // Walk just the timing events before IN using the playhead scheduler.
+    // No voices, repeats or MIDI are created for the skipped section.
+    MidiBlock unused;
+    const int timed = localHeadMask_ | bypassHeads_;
+    const int64_t increment = int64_t(bpm_) * ppqn * clockOne;
+    while (tick_ < end) {
+        bool shared = tick_ < 0 || phase_ >= tickThreshold_;
+        if (shared) {
+            if (tick_ >= 0) phase_ -= tickThreshold_;
+            if (++tick_ == end) return;
+            refreshTickThreshold();
+        }
+        scheduleHeads(shared, 0, 0, unused, true);
+        int64_t next = tickThreshold_;
+        for (int g = 0; g < groups; ++g)
+            if (timed & (1 << g)) next = std::min(next, headPhase(g));
+        phase_ += std::max<int64_t>(1, (next - phase_ + increment - 1) / increment) * increment;
+    }
+}
+
+const Song::Kit* Engine::songKit() const {
+    if (!song_ || songRow_ < 0 || song_->kits.empty()) return nullptr;
+    const auto& kit = song_->kits[song_->rows[songRow_].pattern];
+    return kit.mutes < 0 ? nullptr : &kit;
 }
 
 void Engine::refreshTickThreshold() {
@@ -466,39 +694,41 @@ uint32_t Engine::random(uint32_t& seed) {
     return seed;
 }
 
-void Engine::scheduleHeads(bool sharedTick, int pads, int offset, MidiBlock& midi) {
+int64_t Engine::headPhase(int group) const {
+    const int64_t due = headClocks_[group].due;
+    if (bypassHeads_ & (1 << group))
+        return std::max<int64_t>(0, due - linearTickStart_) * rate_ * 60;
+    const int64_t fraction = due - tick_ * clockOne;
+    if (fraction >= clockOne) return tickThreshold_;
+    const int64_t phase = std::max<int64_t>(0, fraction);
+    return tickThreshold_ / clockOne * phase + (tickThreshold_ % clockOne) * phase / clockOne;
+}
+
+void Engine::scheduleHeads(bool sharedTick, int pads, int offset, MidiBlock& midi, bool positionOnly) {
     const int timedHeads = localHeadMask_ | bypassHeads_;
     int advance = sharedTick ? ((1 << groups) - 1) & ~timedHeads : 0;
     if (!timedHeads) {
-        if (advance || pads) step(advance, pads, offset, midi);
+        if (advance || pads) step(advance, pads, offset, midi, positionOnly);
         return;
     }
     const int64_t current = tick_ * clockOne;
-    const int64_t linearNow = bypassHeads_ ? linearTickStart_ + phase_ / (int64_t(rate_) * 60) : 0;
     for (;;) {
         for (int g = 0; g < groups; ++g) {
             if (!(timedHeads & (1 << g))) continue;
             auto& clock = headClocks_[g];
             bool bypass = (bypassHeads_ & (1 << g)) != 0;
-            if (bypass) {
-                if (clock.due > linearNow) continue;
-            } else {
-                if (clock.due >= current + clockOne) continue;
-                int64_t fraction = std::max<int64_t>(0, clock.due - current);
-                int64_t threshold = tickThreshold_ / clockOne * fraction
-                    + (tickThreshold_ % clockOne) * fraction / clockOne;
-                if (phase_ < threshold) continue;
-            }
+            if (!bypass && clock.due >= current + clockOne) continue;
+            if (phase_ < headPhase(g)) continue;
             advance |= 1 << g;
             clock.due = clock.origin + warpTime(bypass ? nullptr : clock.offsets, ++clock.tick * clockOne);
         }
         if (!advance && !pads) break;
-        step(advance, pads, offset, midi);
+        step(advance, pads, offset, midi, positionOnly);
         advance = pads = 0;
     }
 }
 
-void Engine::step(int groupsToAdvance, int pads, int offset, MidiBlock& midi) {
+void Engine::step(int groupsToAdvance, int pads, int offset, MidiBlock& midi, bool positionOnly) {
     int triggered = pads;
     for (int p = 0; p < planes; ++p) {
         std::bitset<cells> seen, contact;
@@ -521,8 +751,9 @@ void Engine::step(int groupsToAdvance, int pads, int offset, MidiBlock& midi) {
             flashes_[p][cell] = frame_ + rate_ / 5;
         }
     }
-    for (int g = 0; g < groups; ++g)
-        if (triggered & (1 << g)) hit(g, offset, midi, pads & (1 << g));
+    if (!positionOnly)
+        for (int g = 0; g < groups; ++g)
+            if (triggered & (1 << g)) hit(g, offset, midi, pads & (1 << g));
 }
 
 void Engine::hit(int g, int offset, MidiBlock& midi, bool manual, int previewCell) {
@@ -658,7 +889,8 @@ void Engine::startVoice(Voice& voice, const Group& config, const Strike& strike,
     int slice = addressed ? strike.slice : drum ? 0 : (note - 48 + 64 * count) % count;
     voice.start = marked ? cuts[slice] : length * slice / count;
     voice.end = marked ? (slice + 1 < count ? cuts[slice + 1] : length) : length * (slice + 1) / count;
-    if (config.model == sliceModel && cueEnd > 0) voice.end = std::min(cueEnd, length);
+    if (config.model == sliceModel && cueEnd > 0) voice.end = voice.sample->frameAt(cueEnd);
+    if (voice.end <= voice.start) { voice.level = 0; return; }
     if (config.model == sliceModel && config.mode == 0) ratio = 1.f;
     bool reverse = strike.fx == 1;
     voice.position = reverse ? voice.end - 1 : voice.start;
@@ -675,14 +907,19 @@ std::array<float, 2> Engine::sound(Voice& v) {
     std::array<float, 2> signal;
     if (v.sample) {
         if (v.position < v.start || v.position >= v.end) { v.lastAmp = v.level = 0; return {}; }
-        int i = int(v.position), next = std::min(i + 1, v.end - 1);
-        float f = float(v.position - i);
+        int i = int(v.position);
         float end = float(v.speed > 0 ? v.end - v.position : v.position - v.start + 1);
         float fade = std::min(1.f, end / (v.edgeFade * float(std::abs(v.speed))));
         const auto& pcm = v.sample->stereo;
+        if (v.speed == 1.0 || v.speed == -1.0) {
+            signal = {pcm[2 * i] * (1.f / 32768.f), pcm[2 * i + 1] * (1.f / 32768.f)};
+        } else {
+            int next = std::min(i + 1, v.end - 1);
+            float f = float(v.position - i);
+            signal = {(pcm[2 * i] + f * (pcm[2 * next] - pcm[2 * i])) * (1.f / 32768.f),
+                      (pcm[2 * i + 1] + f * (pcm[2 * next + 1] - pcm[2 * i + 1])) * (1.f / 32768.f)};
+        }
         v.position += v.speed;
-        signal = {float(pcm[2 * i] + f * (pcm[2 * next] - pcm[2 * i])) / 32768.f,
-                  float(pcm[2 * i + 1] + f * (pcm[2 * next + 1] - pcm[2 * i + 1])) / 32768.f};
         amplitude *= fade;
     } else {
         float mono;
@@ -807,6 +1044,10 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
                     int64_t* display, MidiBlock& midi, int preview, int queue) {
     midi.count = 0;
     if (rewind) reset();
+    if (!playing && pendingLoad_ && !song_) {
+        if (pendingLoad_->restartPaths) reset();
+        applyWorkingLoad(tick_ + 1);
+    }
     if (song_ && queue > 0 && queue <= int(song_->rows.size())) {
         queuedRow_ = queue - 1;
         queueAt_ = tick_ < 0 ? 0 : (tick_ / (4 * ppqn) + 1) * (4 * ppqn);
@@ -816,11 +1057,15 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
         hit((preview - 1) / cells, 0, midi, true, (preview - 1) % cells);
     if (preview > groups * cells && preview <= groups * (cells + 1))
         fire(preview - groups * cells - 1, {48, 112, 0}, 0, midi);
+    float peak = 0, energy = 0;
+    mixFx_.beginBlock();
+    if (playing) checkFrames_ = 0;
     for (int i = 0; i < frames; ++i, ++frame_) {
         if (playing && (tick_ < 0 || phase_ >= tickThreshold_)) {
             do {
                 if (tick_ >= 0) phase_ -= tickThreshold_;
                 if (song_ && !advanceSong()) { playing = false; break; }
+                if (pendingLoad_ && tick_ + 1 >= loadAt_) applyWorkingLoad(tick_ + 1);
                 ++tick_;
                 refreshTickThreshold();
                 scheduleHeads(true, pads, i, midi);
@@ -834,6 +1079,9 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
         pads = 0;
         if (playing) phase_ += int64_t(bpm_) * ppqn * clockOne;
         float left = 0, right = 0;
+        MixFx::Sends sends {};
+        std::array<MixFx::Stereo, groups> strips {};
+        const bool ducking = priorityDuck_.running();
         for (int g = 0; g < groups; ++g) {
             for (auto& repeat : repeat_[g]) {
                 if (repeat.frame && repeat.frame <= frame_) {
@@ -847,19 +1095,78 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
                 mix.left = mix.mixFrames ? mix.left + mix.deltaLeft : mix.targetLeft;
                 mix.right = mix.mixFrames ? mix.right + mix.deltaRight : mix.targetRight;
             }
+            auto& lane = strips[g];
             for (auto& voice : voices_[g]) {
                 auto sample = sound(voice);
-                left += sample[0] * mix.left;
-                right += sample[1] * mix.right;
+                float l = sample[0] * mix.left, r = sample[1] * mix.right;
+                left += l;
+                right += r;
+                if (mixSends_ || ducking) { lane[0] += l; lane[1] += r; }
             }
+            if (mixSends_) {
+                if (mix.sendFrames > 0) {
+                    --mix.sendFrames;
+                    for (int bus = 0; bus < fxBusses; ++bus)
+                        mix.sends[bus] = mix.sendFrames ? mix.sends[bus] + mix.sendDeltas[bus] : mix.sendTargets[bus];
+                }
+            }
+        }
+        if (ducking) {
+            priorityDuck_.process(strips);
+            for (int g = 0; g < groups; ++g) {
+                const float change = priorityDuck_.gain(g) - 1.f;
+                left += strips[g][0] * change;
+                right += strips[g][1] * change;
+            }
+        }
+        if (mixSends_) {
+            for (int g = 0; g < groups; ++g) {
+                const float gain = ducking ? priorityDuck_.sendGain(g) : 1.f;
+                for (int bus = 0; bus < fxBusses; ++bus) {
+                    sends[bus][0] += strips[g][0] * group_[g].sends[bus] * gain;
+                    sends[bus][1] += strips[g][1] * group_[g].sends[bus] * gain;
+                }
+            }
+        }
+        if (mixSends_ || mixFx_.ringing()) {
+            const auto wet = mixFx_.process(sends);
+            left += wet[0];
+            right += wet[1];
+        }
+        if (loadFadeFrame_ < loadFadeLength_) {
+            const auto& tail = loadFade_[loadFadeFrame_++];
+            left += tail[0];
+            right += tail[1];
         }
         auto audition = sound(slicePreview_);
         auto preset = sound(presetPreview_);
         left += audition[0] + preset[0];
         right += audition[1] + preset[1];
-        stereo[i * 2] = int16_t(std::clamp(left, -1.f, 1.f) * 32767.f);
-        stereo[i * 2 + 1] = int16_t(std::clamp(right, -1.f, 1.f) * 32767.f);
+        outputGain_ += (outputTarget_ - outputGain_) * outputSlew_;
+        left *= outputGain_;
+        right *= outputGain_;
+        float level = std::max(std::abs(left), std::abs(right));
+        float limit = level > outputCeiling ? outputCeiling / level : 1.f;
+        limiter_ = std::min(limit, limiter_ + (1.f - limiter_) * limiterRelease_);
+        left *= limiter_;
+        right *= limiter_;
+        if (checkFrames_ > 0) {
+            int age = rate_ - checkFrames_;
+            int fadeFrames = std::max(1, rate_ / 100);
+            float fade = std::min(1.f, float(std::min(age, checkFrames_)) / fadeFrames);
+            float tone = referencePeak * fade * sine(age * 1000.f / rate_);
+            left = checkChannels_ & 1 ? tone : 0;
+            right = checkChannels_ & 2 ? tone : 0;
+            --checkFrames_;
+        }
+        peak = std::max(peak, std::max(std::abs(left), std::abs(right)));
+        energy += left * left + right * right;
+        stereo[i * 2] = int16_t(left * 32767.f);
+        stereo[i * 2 + 1] = int16_t(right * 32767.f);
     }
+    float decay = std::exp(-4.f * frames / rate_);
+    outputPeak_ = std::max(peak, outputPeak_ * decay);
+    if (frames > 0) outputPower_ += (energy / (2 * frames) - outputPower_) * (1.f - decay);
     describe(display, playing);
 }
 
@@ -886,6 +1193,9 @@ void Engine::describe(int64_t* display, bool playing) const {
         display[1 + displayStride * planes + g] = hits_[g] > frame_;
     display[displaySong] = song_ ? (int64_t(song_->token) << 24) | (int(songFinished_) << 16)
         | ((queuedRow_ + 1) << 8) | (songRow_ + 1) : 0;
-    display[displayWarp] = songRow_ >= 0 ? tick_ - rowStart_ : -1;
+    display[displayWarp] = songRow_ >= 0 ? tick_ - warpStart_ : -1;
+    display[displayPeak] = int(outputPeak_ * 32767.f);
+    display[displayRms] = int(std::sqrt(outputPower_) * 32767.f);
+    display[displayDuck] = priorityDuck_.reductionTenths();
 }
 }

@@ -124,6 +124,434 @@ void presetAudition() {
     check(!f.audible(), "replacing a WAV clears its preview voice");
 }
 
+void masterOutput() {
+    auto prepare = [](Fixture& f, int amplitude, float gain) {
+        f.group(0, 0) = 6;
+        f.group(0, 2) = 3;
+        f.cell(1, 0) = 127;
+        f.apply();
+        auto* sample = new trkr::Sample {Fixture::rate, std::vector<int16_t>(4096)};
+        for (size_t i = 0; i < sample->stereo.size(); i += 2) {
+            sample->stereo[i] = amplitude;
+            sample->stereo[i + 1] = amplitude / 2;
+        }
+        f.engine.swapSample(0, sample);
+        f.engine.setOutputGain(gain);
+        f.render(512, false, 1);
+    };
+    Fixture unity, boosted;
+    prepare(unity, 4096, 1.f);
+    prepare(boosted, 4096, 4.f);
+    check(unity.pcm[1022] > 0 && boosted.pcm[1022] >= 4 * unity.pcm[1022] - 3
+            && boosted.pcm[1022] <= 4 * unity.pcm[1022] + 4,
+        "master gain raises both channels without changing the voice");
+    check(unity.midi.count == 1 && boosted.midi.count == 1
+            && unity.midi.hits[0].velocity == boosted.midi.hits[0].velocity,
+        "master gain leaves MIDI velocity alone");
+
+    Fixture hot;
+    prepare(hot, 32766, 8.f);
+    check(hot.pcm[1022] >= 29'200 && hot.pcm[1022] <= 29'205
+            && std::abs(hot.pcm[1022] - 2 * hot.pcm[1023]) <= 1
+            && hot.display[trkr::displayPeak] == hot.pcm[1022],
+        "the linked limiter caps peaks near -1 dBFS while preserving stereo balance");
+
+    Fixture slice;
+    slice.engine.reopen(48000);
+    auto* source = new trkr::Sample {48000, std::vector<int16_t>(400), {}, 96000, 400};
+    std::fill(source->stereo.begin() + 80, source->stereo.begin() + 240, 14000);
+    slice.engine.swapSample(0, source);
+    slice.engine.previewSlice(0, 80, 240);
+    slice.render(100, false);
+    check(slice.audible() && slice.pcm.back() == 0,
+        "slice audition remaps original-file frame coordinates to the prepared sample");
+
+    Fixture reference;
+    reference.engine.reopen(48'000);
+    reference.engine.setOutputGain(8.f);
+    reference.engine.checkOutput(1);
+    reference.render(24'000, false);
+    check(reference.display[trkr::displayPeak] >= 4120 && reference.display[trkr::displayPeak] <= 4126,
+        "output check sends a fixed -18 dBFS peak regardless of master level");
+    check(reference.display[trkr::displayRms] >= 1850 && reference.display[trkr::displayRms] <= 2000
+            && reference.pcm[1] == 0 && reference.midi.count == 0,
+        "one-channel reference meters stereo RMS with the opposite channel silent");
+    reference.engine.checkOutput(3);
+    reference.render(48'000, false);
+    check(reference.pcm[400] == reference.pcm[401] && reference.pcm[400] != 0
+            && reference.display[trkr::displayRms] > 2750,
+        "both-channel reference is in phase");
+    reference.render(192, false);
+    check(!reference.audible(), "the output check ends automatically");
+}
+
+void mixerSends() {
+    using namespace trkr;
+    auto prepare = [](Fixture& fixture, FxBus bus, bool send) {
+        fixture.group(0, 0) = 6;
+        fixture.group(0, 2) = 3;
+        fixture.settings[panOffset] = -100;
+        fixture.settings[mixFxOffset + bus] = send ? 100 : 0;
+        fixture.settings[fxControlOffset + DelayDivision] = 2;
+        fixture.settings[fxControlOffset + DelayReturn] = 100;
+        fixture.settings[fxControlOffset + ReverbType] = 1;
+        fixture.settings[fxControlOffset + ReverbDecay] = 15;
+        fixture.settings[fxControlOffset + ReverbReturn] = 100;
+        fixture.settings[fxControlOffset + BusDrive] = 70;
+        fixture.settings[fxControlOffset + BusReturn] = 100;
+        auto* source = new Sample {Fixture::rate, std::vector<int16_t>(256, 9000)};
+        fixture.engine.swapSample(0, source);
+        fixture.apply();
+    };
+    Fixture dry, echo, muted, solo, midi;
+    prepare(dry, Delay, false);
+    for (auto* f : {&echo, &muted, &solo, &midi}) prepare(*f, Delay, true);
+    muted.engine.setMixer(1, 0);
+    solo.engine.setMixer(0, 2);
+    midi.group(0, 2) = 2;
+    midi.apply();
+    for (auto* f : {&dry, &echo, &muted, &solo, &midi}) {
+        f->render(64, false);
+        f->render(2300, false, 1);
+    }
+    check(dry.pcm == echo.pcm && dry.audible(), "a tempo delay sends dry immediately and repeats later");
+    check(!muted.audible() && !solo.audible() && !midi.audible() && midi.midi.count == 1,
+        "mute, other solos and MIDI-only routing do not feed the delay");
+    echo.engine.setMixer(1, 0);
+    for (auto* f : {&dry, &echo, &muted, &solo, &midi}) f->render(1000, false);
+    check(echo.audible() && !dry.audible() && !muted.audible() && !solo.audible() && !midi.audible(),
+        "a delay tail survives muting its head");
+    auto first = std::find_if(echo.pcm.begin(), echo.pcm.end(), [](int16_t v) { return v != 0; });
+    check(first != echo.pcm.end() && first - echo.pcm.begin() >= 2 * (2880 - 2300)
+        && first - echo.pcm.begin() <= 2 * (2880 - 2300 + 8), "the eighth-note delay follows BPM");
+
+    Fixture room, bus;
+    prepare(room, Reverb, true);
+    prepare(bus, DrumBus, true);
+    for (auto* f : {&room, &bus}) f->render(1200, false, 1);
+    dry.render(1200, false, 1);
+    check(room.pcm != dry.pcm && bus.pcm != dry.pcm, "reverb and drum bus add parallel returns");
+    room.render(4800, false);
+    check(room.audible(), "reverb tails continue while the sequencer is stopped");
+    bus.settings[fxControlOffset + BusReturn] = 0;
+    bus.apply();
+    bus.render(2400, false);
+    bus.render(1200, false, 1);
+    check(bus.pcm == dry.pcm, "a zero drum bus return leaves the dry mix");
+}
+
+void workingLoads() {
+    using namespace trkr;
+    Fixture f;
+    f.group(0, 0) = 6;
+    f.group(0, 2) = 3;
+    f.group(0, 4) = 2;
+    f.patch(0, 6, DrumNote) = 36;
+    f.path(0, 0, 96, {4, 5, 6});
+    f.cell(2, 1) = 0;
+    f.settings[straightOffset] = 0;
+    f.apply();
+    auto wave = [](int16_t value) {
+        return std::make_unique<Sample>(Sample {Fixture::rate, std::vector<int16_t>(20'000, value)});
+    };
+    auto original = wave(8500);
+    Sample* originalAddress = original.get();
+    f.engine.swapSample(0, original.release());
+    f.tick(290);
+    check(f.position(0, 0) == 4, "the original three-step path is still running");
+    auto kit = std::make_unique<WorkingLoad>();
+    kit->settings = f.settings;
+    kit->settings[headOffset + 2] = 99;
+    kit->settings[0] = 200;
+    kit->settings[voiceOffset + 6 * voiceWords + DrumNote] = 41;
+    kit->samples[0] = wave(-9000);
+    kit->replacements = 1;
+    f.engine.queueWorkingLoad(kit.release());
+    f.tick(383);
+    check(f.engine.takeWorkingLoad() == nullptr && f.position(0, 0) == 4,
+        "a requested kit stays pending until the downbeat");
+    f.tick(384);
+    std::unique_ptr<WorkingLoad> appliedKit(f.engine.takeWorkingLoad());
+    check(appliedKit && appliedKit->samples[0].get() == originalAddress,
+        "the new sample is installed at the downbeat and the old sample is retired safely");
+    check(f.position(0, 0) == 5 && (f.display[0] & 0xffffffff) == 385,
+        "a live kit load keeps path positions and the global clock running");
+    check(f.midi.count > 0 && f.midi.hits[f.midi.count - 1].note == 41,
+        "the first MIDI strike at the switch uses the new kit");
+    f.render(64);
+    check(f.pcm[60] < 0, "the downbeat uses the newly loaded WAV");
+
+    auto pending = std::make_unique<WorkingLoad>();
+    pending->settings = f.settings;
+    f.engine.queueWorkingLoad(pending.release());
+    auto pattern = std::make_unique<WorkingLoad>();
+    pattern->settings = f.settings;
+    int h = headOffset;
+    pattern->settings[h] = 2;
+    pattern->settings[h + 2] = 31;
+    pattern->settings[h + 4] = 32;
+    pattern->restartPaths = true;
+    auto* queued = pattern.get();
+    std::unique_ptr<WorkingLoad> canceled(f.engine.queueWorkingLoad(pattern.release()));
+    check(bool(canceled), "a second load replaces a queued load before its downbeat");
+    f.tick(767);
+    check(f.engine.takeWorkingLoad() == nullptr, "the new pattern waits through the preceding bar");
+    f.tick(768);
+    std::unique_ptr<WorkingLoad> appliedPattern(f.engine.takeWorkingLoad());
+    check(appliedPattern.get() == queued && f.position(0, 0) == 31 && (f.display[0] & 0xffffffff) == 769,
+        "a pattern starts its saved path at the next downbeat without rewinding the clock");
+
+    auto stopped = std::make_unique<WorkingLoad>();
+    stopped->settings = f.settings;
+    stopped->restartPaths = true;
+    f.engine.queueWorkingLoad(stopped.release());
+    f.render(1, false);
+    std::unique_ptr<WorkingLoad> appliedPaused(f.engine.takeWorkingLoad());
+    check(appliedPaused && (f.display[0] & 0xffffffff) == 0, "paused pattern loads are immediate and rewind");
+}
+
+void songLoopSections() {
+    using namespace trkr;
+    Fixture straight, loop;
+    straight.path(0, 0, 24, {0, 1, 2, 3, 4, 5, 6, 7});
+    straight.path(0, 1, 40, {2, 5, 4, 6, 0, 3});
+    straight.path(1, 1, 31, {4, 1, 2, 3, 0});
+    straight.settings[straightOffset] = 1;
+    straight.settings[1] = 3;
+    loop.settings = straight.settings;
+    auto make = [&](bool excerpt) {
+        std::vector<int> warp(97);
+        for (int i = 0; i < 96; ++i)
+            warp[i + 1] = warp[i] + (i < 48 ? clockOne * 3 / 4 : clockOne * 5 / 4);
+        Song::Row first {0, 4 * ppqn, 100, 0};
+        first.headWarps[0] = 1;
+        first.bypassHeads = 2;
+        if (excerpt) {
+            first.loopIn = 4 * stepTicks;
+            first.loopTicks = 3 * stepTicks;
+        }
+        auto* song = new Song {{straight.settings}, {first, {0, ppqn}}, 71, false, {warp, warp}};
+        Engine::prepareSongLoops(*song, Fixture::rate);
+        return song;
+    };
+    straight.engine.swapSong(make(false));
+    loop.engine.swapSong(make(true));
+
+    auto observe = [](Fixture& f, int tick) {
+        int frames = 0;
+        while ((f.display[0] & 0xffffffff) < tick + 1 && frames++ < 50'000) f.render(1);
+        check((f.display[0] & 0xffffffff) == tick + 1, "song tick remains reachable");
+        std::array<int, planes * groups> cells {};
+        for (int p = 0; p < planes; ++p)
+            for (int g = 0; g < groups; ++g) cells[p * groups + g] = f.position(p, g);
+        return cells;
+    };
+    for (int local = 0; local < 3 * stepTicks; ++local) {
+        auto expected = observe(straight, 4 * stepTicks + local);
+        check(observe(loop, local) == expected,
+            "loop IN finds the same head positions as the uninterrupted pattern, including warp and bypass");
+        check(loop.display[displayWarp] == 4 * stepTicks + local, "UI reports the source position within the loop");
+    }
+    auto restart = observe(loop, 3 * stepTicks);
+    Fixture fresh;
+    fresh.settings = loop.settings;
+    fresh.engine.swapSong(make(true));
+    check(restart == observe(fresh, 0), "all head positions return to IN at OUT inclusive");
+    observe(loop, 4 * ppqn - 1);
+    check((loop.display[displaySong] & 255) == 1, "the loop leaves row duration intact");
+    observe(loop, 4 * ppqn);
+    check((loop.display[displaySong] & 255) == 2 && loop.display[displayWarp] == 0,
+        "the next row starts at its own pattern origin");
+}
+
+void priorityDuck() {
+    using namespace trkr;
+    PriorityDuck duck;
+    duck.prepare(48'000);
+    std::array<int, PriorityDuck::controls> controls {1, 12, -30, 1, 40, 100, 20, 6, 1};
+    duck.configure(controls.data());
+    std::array<PriorityDuck::Stereo, groups> strips {};
+    auto signal = [&](int frames) {
+        for (int i = 0; i < frames; ++i) {
+            strips[0][0] = i & 1 ? .45f : -.45f;
+            duck.process(strips);
+        }
+    };
+    signal(4800);
+    check(duck.gain(0) == 1.f && std::abs(duck.gain(1) - .2512f) < .001f
+        && duck.gain(1) == duck.gain(2) && duck.gain(1) == duck.gain(3)
+        && duck.reductionTenths() == 120, "priority leaves its key clean and caps the other three heads at the depth");
+    check(std::abs(duck.sendGain(1) - duck.gain(1)) < .001f, "Dry + Sends follows the ducked gain");
+
+    controls[PriorityDuck::Route] = 0;
+    duck.configure(controls.data());
+    signal(6000);
+    check(duck.gain(1) < .26f && duck.sendGain(1) > .999f, "Dry routing leaves future sends at unity");
+
+    controls[PriorityDuck::Threshold] = 0;
+    duck.configure(controls.data());
+    signal(1440);
+    check(duck.reductionTenths() == 120, "Hold keeps reduction after crossing below threshold");
+    signal(12'000);
+    check(duck.gain(1) > .85f && duck.gain(1) < 1.f, "Release restores gain gradually");
+
+    controls[PriorityDuck::Key] = 2;
+    controls[PriorityDuck::Threshold] = -30;
+    duck.configure(controls.data());
+    signal(96'000);
+    check(duck.gain(0) == 1.f && duck.gain(1) == 1.f && duck.reductionTenths() == 0,
+        "changing the key discards the previous detector history");
+    controls[PriorityDuck::Depth] = 0;
+    duck.configure(controls.data());
+    check(!duck.running(), "zero depth sleeps after release");
+}
+
+void priorityDuckRouting() {
+    using namespace trkr;
+    auto prepare = [](Fixture& f, int depth, bool sendFollowsDuck, bool muteKey = false) {
+        for (int g = 0; g < 2; ++g) {
+            f.group(g, 0) = 6;
+            f.group(g, 2) = 3;
+            f.group(g, 4) = 2;
+            f.settings[panOffset + g] = g == 0 ? -100 : 100;
+            auto* wav = new Sample {Fixture::rate, std::vector<int16_t>(2600, 18000)};
+            if (g == 0)
+                for (int i = 0; i < 1300; ++i) {
+                    wav->stereo[2 * i] = int16_t(22000.f * std::sin(6.2831853f * i / 16));
+                    wav->stereo[2 * i + 1] = 0;
+                }
+            f.engine.swapSample(g, wav);
+        }
+        f.settings[mixFxOffset + fxBusses + Delay] = 100;
+        f.settings[fxControlOffset + DelayDivision] = 2;
+        f.settings[fxControlOffset + DelayReturn] = 100;
+        const std::array<int, PriorityDuck::controls> duck {1, depth, -45, 1, 0, 40, 20, 0, sendFollowsDuck};
+        std::copy(duck.begin(), duck.end(), f.settings.begin() + duckOffset);
+        f.apply();
+        if (muteKey) f.engine.setMixer(1, 0);
+        f.render(64, false);
+        f.render(4000, false, 3);
+    };
+    Fixture dry, routed, bypass, muted;
+    prepare(dry, 18, false);
+    prepare(routed, 18, true);
+    prepare(bypass, 0, true);
+    prepare(muted, 18, true, true);
+    check(dry.pcm[1800] == bypass.pcm[1800], "the loud left key remains dry and unchanged");
+    check(dry.pcm[1801] > 0 && dry.pcm[1801] < bypass.pcm[1801] / 3
+        && muted.pcm[1801] == bypass.pcm[1801], "a left-only key ducks a right-only head and follows mute");
+    check(dry.pcm[7561] == bypass.pcm[7561] && routed.pcm[7561] > 0
+        && routed.pcm[7561] < dry.pcm[7561] / 3, "Dry + Sends ducks new delay input without applying gain to its tail");
+    check(dry.midi.count == bypass.midi.count && dry.midi.hits[1].velocity == bypass.midi.hits[1].velocity,
+        "audio ducking leaves the MIDI events and velocities alone");
+}
+
+void compactMixerUpdates() {
+    using namespace trkr;
+    Fixture compact, full;
+    for (Fixture* f : {&compact, &full}) {
+        f->path(0, 0, 24, {0, 1, 0, 1});
+        f->settings[0] = 100;
+        f->group(1, 0) = 1;
+        f->group(1, 2) = 3;
+        f->apply();
+        f->tick(80);
+    }
+    auto snapshot = [](const Fixture& f) {
+        std::array<int, mixerWords> words {};
+        for (int g = 0; g < groups; ++g) {
+            words[2 * g] = f.settings[groupOffset + g * groupWords + 1];
+            words[2 * g + 1] = f.settings[panOffset + g];
+        }
+        std::copy(f.settings.begin() + mixFxOffset, f.settings.end(), words.begin() + 2 * groups);
+        return words;
+    };
+    for (int edit = 0; edit < 12; ++edit) {
+        full.group(1, 1) = 50 + edit * 3;
+        full.settings[panOffset] = 50 - 9 * edit;
+        full.settings[mixFxOffset + fxBusses + Delay] = 20 + edit * 4;
+        full.settings[fxControlOffset + DelayReturn] = 62;
+        full.settings[fxControlOffset + DelayFeedback] = edit * 5;
+        full.settings[duckOffset + PriorityDuck::Key] = 1;
+        full.settings[duckOffset + PriorityDuck::Depth] = 12;
+        full.settings[duckOffset + PriorityDuck::Threshold] = -40;
+        full.settings[duckOffset + PriorityDuck::Attack] = 5;
+        full.settings[duckOffset + PriorityDuck::Release] = 90;
+        full.settings[duckOffset + PriorityDuck::Hpf] = 30;
+        full.settings[duckOffset + PriorityDuck::Route] = edit % 2;
+        const auto packed = snapshot(full);
+        compact.engine.configureMixer(packed.data());
+        full.apply();
+        compact.render(173);
+        full.render(173);
+        check(compact.pcm == full.pcm && compact.display == full.display && compact.midi.count == full.midi.count,
+            "compact mixer edits match full configuration without disturbing transport");
+    }
+}
+
+void drumBusCircuits() {
+    using namespace trkr;
+    const auto render = [](int circuit, int shape) {
+        MixFx fx;
+        constexpr int rate = 48000;
+        fx.prepare(rate);
+        std::array<int, fxControls> controls {};
+        controls[BusCircuit] = circuit;
+        controls[BusDrive] = 86;
+        controls[BusShape] = shape;
+        controls[BusReturn] = 100;
+        fx.configure(controls.data());
+        std::array<double, 3> energy {};
+        for (int i = 0; i < 9600; ++i) {
+            float phase = float(i) * 6.28318530718f * 600.f / rate;
+            MixFx::Sends input {};
+            input[DrumBus] = {.20f * std::sin(phase), .16f * std::cos(phase)};
+            auto wet = fx.process(input);
+            check(std::isfinite(wet[0]) && std::isfinite(wet[1]) && std::abs(wet[0]) < 2.f
+                && std::abs(wet[1]) < 2.f, "drum bus distortion stays finite and bounded");
+            if (i >= 4800) {
+                energy[0] += double(wet[0]) * wet[0];
+                energy[1] += wet[0] * std::sin(3.f * phase);
+                energy[2] += wet[1] * std::cos(5.f * phase);
+            }
+        }
+        return energy;
+    };
+    auto soft = render(0, 80), clip = render(1, 80), fold = render(2, 80);
+    check(std::abs(clip[1]) > 3 * std::abs(soft[1]), "Clip produces a stronger third harmonic than Soft");
+    check(std::abs(fold[2] - clip[2]) > 10 && std::abs(fold[2] - render(2, 0)[2]) > 10,
+        "Fold and its Shape control create distinct harmonic content");
+}
+
+void songKits() {
+    Fixture f;
+    f.group(0, 0) = 6;
+    f.cell(2, 1) = 0;
+    f.apply();
+    auto wave = [](int16_t value) { return new trkr::Sample {Fixture::rate, std::vector<int16_t>(4096, value)}; };
+    auto* working = wave(6000);
+    f.engine.swapSample(0, working);
+    auto* song = new trkr::Song {{f.settings, f.settings, f.settings},
+                                {{0, 24}, {1, 24}, {2, 24}}, 20, false, {}};
+    song->samples.emplace_back(wave(10000));
+    song->samples.emplace_back(wave(-10000));
+    song->kits = {{0, {0, -1, -1, -1}}, {0, {1, -1, -1, -1}}, {1, {0, -1, -1, -1}}};
+    f.engine.swapSong(song);
+    f.render(1440);
+    check(f.pcm[100] > 0, "first row uses its own kit sample");
+    auto* replacement = wave(5000);
+    check(f.engine.swapSample(0, replacement) == working, "replacing a working WAV keeps active song samples owned by the song");
+    delete working;
+    f.render(1440);
+    check(f.pcm[100] < 0, "second row switches to its own kit sample");
+    f.render(128);
+    check(!f.audible(), "third row uses its own saved mute");
+    delete f.engine.swapSong(nullptr);
+    f.apply();
+    f.render(128, false, 1);
+    check(f.pcm[100] > 0, "song exit restores the working sample");
+}
+
 void songBpmAndWarps() {
     Fixture song;
     song.path(0, 0, 24, {0, 1, 2});
@@ -367,6 +795,15 @@ void cellModes() {
 
 int main() {
     songBpmAndWarps();
+    masterOutput();
+    mixerSends();
+    songKits();
+    songLoopSections();
+    drumBusCircuits();
+    compactMixerUpdates();
+    priorityDuck();
+    priorityDuckRouting();
+    workingLoads();
     layeredHeadWarps();
     presetAudition();
     cellModes();

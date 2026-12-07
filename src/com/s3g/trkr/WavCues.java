@@ -32,11 +32,10 @@ final class WavCues {
 
     static byte[] readBytes(InputStream source) throws IOException {
         if (source == null) throw new IOException("Cannot open source WAV");
-        final int max = 16 * 1024 * 1024;
         try (InputStream input = source; ByteArrayOutputStream buffer = new ByteArrayOutputStream()) {
             byte[] page = new byte[65536];
             for (int n; (n = input.read(page)) >= 0;) {
-                if (buffer.size() + n > max) throw new IOException("WAV is too large for the marker editor");
+                if (buffer.size() + n > Wav.MAX_FILE_BYTES) throw new IOException("WAV is too large for the marker editor");
                 buffer.write(page, 0, n);
             }
             return buffer.toByteArray();

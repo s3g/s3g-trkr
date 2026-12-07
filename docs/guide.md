@@ -209,6 +209,72 @@ Grid values use IBM Plex Mono Medium, also used in s3g Tracker. The
 top-screen title uses IBM Plex Mono Regular. The fonts ship with their
 [SIL Open Font License](../assets/fonts/OFL.txt).
 
+### Master output in 0.16.0
+
+Open **MIX → MASTER** to adjust the current output's gain in dB. Gain is
+saved separately for headphones, line out, the Audiohub, and other outputs.
+**PEAK** reads the level after the stereo limiter in dBFS. The limiter holds
+the outgoing PCM peaks near −1 dBFS.
+
+For powered speakers connected to the Thor's jack, choose **Line Out** in
+**Jack mode**. Line Out and the Audiohub start at +12 dB.
+If Android reports a dedicated line output, TRKR selects Line Out
+automatically. The manual Jack setting resets when you unplug the cable.
+
+With a compatible Novation Audiohub 2x4, TRKR can request a 96 kHz fast
+AudioTrack stream, with stereo on outputs 1 and 2. **MIX → MASTER** can
+switch the Audiohub preference to 48 kHz. TRKR uses stereo at 48 kHz if
+Android declines the fast stream.
+
+In 0.16.1 the Audiohub rate picker shows both choices and the mixer displays
+the confirmed output rate. **Output check** plays a one-second reference
+at −18 dBFS peak on the selected channels. **PEAK** and **RMS** show the
+signal TRKR sends to Android.
+
+TRKR 0.16.0 accepts mono and stereo 16-, 24-, and 32-bit PCM WAV and 32-bit
+float WAV. It prepares PCM16 at the active output rate on the file worker.
+Slice positions follow the original file's sample positions, and project
+backups retain the original WAV.
+
+### Sends and effects
+
+On **MIX**, **LEVELS** keeps the four head faders, pan, mute and solo.
+Drag the three sliders per head on **SENDS** to feed Delay, Reverb and Drum
+Bus. Each send follows the head's level, pan, mute and solo. Echoes and
+reverb tails can continue after the head is muted.
+
+**EFFECTS** edits the shared stereo returns.
+
+- **Delay** follows the current BPM and the selected note division. Feedback
+  controls the repeats, and Tone filters the repeats in the feedback loop.
+- **Reverb** has Plate and Room algorithms, with decay, pre-delay and tone.
+  It uses the reverb from s3g Thru.
+- **Drum Bus** blends a parallel processed copy of the selected heads
+  with the dry mix. Drive adds saturation. Glue applies linked dynamics.
+  Negative Room contracts the body of a hit, and positive Room lifts it.
+  Weight preserves low end, and Tone shifts the balance from dark to bright.
+  Circuit selects **SOFT** saturation, asymmetric **CLIP** or **FOLD**.
+  **SHAPE** adjusts bias and clipping in Clip and folding and stereo
+  interaction in Fold. The **Scrap Metal** factory kit uses Fold.
+
+**Priority Duck** uses one head's audio to briefly lower the other three
+heads. Choose **KEY A**, **B**, **X**, or **Y**. The stereo-linked detector
+listens after the key head's level, pan, mute and solo. **DEPTH** caps the
+reduction. **THRESHOLD**, **ATTACK**, **HOLD**, **RELEASE**, **DETECTOR HPF**,
+and **KNEE** shape the response. For kick-led ducking, start with **KEY A**,
+**6 dB** depth and **−24 dBFS** threshold.
+
+**ROUTE** controls whether the reduction applies to the dry heads alone or
+also to new Delay, Reverb, and Drum Bus sends. Existing effect tails keep
+decaying. **GAIN REDUCTION** shows the strongest current attenuation.
+**KEY OFF** and zero depth bypass ducking. Priority Duck is saved with the
+kit and opens disabled in older kits.
+
+Each **RETURN** controls the wet level. At zero the dry signal still plays.
+The returns sum into the master limiter. Send amounts and return settings
+are stored with the kit, including in saved patterns and song rows. Older
+kits load with their sends at zero.
+
 ## Patterns and songs
 
 On the **SONG** page, switch between **MANAGE**, **ARRANGE**, and **WARPS** with the
@@ -217,17 +283,49 @@ recalls a saved pattern into the working grid. **SAVE PATTERN** saves the
 working planes, paths, and timing as a new slot. **UPDATE PATTERN** writes changes to the selected slot,
 including for song rows that use it. **PATTERN TOOLS** opens rename, delete,
 and rhythm variations. The pattern bank, arrangement, and working grid
-persist on the device. Patterns share the active kit and project tempo.
+persist on the device. Patterns share the project tempo. In 0.17.0 each
+new pattern also keeps a snapshot of its kit. Older patterns use the
+working kit until you assign a kit or update the pattern. During playback,
+pattern and kit loads wait for the next bar after their WAVs are ready.
+The new pattern starts at its saved path starts on that downbeat.
+A kit-only load keeps the current paths moving. With playback paused, a
+ready load takes effect immediately.
+
+### Kits
+
+Open **SONG → MANAGE → KITS** to save the current sound setup under a
+name or load a saved kit into the working grid. Kits include the four
+engines, base sound edits, playback modes, MIDI routing, mixer levels,
+mutes, effect sends and returns, and each head's WAV and slice map. **SAVE PATTERN** and **UPDATE
+PATTERN** save the grid with the current kit.
+
+**Factory kits** offers eight starting points drawn from the FM, resonator
+and wavetable drum presets. Each kit lists its A, B, X and Y voices before
+you load it. Edit the loaded kit and use **Save kit** to name your version.
+
+Use **Assign kit to selected pattern** to replace the saved pattern's kit
+with a factory or saved kit. Choose **Current sound edits** to capture the
+working sound setup instead. The pattern's paths, table values, locks and
+warp assignments stay in the pattern. Song rows recall the kit attached
+to their pattern.
+
 
 In **ARRANGE**, use **+ ROW** to select a pattern from the bank. Tap a row to
 choose its pattern, bar span, repeats, BPM, and warp. Tap the **BPM** or
 **WARP** value to edit that field directly. Rows can set 40–240 BPM or use
 the project tempo. **MOVE ↑ / ↓** reorders the selected
-row. Each repeat continues the heads' current positions. A new row starts
-the chosen pattern at its saved path starts, even when two adjacent rows
-use the same pattern. **LOOP** controls whether the arrangement repeats.
+row. Tap **SPAN / LOOP** on a row to set **IN** and **OUT** as inclusive
+16th-note steps. For example, **5–8** repeats beat 2. The loop editor uses
+the longest rhythm head and the row's span to set its available range.
+**SPAN × REPEATS** sets the row's total duration independently of the loop.
+With row looping off, repeats continue the heads' positions and a new row
+launches its saved path starts. The **LOOP** button above the rows repeats
+the entire arrangement.
 During playback, a tap on another row queues it for the next bar. The upper
-grid follows the sounding pattern. **EXIT SONG** returns to the working grid.
+grid follows the sounding pattern. **PLAY SONG** on the screen starts
+and pauses the arrangement. **EXIT SONG** returns to the working grid.
+The hardware **START** button toggles the working pattern, including on
+the Song page before an arrangement starts.
 
 ### Timing warps
 
@@ -265,12 +363,12 @@ files are listed when USB sharing is active. **Browse device** opens
 Android's file picker.
 
 **PATTERN PACKS → Export pattern pack** writes selected patterns and their
-referenced warps to `.trkrpack`, optionally with the active kit and WAVs. **Import pattern pack**
+referenced warps to `.trkrpack`, optionally with the attached kits and WAVs. **Import pattern pack**
 adds new slots with fresh IDs. A bundled kit is applied if you choose
 **Use pack kit**. When restoring a kit, sample slots with no bundled WAV can
 be relinked in ENGINE. Both archive formats
 contain a versioned JSON manifest at `trkr.json` and optional PCM WAV files
-at `audio/A.wav` through `audio/Y.wav`. They use TRKR's pattern data and
+for the working kit and the attached kits. They use TRKR's pattern data and
 slot IDs. The desktop Tracker `.s3gpack` Phrase/Burst format is separate.
 
 ### Web sharing over USB
