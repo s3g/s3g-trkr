@@ -3,6 +3,11 @@ package com.s3g.trkr;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Handler;
 import android.text.InputFilter;
@@ -18,6 +23,8 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -317,7 +324,7 @@ final class SongDesk {
                 sampleSlots[p * kitWords] = kit.sound.mutedGroups();
                 for (int g = 0; g < Pattern.GROUPS; ++g) {
                     String source = kit.sources[g];
-                    if (source.isEmpty() || kit.sound.group(g, 0) < VoicePatch.SYNTHS) continue;
+                    if (source.isEmpty() || !Pattern.usesSample(kit.sound.group(g, 0))) continue;
                     boolean cues = (kit.cueMask & (1 << g)) != 0;
                     String key = (cues ? "cues:" : "plain:") + source;
                     Integer slot = loaded.get(key);
@@ -1035,20 +1042,38 @@ final class SongDesk {
     void webShareMenu() {
         if (active() || busy || shareStarting) return;
         if (share == null) {
-            owner.dialog().setTitle("Web sharing over USB")
-                .setMessage("Pair with the browser on your USB-connected computer to send and receive TRKR files.")
-                .setPositiveButton("Enable", (d, w) -> startShare())
+            owner.dialog().setTitle("Web sharing")
+                .setItems(new String[]{"Wi-Fi", "USB"}, (d, which) -> startShare(which == 0))
                 .setNegativeButton("Cancel", null).show();
             return;
         }
         showShare();
     }
 
-    private void startShare() {
+    private InetAddress wifiAddress() throws IOException {
+        ConnectivityManager manager = owner.getSystemService(ConnectivityManager.class);
+        if (manager != null) {
+            for (Network network : manager.getAllNetworks()) {
+                NetworkCapabilities capabilities = manager.getNetworkCapabilities(network);
+                if (capabilities == null || !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue;
+                LinkProperties properties = manager.getLinkProperties(network);
+                if (properties == null) continue;
+                for (LinkAddress link : properties.getLinkAddresses()) {
+                    InetAddress address = link.getAddress();
+                    if (address instanceof Inet4Address && !address.isLinkLocalAddress() && !address.isLoopbackAddress())
+                        return address;
+                }
+            }
+        }
+        throw new IOException("Connect the Thor to Wi-Fi and try again.");
+    }
+
+    private void startShare(boolean wifi) {
         shareStarting = true;
         files.execute(() -> {
             try {
-                WebShare ready = new WebShare(owner.getAssets(), owner.getCacheDir(), this::download);
+                InetAddress address = wifi ? wifiAddress() : InetAddress.getByName("127.0.0.1");
+                WebShare ready = new WebShare(owner.getAssets(), owner.getCacheDir(), address, this::download);
                 ui.post(() -> {
                     shareStarting = false;
                     if (owner.isFinishing() || owner.isDestroyed()) {
@@ -1069,8 +1094,10 @@ final class SongDesk {
     }
 
     private void showShare() {
-        owner.dialog().setTitle("Web sharing over USB")
-            .setMessage("Pairing code " + share.code + "\n\nRun scripts/usb-share.py on your computer."
+        String instructions = share.wifi ? "Open " + share.url() + " on the same Wi-Fi network."
+            : "Connect by USB and open the browser with scripts/usb-share.py.";
+        owner.dialog().setTitle(share.wifi ? "Web sharing over Wi-Fi" : "Web sharing over USB")
+            .setMessage(instructions + "\n\nPairing code " + share.code
                 + "\n\nReceived files: " + share.received().size())
             .setNeutralButton("Stop sharing", (d, w) -> confirmStopShare())
             .setNegativeButton("Done", null)

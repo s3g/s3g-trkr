@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(s3g_trkr LANGUAGES CXX)
 
-add_library(trkr_core STATIC native/Engine.cpp native/DrumSynthesis.cpp native/MixFx.cpp native/PriorityDuck.cpp)
+add_library(trkr_core STATIC native/Engine.cpp native/SamplePhrase.cpp native/NoiseWaveset.cpp native/DrumSynthesis.cpp native/MixFx.cpp native/PriorityDuck.cpp)
 target_compile_features(trkr_core PUBLIC cxx_std_17)
 target_include_directories(trkr_core PUBLIC native)
 target_compile_options(trkr_core PRIVATE -Wall -Wextra)

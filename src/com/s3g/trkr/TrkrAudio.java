@@ -26,6 +26,9 @@ final class TrkrAudio {
     private static final int BLOCK = 192;
     private static final int HISTORY = 64;
     private static final int AUDIOHUB_RATE = 96_000, AUDIOHUB_FRAMES = 1920, AUDIOHUB_STARTUP = 2880;
+    private static final int AUDIOHUB_STEREO_STARTUP = 576;
+    private static final AudioAttributes PLAYBACK_ATTRIBUTES = new AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
     static final int MIN_OUTPUT_DB = -18, MAX_OUTPUT_DB = 18;
 
     enum Output {
@@ -457,8 +460,7 @@ final class TrkrAudio {
         AudioTrack track;
         try {
             track = new AudioTrack.Builder()
-                .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                .setAudioAttributes(PLAYBACK_ATTRIBUTES)
                 .setAudioFormat(new AudioFormat.Builder().setSampleRate(rate)
                     .setChannelMask(channels).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
                 .setTransferMode(AudioTrack.MODE_STREAM)
@@ -502,6 +504,12 @@ final class TrkrAudio {
         int requested = Math.min(capacity, quad ? AUDIOHUB_STARTUP
             : fast ? systemBurst * 2 : Math.min(minimumFrames, systemBurst * 5));
         if (!quad && probeBufferFrames > 0) requested = Math.min(capacity, probeBufferFrames);
+        int otherRouteFrames = requested;
+        int audiohubStereoFrames = Math.min(capacity, AUDIOHUB_STEREO_STARTUP);
+        boolean tuneAudiohubStereo = !quad && fast && rate == Wav.PLAYBACK_RATE && probeBufferFrames == 0;
+        boolean usingAudiohubBuffer = tuneAudiohubStereo && Build.VERSION.SDK_INT >= 33
+            && manager.getAudioDevicesForAttributes(PLAYBACK_ATTRIBUTES).stream().anyMatch(TrkrAudio::isAudiohub);
+        if (usingAudiohubBuffer) requested = audiohubStereoFrames;
         resize(track, requested);
         Arrays.fill(wire, (short) 0);
         int primed = 0;
@@ -670,7 +678,15 @@ final class TrkrAudio {
                 if (quad && blocks >= rate / BLOCK / 2 && (routed == null || routed.getId() != request.getId()))
                     return false;
                 underruns = track.getUnderrunCount();
-                if (warming && blocks * (long) BLOCK >= rate * 5L / 4) {
+                AudioDeviceInfo route = routed;
+                boolean audiohubStereo = tuneAudiohubStereo && route != null && isAudiohub(route);
+                if (tuneAudiohubStereo && route != null && audiohubStereo != usingAudiohubBuffer) {
+                    if (!usingAudiohubBuffer) otherRouteFrames = requested;
+                    usingAudiohubBuffer = audiohubStereo;
+                    requested = audiohubStereo ? audiohubStereoFrames : otherRouteFrames;
+                    resize(track, requested);
+                    lastTunedUnderruns = underruns;
+                } else if (warming && blocks * (long) BLOCK >= rate * 5L / 4) {
                     warming = false;
                     lastTunedUnderruns = underruns;
                     if (underruns == 0 || probeBufferFrames > 0) {
@@ -686,7 +702,6 @@ final class TrkrAudio {
                 }
                 long now = System.nanoTime();
                 if (profile.ready(now)) {
-                    AudioDeviceInfo route = routed;
                     int queuedFrames = (int) Math.max(0L, (long) blocks * BLOCK - completed);
                     AudioTiming.Snapshot snapshot = profile.snapshot(now, rate, channels, bufferFrames, queuedFrames,
                         underruns, fast, audiohubFallback, route == null ? "unconfirmed" : route.getProductName().toString());

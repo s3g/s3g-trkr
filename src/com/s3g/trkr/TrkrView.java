@@ -30,7 +30,10 @@ final class TrkrView extends View {
     private static final String[] RATES = {"½×", "1×", "2×"};
     private static final String[] STEP_LABELS = {"1/8 STEP", "1/16 STEP", "1/32 STEP"};
     private static final String TABLE_CONTROLS = "D-PAD SELECT  ·  STICK EDIT  ·  L1 + D-PAD NUDGE";
-    private static final int BROWSER_ENGINE = 129, BROWSER_TYPE = 188, BROWSER_FILTER_HEIGHT = 36;
+    private static final int BROWSER_ENGINE = 117, BROWSER_ENGINE_HEIGHT = 48, BROWSER_TYPE = 188, BROWSER_FILTER_HEIGHT = 36;
+    private static final int ENGINE_PICKER_TOP = 172, ENGINE_PICKER_STRIDE = 50, ENGINE_PICKER_GAP = 7;
+    private static final int ENGINE_PICKER_COLUMNS = (SoundPresets.ENGINES.length + SoundBrowser.ENGINE_ROWS - 1) / SoundBrowser.ENGINE_ROWS;
+    private static final int ENGINE_PICKER_WIDTH = (567 + ENGINE_PICKER_GAP) / ENGINE_PICKER_COLUMNS;
     private static final int BROWSER_PRESETS = 245, BROWSER_ROW = 40, BROWSER_LIST_RIGHT = 536;
     private static final int BROWSER_END = BROWSER_PRESETS + SoundBrowser.VISIBLE_ROWS * BROWSER_ROW;
     private static final int SONG_VIEW_Y = 66, SONG_VIEW_HEIGHT = 46;
@@ -56,7 +59,11 @@ final class TrkrView extends View {
     private final Path envelopeTrace = new Path();
     private final Path warpTrace = new Path();
     private final DashPathEffect envelopeDashes = new DashPathEffect(new float[]{5, 4}, 0);
-    private final int[] baseEnvelope = new int[5], cellEnvelope = new int[5];
+    private static final int[] FILTER_TRACE_FIELDS = {
+        VoicePatch.F_ATTACK, VoicePatch.F_DECAY, VoicePatch.F_SUSTAIN, VoicePatch.F_RELEASE,
+        VoicePatch.GATE, VoicePatch.CUTOFF, VoicePatch.RESONANCE, VoicePatch.AMOUNT
+    };
+    private final int[] baseEnvelope = new int[FILTER_TRACE_FIELDS.length], cellEnvelope = new int[FILTER_TRACE_FIELDS.length];
     private final int[] path = new int[Pattern.POINTS];
     private final long[] time = new long[Pattern.POINTS];
     private final int[] pathGroups = new int[Pattern.CELLS];
@@ -366,18 +373,18 @@ final class TrkrView extends View {
                 button(c, "MODE " + Pattern.MODES[p.group(g, 4)], 316, 204, 275, 52, false);
                 button(c, "LOAD WAV", 24, 275, 175, 52, false);
                 button(c, "MIDI PORT", 220, 275, 175, 52, false);
-                button(c, model == Pattern.SLICE_MODEL ? "SLICE EDIT" : "EDIT SOUND", 416, 275, 175, 52, false);
+                button(c, Pattern.usesRegions(model) ? "SLICE EDIT" : "EDIT SOUND", 416, 275, 175, 52, false);
                 String drums = p.voice(g, model, VoicePatch.NOTE) < 0 ? "GM NOTE " : "MIDI NOTE ";
                 if (p.slices(g)) text(c, "S01 → MIDI 48", 30, 370, 15, DIM);
                 else button(c, drums + p.drumNote(g), 24, 340, 175, 48, false);
                 button(c, "AUDITION", 220, 340, 175, 48, false);
-                if (model == 7) button(c, owner.fileSlices(g) ? "MAP FILE" : "MAP EQUAL", 416, 340, 175, 48, false);
-                if (model == 7 && !owner.fileSlices(g))
+                if (Pattern.usesRegions(model)) button(c, owner.fileSlices(g) ? "MAP FILE" : "MAP EQUAL", 416, 340, 175, 48, false);
+                if (Pattern.usesRegions(model) && !owner.fileSlices(g))
                     button(c, "COUNT " + p.group(g, 5), 416, 401, 175, 46, false);
                 String category = SoundPresets.ENGINES[soundEngine] + "  ·  " + SoundPresets.types(soundEngine)[sound.type];
                 text(c, category, 24, 411, 14, DIM);
                 text(c, crop(sound.name, 36), 24, 437, 17, COLORS[g]);
-                String media = model < VoicePatch.SYNTHS ? "" : (owner.sampleName[g].isEmpty() ? "NO WAV" : owner.sampleName[g]) + "  ·  ";
+                String media = !Pattern.usesSample(model) ? "" : (owner.sampleName[g].isEmpty() ? "NO WAV" : owner.sampleName[g]) + "  ·  ";
                 text(c, crop(media + owner.audio.midi.name, 52), 24, 459, 13, DIM);
                 break;
             case TrkrActivity.EDIT:
@@ -392,10 +399,18 @@ final class TrkrView extends View {
 
     private void drawSoundBrowser(Canvas c, SoundBrowser browser) {
         text(c, "BROWSE  ·  " + Pattern.PADS[browser.head], 24, 96, 24, COLORS[browser.head]);
-        text(c, "ENGINE", 24, 122, 13, DIM);
-        soundFilters(c, SoundPresets.ENGINES, browser.engine, BROWSER_ENGINE);
-        text(c, browser.engine == SoundPresets.SAMPLE ? "PLAYBACK" : browser.engine == SoundPresets.SLICE
-            ? "SLICE MAP" : "DRUM TYPE", 24, 181, 13, DIM);
+        boolean choosing = browser.choosingEngine();
+        fill(c, 24, BROWSER_ENGINE, 567, BROWSER_ENGINE_HEIGHT, PANEL);
+        box(c, 24, BROWSER_ENGINE, 567, BROWSER_ENGINE_HEIGHT, choosing ? HIT : LINE, 1);
+        text(c, "ENGINE", 40, BROWSER_ENGINE + 30, 14, DIM);
+        text(c, SoundPresets.ENGINES[browser.engine], 129, BROWSER_ENGINE + 31, 21, TEXT);
+        text(c, choosing ? "▴" : "▾", 557, BROWSER_ENGINE + 32, 23, HIT);
+        if (choosing) {
+            drawEnginePicker(c, browser);
+            return;
+        }
+        text(c, browser.engine == SoundPresets.SAMPLE ? "PLAYBACK" : SoundPresets.usesRegions(browser.engine)
+            ? "REGIONS" : "DRUM TYPE", 24, 181, 13, DIM);
         soundFilters(c, browser.types(), browser.type(), BROWSER_TYPE);
         int first = browser.scroll(), end = Math.min(first + SoundBrowser.VISIBLE_ROWS, browser.rows());
         text(c, "PRESETS  " + (first + 1) + "–" + end + "/" + browser.rows(), 24, 240, 13, DIM);
@@ -415,9 +430,23 @@ final class TrkrView extends View {
         scrollButton(c, "↓", 325, first < browser.lastScroll());
         button(c, "X  AUDITION", 24, 415, 273, 30, false);
         button(c, browser.autoplay ? "Y  AUTO ON" : "Y  AUTO OFF", 316, 415, 275, 30, browser.autoplay);
-        text(c, "L1/R1 ENGINE  ·  ←→ FILTER  ·  ↑↓ PRESET", 24, 465, 12, DIM);
+        text(c, "SELECT PICK ENGINE  ·  L1/R1 CYCLE  ·  ←→ FILTER  ·  ↑↓ PRESET", 24, 465, 12, DIM);
         button(c, "CANCEL", 24, 475, 175, 48, false);
         button(c, "USE SOUND", 220, 475, 371, 48, true);
+    }
+
+    private void drawEnginePicker(Canvas c, SoundBrowser browser) {
+        int width = ENGINE_PICKER_WIDTH - ENGINE_PICKER_GAP, height = ENGINE_PICKER_STRIDE - ENGINE_PICKER_GAP;
+        for (int i = 0; i < SoundPresets.ENGINES.length; ++i) {
+            int x = 24 + i / SoundBrowser.ENGINE_ROWS * ENGINE_PICKER_WIDTH;
+            int y = ENGINE_PICKER_TOP + i % SoundBrowser.ENGINE_ROWS * ENGINE_PICKER_STRIDE;
+            boolean focused = i == browser.engineFocus();
+            fill(c, x, y, width, height, focused ? HIT : PANEL);
+            if (!focused) box(c, x, y, width, height, i == browser.engine ? HIT : LINE, 1);
+            text(c, SoundPresets.ENGINES[i], x + 16, y + 28, 18, focused ? BACK : TEXT);
+        }
+        button(c, "CANCEL", 24, 475, 175, 48, false);
+        text(c, "D-PAD SELECT  ·  A CHOOSE  ·  B BACK", 220, 505, 13, DIM);
     }
 
     private void scrollButton(Canvas c, String label, int y, boolean enabled) {
@@ -1045,36 +1074,44 @@ final class TrkrView extends View {
 
     private void drawEnvelope(Canvas c, Pattern p, int g) {
         int model = p.group(g, 0);
-        boolean synth = model < VoicePatch.SYNTHS;
         int mode = owner.envelopeMode();
         boolean filter = mode == 1;
         int start = filter ? VoicePatch.F_ATTACK : VoicePatch.ATTACK;
-        button(c, "AMP ADSR", 24, 130, 137, 42, !filter && (!synth || owner.envelopePage == 0));
-        button(c, "FILTER ADSR", 169, 130, 137, 42, filter);
-        if (synth) button(c, "HIT", 314, 130, 137, 42, owner.envelopePage == 2);
-        button(c, owner.editingLocks() ? "PLAY CELL" : "AUDITION", 459, 130, 132, 42, false);
-        if (mode == 2) {
-            drawHitControls(c, p, g, model);
+        button(c, "AMP ADSR", 24, 130, 105, 42, mode == 0);
+        button(c, "FILTER ADSR", 136, 130, 112, 42, filter);
+        if (Pattern.hasEngineControls(model))
+            button(c, model < VoicePatch.SYNTHS ? "HIT" : Pattern.MODELS[model], 255, 130, 112, 42, mode == 2);
+        button(c, "GLITCH", 374, 130, 103, 42, mode == 3);
+        button(c, owner.editingLocks() ? "PLAY CELL" : "AUDITION", 484, 130, 107, 42, false);
+        if (mode >= 2) {
+            drawEngineControls(c, p, g, model);
             drawEnvelopeHelp(c);
             return;
         }
-        for (int i = 0; i < 4; ++i) {
-            baseEnvelope[i] = p.voice(g, model, start + i);
-            cellEnvelope[i] = owner.envelopeValue(start + i);
+        int display = Pattern.DISPLAY_FILTER + g * Pattern.DISPLAY_FILTER_WORDS;
+        long live = filter && !owner.song.active() ? owner.readout[display] : 0;
+        boolean editing = owner.editingLocks();
+        int playedCell = (int) (live >>> 32 & 0xffff) - 1;
+        if (envelopePointer >= 0 || owner.envelopeEditing || (editing && playedCell != owner.cell)) live = 0;
+        int lockedFields = editing ? 0 : (int) (live >>> 48);
+        for (int i = 0; i < (filter ? FILTER_TRACE_FIELDS.length : 5); ++i) {
+            int field = filter ? FILTER_TRACE_FIELDS[i] : i == 4 ? VoicePatch.GATE : start + i;
+            baseEnvelope[i] = p.voice(g, model, field);
+            cellEnvelope[i] = live != 0 && !editing
+                ? (short) (owner.readout[display + 1 + i / 4] >>> (16 * (i % 4)))
+                : owner.envelopeValue(field);
         }
-        baseEnvelope[4] = p.voice(g, model, VoicePatch.GATE);
-        cellEnvelope[4] = owner.envelopeValue(VoicePatch.GATE);
-        drawAdsrCurves(c, g, filter, p.locksBypassed());
+        drawAdsrCurves(c, g, filter, editing && p.locksBypassed(), live);
         String[] stages = {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"};
         for (int stage = 0; stage < stages.length; ++stage) {
             int left = 24 + stage * 145;
             text(c, stages[stage], left, 296, 13, DIM);
-            envelopeBox(c, start + stage, "", left, 308, 137, 50, stage);
+            envelopeBox(c, start + stage, "", left, 308, 137, 50, stage, liveLock(lockedFields, stage));
         }
         if (filter) {
-            envelopeBox(c, VoicePatch.CUTOFF, "CUT ", 24, 397, 175, 51, 4);
-            envelopeBox(c, VoicePatch.RESONANCE, "RES ", 220, 397, 175, 51, 5);
-            envelopeBox(c, VoicePatch.AMOUNT, "ENV ", 416, 397, 175, 51, 6);
+            envelopeBox(c, VoicePatch.CUTOFF, "CUT ", 24, 397, 175, 51, 4, liveLock(lockedFields, 5));
+            envelopeBox(c, VoicePatch.RESONANCE, "RES ", 220, 397, 175, 51, 5, liveLock(lockedFields, 6));
+            envelopeBox(c, VoicePatch.AMOUNT, "ENV ", 416, 397, 175, 51, 6, liveLock(lockedFields, 7));
         } else {
             envelopeBox(c, VoicePatch.GATE, "GATE ", 24, 397, 175, 51, 4);
             envelopeBox(c, VoicePatch.TUNE, "TUNE ", 220, 397, 175, 51, 5);
@@ -1083,23 +1120,37 @@ final class TrkrView extends View {
         drawEnvelopeHelp(c);
     }
 
-    private void drawHitControls(Canvas c, Pattern p, int g, int model) {
+    private void drawEngineControls(Canvas c, Pattern p, int g, int model) {
         int synth = p.synth(g);
-        text(c, VoicePatch.SYNTH_NAMES[synth] + "  ·  " + Pattern.MODELS[model], 24, 211, 23, COLORS[g]);
+        boolean glitch = owner.envelopeMode() == 3, phrase = model >= Pattern.CUT_MODEL;
+        String[] labels = glitch ? VoicePatch.GLITCH_LABELS
+            : phrase ? VoicePatch.PHRASE_LABELS[model - Pattern.CUT_MODEL] : VoicePatch.HIT_LABELS[synth];
+        String title = glitch ? "GLITCH" : phrase ? Pattern.MODELS[model]
+            : VoicePatch.SYNTH_NAMES[synth] + "  ·  " + Pattern.MODELS[model];
+        text(c, title, 24, 211, 23, COLORS[g]);
+        if (glitch) text(c, "FX PLANE  ·  GLT", 415, 211, 13, DIM);
         int[] fields = owner.envelopeFields();
         for (int i = 0; i < fields.length; ++i) {
             int x = 24 + (i % 4) * 145, y = i < 4 ? 246 : 350;
             int field = fields[i];
-            text(c, VoicePatch.HIT_LABELS[synth][i], x, y, 13, DIM);
+            text(c, labels[i], x, y, 13, DIM);
             envelopeBox(c, field, "", x, y + 12, 137, 54, i);
         }
     }
 
+    private int liveLock(int mask, int index) {
+        return (mask & (1 << index)) == 0 ? Pattern.NO_LOCK : cellEnvelope[index];
+    }
+
     private void envelopeBox(Canvas c, int field, String prefix, int x, int y, int w, int h, int index) {
+        envelopeBox(c, field, prefix, x, y, w, h, index, Pattern.NO_LOCK);
+    }
+
+    private void envelopeBox(Canvas c, int field, String prefix, int x, int y, int w, int h, int index, int liveLock) {
         Pattern pattern = owner.pattern;
         int g = owner.group;
         int base = pattern.voice(g, pattern.group(g, 0), field);
-        int locked = owner.editingLocks() ? pattern.voiceLock(g, owner.cell, field) : Pattern.NO_LOCK;
+        int locked = owner.editingLocks() ? pattern.voiceLock(g, owner.cell, field) : liveLock;
         boolean focused = index == Math.min(owner.envelopeFocus, owner.envelopeFields().length - 1);
         boolean adjusting = focused && owner.envelopeEditing;
         if (locked == Pattern.NO_LOCK) {
@@ -1107,7 +1158,7 @@ final class TrkrView extends View {
             if (focused && !adjusting) box(c, x, y, w, h, HIT, 1.5f);
             return;
         }
-        boolean bypassed = pattern.locksBypassed();
+        boolean bypassed = owner.editingLocks() && pattern.locksBypassed();
         int primary = bypassed ? base : locked;
         String reference = bypassed ? "LOCK " + VoicePatch.display(field, locked)
             : "BASE " + VoicePatch.display(field, base);
@@ -1130,7 +1181,7 @@ final class TrkrView extends View {
             return;
         }
         text(c, owner.envelopeEditing ? "D-PAD ADJUST  ·  SELECT DONE" : "DRAG VALUE  ·  SELECT EDIT", 24, 468, 12, DIM);
-        button(c, "SAVE PRESET", 326, 451, 157, 21, false);
+        if (owner.envelopeMode() != 3) button(c, "SAVE PRESET", 326, 451, 157, 21, false);
         button(c, "RESET", 491, 451, 100, 21, false);
     }
 
@@ -1139,9 +1190,9 @@ final class TrkrView extends View {
         int col = (int) (x - 24) / 145;
         boolean inside = (x - 24) % 145 < 137;
         int mode = owner.envelopeMode();
-        if (mode == 2) {
-            if (inside && y >= 258 && y < 312) return col;
-            if (inside && y >= 362 && y < 416) return 4 + col;
+        if (mode >= 2) {
+            if (inside && y >= 258 && y < 312 && col < owner.envelopeFields().length) return col;
+            if (inside && y >= 362 && y < 416 && 4 + col < owner.envelopeFields().length) return 4 + col;
         } else {
             if (inside && y >= 308 && y < 358) return col;
             if (y >= 397 && y < 448) {
@@ -1215,8 +1266,10 @@ final class TrkrView extends View {
         envelopeDirty = false;
     }
 
-    private void drawAdsrCurves(Canvas c, int group, boolean filter, boolean bypassed) {
-        boolean compare = !Arrays.equals(baseEnvelope, cellEnvelope);
+    private void drawAdsrCurves(Canvas c, int group, boolean filter, boolean bypassed, long live) {
+        boolean compare = false;
+        for (int i = 0; i < (filter ? FILTER_TRACE_FIELDS.length : 5); ++i)
+            if (i != 6 && baseEnvelope[i] != cellEnvelope[i]) compare = true;
         int[] active = bypassed ? baseEnvelope : cellEnvelope;
         int[] reference = bypassed ? cellEnvelope : baseEnvelope;
         // Both traces use the same compressed elapsed-time axis.
@@ -1224,43 +1277,69 @@ final class TrkrView extends View {
         float timeScale = 564f / (float) Math.sqrt(end);
         fill(c, 24, 187, 567, 85, PANEL);
         fill(c, envelopeX(active[4], timeScale), 209, 1, 58, LINE);
-        text(c, filter ? "FILTER ENVELOPE" : "AMP ENVELOPE", 34, 203, 12, DIM);
+        text(c, filter ? "FILTER CUTOFF" : "AMP ENVELOPE", 34, 203, 12, DIM);
+        float range = filter ? logOctaves(Math.max(40, .43f * owner.audio.sampleRate())) : 1f;
         if (compare) {
-            drawAdsrTrace(c, reference, timeScale, DIM, true);
+            drawAdsrTrace(c, reference, timeScale, DIM, true, filter, range);
             text(c, bypassed ? "BASE" : "LOCK", 406, 203, 12, COLORS[group]);
             text(c, bypassed ? "LOCK BYPASSED" : "BASE REFERENCE", 466, 203, 12, DIM);
         }
-        drawAdsrTrace(c, active, timeScale, COLORS[group], false);
+        drawAdsrTrace(c, active, timeScale, COLORS[group], false, filter, range);
+        if (live != 0) {
+            int age = (int) (live & 0xffff) - 1;
+            int hz = (int) (live >>> 16 & 0xffff);
+            int playedCell = (int) (live >>> 32 & 0xffff) - 1;
+            float x = envelopeX(Math.min(age, end), timeScale);
+            float y = envelopeY(logOctaves(hz) / range);
+            fill(c, x, 209, 1, 58, DIM);
+            paint.setColor(HIT);
+            c.drawCircle(x, y, 3.5f, paint);
+            text(c, (playedCell >= 0 ? "LIVE " + coordinate(playedCell) : "LIVE") + "  ·  " + hz + " Hz",
+                208, 203, 12, HIT);
+        } else if (filter && active[7] == 0) {
+            text(c, "ENV 0  ·  FLAT", 208, 203, 12, DIM);
+        }
     }
 
-    private void drawAdsrTrace(Canvas c, int[] values, float timeScale, int color, boolean reference) {
+    private static float logOctaves(float hz) {
+        return (float) (Math.log(Math.max(20, hz) / 20f) / Math.log(2.0));
+    }
+
+    private static float envelopeY(float fraction) {
+        return 267 - 52 * Math.max(0f, Math.min(1f, fraction));
+    }
+
+    private void drawAdsrTrace(Canvas c, int[] values, float timeScale, int color, boolean reference, boolean filter, float range) {
+        float base = filter ? logOctaves(values[5]) / range : 0f;
+        float amount = filter ? .04f * values[7] / range : 1f;
         int attack = values[0], decay = values[1], release = values[3], gate = values[4];
         float sustain = values[2] / 100f;
         int attackEnd = Math.min(attack, gate), decayEnd = Math.min(attack + decay, gate);
         float peak = attack == 0 ? 1 : attackEnd / (float) attack;
         envelopeTrace.rewind();
-        envelopeTrace.moveTo(25, 267);
+        envelopeTrace.moveTo(25, envelopeY(base));
         for (int i = 1; i <= 12; ++i) {
             float fraction = i / 12f;
-            envelopePoint(attackEnd * fraction, peak * fraction, timeScale);
+            envelopePoint(attackEnd * fraction, base + amount * peak * fraction, timeScale);
         }
         if (gate >= attack) {
             if (decay == 0) {
-                envelopePoint(attackEnd, sustain, timeScale);
+                envelopePoint(attackEnd, base + amount * sustain, timeScale);
             } else {
                 for (int i = 1; i <= 12; ++i) {
                     float elapsed = (decayEnd - attackEnd) * (i / 12f);
                     float remaining = 1 - elapsed / decay;
-                    envelopePoint(attackEnd + elapsed, sustain + (1 - sustain) * remaining * remaining, timeScale);
+                    float level = sustain + (1 - sustain) * remaining * remaining;
+                    envelopePoint(attackEnd + elapsed, base + amount * level, timeScale);
                 }
             }
         }
         float remaining = decay == 0 ? 0 : Math.max(0, 1 - (gate - attack) / (float) decay);
         float tail = gate < attack ? peak : sustain + (1 - sustain) * remaining * remaining;
-        envelopePoint(gate, tail, timeScale);
+        envelopePoint(gate, base + amount * tail, timeScale);
         for (int i = 1; i <= 12; ++i) {
             float fraction = i / 12f, decayFraction = 1 - fraction;
-            envelopePoint(gate + release * fraction, tail * decayFraction * decayFraction, timeScale);
+            envelopePoint(gate + release * fraction, base + amount * tail * decayFraction * decayFraction, timeScale);
         }
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(reference ? 1.5f : 2.4f);
@@ -1276,7 +1355,7 @@ final class TrkrView extends View {
     }
 
     private void envelopePoint(float ms, float level, float timeScale) {
-        envelopeTrace.lineTo(envelopeX(ms, timeScale), 267 - 52 * level);
+        envelopeTrace.lineTo(envelopeX(ms, timeScale), envelopeY(level));
     }
 
     private static String crop(String text, int length) {
@@ -1543,10 +1622,10 @@ final class TrkrView extends View {
             } else if (y >= 275 && y < 327) {
                 if (x < 199) { owner.loadSample(); return; }
                 if (x >= 220 && x < 395) { owner.chooseMidiPort(); return; }
-                if (x >= 416 && p.group(g, 0) == 7) { owner.editSlices(); return; }
+                if (x >= 416 && Pattern.usesRegions(p.group(g, 0))) { owner.editSlices(); return; }
                 if (x >= 416) {
                     owner.page = TrkrActivity.EDIT;
-                    owner.selectEnvelopeMode(p.group(g, 0) < VoicePatch.SYNTHS ? 2 : 0);
+                    owner.selectEnvelopeMode(Pattern.hasEngineControls(p.group(g, 0)) ? 2 : 0);
                     owner.invalidateControls();
                 }
                 return;
@@ -1554,9 +1633,9 @@ final class TrkrView extends View {
                 if (x < 199 && !p.slices(g)) owner.chooseVoiceField(VoicePatch.NOTE);
                 else if (x < 199) return;
                 else if (x >= 220 && x < 395) owner.audio.auditionEngine(g);
-                else if (x >= 416 && p.group(g, 0) == 7) owner.toggleFileSlices();
+                else if (x >= 416 && Pattern.usesRegions(p.group(g, 0))) owner.toggleFileSlices();
                 return;
-            } else if (y >= 401 && y < 447 && x >= 416 && p.group(g, 0) == 7 && !owner.fileSlices(g)) {
+            } else if (y >= 401 && y < 447 && x >= 416 && Pattern.usesRegions(p.group(g, 0)) && !owner.fileSlices(g)) {
                 owner.chooseEqualSliceCount();
                 return;
             } else return;
@@ -1573,7 +1652,8 @@ final class TrkrView extends View {
         if (action == MotionEvent.ACTION_DOWN) {
             browserTouch = null;
             SoundBrowser browser = owner.soundBrowser;
-            if (browser == null || x < 24 || x >= BROWSER_LIST_RIGHT || y < BROWSER_PRESETS || y >= BROWSER_END)
+            if (browser == null || browser.choosingEngine() || x < 24 || x >= BROWSER_LIST_RIGHT
+                    || y < BROWSER_PRESETS || y >= BROWSER_END)
                 return false;
             browserTouch = browser;
             browserScroll = browser.scroll();
@@ -1584,7 +1664,7 @@ final class TrkrView extends View {
         if (browserTouch == null) return false;
         SoundBrowser browser = browserTouch;
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) browserTouch = null;
-        if (browser != owner.soundBrowser) return true;
+        if (browser != owner.soundBrowser || browser.choosingEngine()) return true;
         if (action == MotionEvent.ACTION_MOVE) {
             float distance = browserDownY - y;
             browserDragging |= Math.abs(distance) >= 9;
@@ -1605,9 +1685,22 @@ final class TrkrView extends View {
     }
 
     private void tapSoundBrowser(float x, float y, SoundBrowser browser) {
-        if (y >= BROWSER_ENGINE && y < BROWSER_ENGINE + BROWSER_FILTER_HEIGHT) {
-            int engine = soundFilterAt(x, SoundPresets.ENGINES.length);
-            if (engine >= 0) owner.soundBrowserChanged(browser.selectEngine(engine));
+        if (y >= BROWSER_ENGINE && y < BROWSER_ENGINE + BROWSER_ENGINE_HEIGHT) {
+            browser.toggleEnginePicker();
+            invalidate();
+        } else if (browser.choosingEngine()) {
+            if (y >= ENGINE_PICKER_TOP && y < ENGINE_PICKER_TOP + SoundBrowser.ENGINE_ROWS * ENGINE_PICKER_STRIDE) {
+                int column = (int) (x - 24) / ENGINE_PICKER_WIDTH;
+                int row = (int) (y - ENGINE_PICKER_TOP) / ENGINE_PICKER_STRIDE;
+                int engine = column * SoundBrowser.ENGINE_ROWS + row;
+                if (engine < SoundPresets.ENGINES.length
+                        && (x - 24) % ENGINE_PICKER_WIDTH < ENGINE_PICKER_WIDTH - ENGINE_PICKER_GAP
+                        && (y - ENGINE_PICKER_TOP) % ENGINE_PICKER_STRIDE < ENGINE_PICKER_STRIDE - ENGINE_PICKER_GAP)
+                    owner.soundBrowserChanged(browser.selectEngine(engine));
+            } else if (y >= 475 && y < 523 && x < 199) {
+                browser.toggleEnginePicker();
+                invalidate();
+            }
         } else if (y >= BROWSER_TYPE && y < BROWSER_TYPE + BROWSER_FILTER_HEIGHT) {
             int type = soundFilterAt(x, browser.types().length);
             if (type >= 0) owner.soundBrowserChanged(browser.selectType(type));
@@ -1649,12 +1742,13 @@ final class TrkrView extends View {
     }
 
     private void tapEnvelope(float x, float y) {
-        boolean synth = owner.pattern.group(owner.group, 0) < VoicePatch.SYNTHS;
+        int model = owner.pattern.group(owner.group, 0);
         if (y >= 130 && y < 172) {
-            if (x < 161) owner.selectEnvelopeMode(0);
-            else if (x >= 169 && x < 306) owner.selectEnvelopeMode(1);
-            else if (x >= 314 && x < 451 && synth) owner.selectEnvelopeMode(2);
-            else if (x >= 459) {
+            if (x < 129) owner.selectEnvelopeMode(0);
+            else if (x >= 136 && x < 248) owner.selectEnvelopeMode(1);
+            else if (x >= 255 && x < 367 && Pattern.hasEngineControls(model)) owner.selectEnvelopeMode(2);
+            else if (x >= 374 && x < 477) owner.selectEnvelopeMode(3);
+            else if (x >= 484) {
                 if (owner.editingLocks()) owner.audio.preview(owner.group, owner.cell);
                 else owner.audio.auditionEngine(owner.group);
             }
@@ -1664,7 +1758,7 @@ final class TrkrView extends View {
             else if (owner.editingLocks()) {
                 if (x >= 381 && x < 483) owner.bypassLocks();
                 else if (x >= 282 && x < 373) owner.undoVoiceLock();
-            } else if (x >= 326 && x < 483) owner.saveSoundPreset();
+            } else if (x >= 326 && x < 483 && owner.envelopeMode() != 3) owner.saveSoundPreset();
         }
     }
 }

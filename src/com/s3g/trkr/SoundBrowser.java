@@ -3,14 +3,14 @@ package com.s3g.trkr;
 import java.util.function.BiFunction;
 
 final class SoundBrowser {
-    static final int VISIBLE_ROWS = 4;
+    static final int VISIBLE_ROWS = 4, ENGINE_ROWS = 6;
     final Pattern pattern;
     final int head;
     private final int activeEngine, activeType;
     private final int[] filters = new int[SoundPresets.ENGINES.length];
     private final BiFunction<Integer, Integer, SoundPresets.Preset[]> options;
     private SoundPresets.Preset[] presets;
-    private int scroll;
+    private int scroll, engineFocus = -1;
     int engine, cursor;
     boolean autoplay;
 
@@ -56,7 +56,13 @@ final class SoundBrowser {
         return previous != cursor;
     }
 
+    boolean choosingEngine() { return engineFocus >= 0; }
+    int engineFocus() { return engineFocus; }
+
+    void toggleEnginePicker() { engineFocus = choosingEngine() ? -1 : engine; }
+
     boolean selectEngine(int index) {
+        engineFocus = -1;
         if (engine == index) return false;
         engine = index;
         refresh();
@@ -71,11 +77,26 @@ final class SoundBrowser {
     }
 
     boolean move(int dx, int dy) {
+        if (choosingEngine()) {
+            int start = engineFocus / ENGINE_ROWS * ENGINE_ROWS;
+            if (dx != 0) {
+                int column = Math.max(0, Math.min((filters.length - 1) / ENGINE_ROWS, engineFocus / ENGINE_ROWS + dx));
+                engineFocus = Math.min(filters.length - 1, column * ENGINE_ROWS + engineFocus % ENGINE_ROWS);
+            } else {
+                int last = Math.min(start + ENGINE_ROWS, filters.length) - 1;
+                engineFocus = Math.max(start, Math.min(last, engineFocus + dy));
+            }
+            return false;
+        }
         if (dx != 0) return selectType((type() + dx + types().length) % types().length);
         return selectPreset(cursor + dy);
     }
 
     boolean cycleEngine(int delta) {
+        if (choosingEngine()) {
+            engineFocus = (engineFocus + delta + filters.length) % filters.length;
+            return false;
+        }
         return selectEngine((engine + delta + filters.length) % filters.length);
     }
 }

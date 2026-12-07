@@ -46,7 +46,7 @@ async function perform(button, pending, operation) {
   try {
     await operation();
   } catch (failure) {
-    notice(failure instanceof TypeError ? "USB connection lost. Check sharing on the Thor and reconnect." : failure.message, true);
+    notice(failure instanceof TypeError ? "Connection lost. Check web sharing on the Thor." : failure.message, true);
   } finally {
     button.disabled = false;
   }

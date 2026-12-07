@@ -81,14 +81,15 @@ final class SoundLibrary {
         int type = SoundPresets.type(pattern, head, engine, fileCues);
         SoundPresets.Preset preset = userMatch(pattern, head, engine, type);
         if (preset != null) return new Selection(type, preset.name);
-        if (engine < SoundPresets.SAMPLE) {
+        if (SoundPresets.hasDrumCategories(engine)) {
             int categories = SoundPresets.types(engine).length;
             for (int i = 0; i < categories; ++i) {
                 if (i == type) continue;
                 preset = userMatch(pattern, head, engine, i);
                 if (preset != null) return new Selection(i, preset.name);
             }
-            for (int i = VoicePatch.SYNTHS; i < categories; ++i) {
+            int firstFactory = engine == SoundPresets.NOISE_ENGINE ? 0 : VoicePatch.SYNTHS;
+            for (int i = firstFactory; i < categories; ++i) {
                 preset = SoundPresets.factoryMatch(pattern, head, engine, i);
                 if (preset != null) return new Selection(i, preset.name);
             }
@@ -97,7 +98,7 @@ final class SoundLibrary {
     }
 
     void save(String name, Pattern pattern, int head, int engine, int type) {
-        int count = engine == SoundPresets.SLICE && type == 0 ? pattern.group(head, 5) : 0;
+        int count = SoundPresets.usesRegions(engine) && type == 0 ? pattern.group(head, 5) : 0;
         int model = pattern.group(head, 0);
         SoundPresets.Preset current = SoundPresets.userPreset(name, engine, type, count, model,
             SoundPresets.patchWords(pattern, head, engine, model, null));

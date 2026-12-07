@@ -35,7 +35,7 @@ struct Fixture {
             group(g, 2) = 1;
             group(g, 3) = g;
             group(g, 5) = 8;
-            for (int model = 0; model < trkr::engineCount; ++model) {
+            for (int model = 0; model < trkr::modelCount; ++model) {
                 patch(g, model, trkr::DrumNote) = -1;
                 patch(g, model, trkr::AmpAttack) = 1;
                 patch(g, model, trkr::AmpDecay) = 200;
@@ -59,7 +59,9 @@ struct Fixture {
         return settings[trkr::headOffset + (p * trkr::groups + g) * trkr::headWords + 3 + 2 * i];
     }
     int& patch(int g, int engine, int field) {
-        return settings[trkr::voiceOffset + (g * trkr::engineCount + engine) * trkr::voiceWords + field];
+        int offset = engine >= trkr::cutModel ? trkr::voicePatchOffset(g, engine)
+            : trkr::voiceOffset + (g * trkr::engineCount + engine) * trkr::voiceWords;
+        return settings[offset + field];
     }
     void path(int p, int g, int ticks, std::initializer_list<int> cells) {
         int index = trkr::headOffset + (p * trkr::groups + g) * trkr::headWords;
@@ -122,6 +124,65 @@ void presetAudition() {
     delete f.engine.swapSample(0, nullptr);
     f.render(96, false);
     check(!f.audible(), "replacing a WAV clears its preview voice");
+}
+
+void samplePhraseEngines() {
+    using namespace trkr;
+    constexpr int regionFrames = 1024;
+    auto markedWave = [&] {
+        auto* sample = new Sample {Fixture::rate, std::vector<int16_t>(4 * regionFrames, -8000), {0, regionFrames}};
+        std::fill_n(sample->stereo.begin(), 2 * regionFrames, 10000);
+        return sample;
+    };
+    Fixture cuts;
+    cuts.group(0, 0) = cutModel;
+    cuts.patch(0, cutModel, voiceWords + 1) = 2;
+    cuts.engine.swapSample(0, markedWave());
+    cuts.apply();
+    for (int expected : {1, 1, -1, -1, 1}) {
+        cuts.render(64, false, 1);
+        check(cuts.pcm.back() * expected > 0, "Cut-Ups follow the WAV marker order and repeat count");
+        cuts.render(regionFrames, false);
+    }
+    cuts.settings[lockCountOffset] = 1;
+    cuts.settings[lockOffset] = cutField;
+    cuts.settings[lockOffset + 1] = 1;
+    cuts.apply();
+    cuts.render(64, false, 0, false, 1);
+    check(cuts.pcm.back() < 0, "Cut-Ups order lock changes an addressed trig");
+    cuts.render(regionFrames, false);
+    cuts.group(0, 4) = sliceMode;
+    cuts.settings[sliceOffset] = 0;
+    cuts.apply();
+    cuts.render(64, false, 1);
+    check(cuts.pcm.back() > 0, "SLICE mode addresses a specific cut regardless of the running order");
+
+    for (int model : {textureModel, grainModel, weaveModel}) {
+        Fixture layers;
+        layers.group(0, 0) = model;
+        layers.group(0, 2) = 3;
+        layers.group(0, 4) = sliceMode;
+        layers.settings[sliceOffset] = 1;
+        layers.engine.swapSample(0, markedWave());
+        layers.apply();
+        layers.render(256, false, 1);
+        check(layers.audible() && layers.midi.count == 1 && layers.midi.hits[0].note == 49,
+            "sample layers start from the cell's cue and preserve the head's MIDI routing");
+        check(std::none_of(layers.pcm.begin(), layers.pcm.end(), [](int16_t p) { return p > 0; }),
+            "layer readers stay inside the addressed stereo region");
+        auto* old = layers.engine.swapSample(0, nullptr);
+        delete old;
+        layers.render(256, false);
+        check(!layers.audible(), "unloading a WAV clears all overlapping readers before releasing the source");
+    }
+    Fixture overlap;
+    overlap.group(0, 0) = weaveModel;
+    overlap.engine.swapSample(0, new Sample {Fixture::rate, std::vector<int16_t>(19200, 10000)});
+    overlap.apply();
+    overlap.render(128, false, 1);
+    int first = overlap.pcm.back();
+    overlap.render(128, false, 1);
+    check(first > 0 && overlap.pcm.back() > first * 3 / 2, "two Weave notes can sound at once on a head");
 }
 
 void masterOutput() {
@@ -793,7 +854,128 @@ void cellModes() {
 }
 }
 
+void noiseWavesetsAndGlitch() {
+    auto makeNoise = [](int lockedType) {
+        Fixture f;
+        f.group(0, 0) = trkr::noiseModel;
+        f.group(0, 2) = 3;
+        f.group(0, 4) = 2;
+        f.patch(0, trkr::noiseModel, trkr::voiceWords + 2) = 80;
+        f.patch(0, trkr::noiseModel, trkr::voiceWords + 3) = 180;
+        if (lockedType >= 0) {
+            f.settings[trkr::lockCountOffset] = 1;
+            f.settings[trkr::lockOffset] = trkr::noiseField;
+            f.settings[trkr::lockOffset + 1] = lockedType;
+        }
+        f.apply();
+        f.render(1500, false, 1);
+        check(f.audible() && f.midi.count == 1 && f.midi.hits[0].note == 42,
+            "Noise sounds without a WAV and sends its GM note");
+        return f.pcm;
+    };
+    check(makeNoise(-1) != makeNoise(5), "Noise type obeys the cell lock above field 63");
+
+    const auto waveset = [](int note) {
+        Fixture f;
+        const int frames = 2000;
+        auto* sample = new trkr::Sample {f.rate, std::vector<int16_t>(2 * frames)};
+        for (int i = 0; i < frames; ++i)
+            sample->stereo[i * 2 + 1] = int16_t(i % 80 < 40 ? 9000 : -9000);
+        sample->analyzeWavesets();
+        check(sample->crossings.size() >= 24, "Wavesets analyzes a stereo file with a silent left channel");
+        f.engine.swapSample(0, sample);
+        f.group(0, 0) = trkr::wavesetModel;
+        f.patch(0, trkr::wavesetModel, trkr::voiceWords) = 5;
+        f.patch(0, trkr::wavesetModel, trkr::voiceWords + 1) = 8;
+        f.cell(0, 0) = note;
+        f.apply();
+        f.render(1500, false, 1);
+        int crossings = 0;
+        for (int i = 2; i < 1400; ++i)
+            if (f.pcm[2 * i - 1] <= 0 && f.pcm[2 * i + 1] > 0) ++crossings;
+        return crossings;
+    };
+    const int c3 = waveset(48), c4 = waveset(60);
+    check(c3 >= 17 && c3 <= 20 && std::abs(c4 - 2 * c3) <= 2,
+        "Wavesets groups preserve keyboard pitch across octaves");
+
+    auto glitch = [](bool cellFx, int wet, int wetLock) {
+        Fixture f;
+        const int frames = 160;
+        auto* sample = new trkr::Sample {f.rate, std::vector<int16_t>(2 * frames)};
+        for (int i = 0; i < frames; ++i)
+            sample->stereo[2 * i] = sample->stereo[2 * i + 1] = i < 64 ? -12000 : 18000;
+        f.engine.swapSample(0, sample);
+        f.group(0, 0) = 6;
+        f.group(0, 2) = 3;
+        if (cellFx) f.cell(3, 0) = trkr::glitchFx;
+        int offset = trkr::glitchOffset;
+        f.settings[offset] = wet;
+        f.settings[offset + 1] = 18;
+        f.settings[offset + 2] = 4;
+        if (wetLock >= 0) {
+            f.settings[trkr::lockCountOffset] = 1;
+            f.settings[trkr::lockOffset] = trkr::glitchField;
+            f.settings[trkr::lockOffset + 1] = wetLock;
+        }
+        f.apply();
+        f.render(450, false, 1);
+        check(f.midi.count == 1, "Glitch repeats audio with a single MIDI note");
+        return f.pcm;
+    };
+    const auto clean = glitch(false, 0, -1);
+    const auto repeat = glitch(true, 0, -1);
+    check(std::equal(clean.begin(), clean.begin() + 320, repeat.begin()), "Glitch preserves the original hit timing");
+    check(std::any_of(repeat.begin() + 348, repeat.end(), [](int16_t sample) { return sample != 0; }),
+        "Glitch plays the captured fragment after the source ends");
+    check(glitch(true, 0, 0) == clean, "A zero amount lock cancels the Glitch cell effect");
+    check(glitch(false, 75, -1) == clean && glitch(false, 75, 85) == clean,
+        "Glitch amount and amount locks cannot turn on repeats without GLT on the FX head");
+}
+
+void filterLockReadout() {
+    Fixture f;
+    constexpr int head = 1, cell = 101;
+    constexpr int index = trkr::displayFilter + head * trkr::displayFilterWords;
+    f.group(head, 0) = trkr::noiseModel;
+    f.patch(head, trkr::noiseModel, trkr::Cutoff) = 1000;
+    f.patch(head, trkr::noiseModel, trkr::FilterAmount) = 0;
+    f.patch(head, trkr::noiseModel, trkr::FilterSustain) = 100;
+    f.patch(head, trkr::noiseModel, trkr::Gate) = 220;
+    const auto lock = [&](int n, int field, int value) {
+        f.settings[trkr::lockOffset + 2 * n] = (head * trkr::cells + cell) * trkr::lockFields + field;
+        f.settings[trkr::lockOffset + 2 * n + 1] = value;
+    };
+    f.settings[trkr::lockCountOffset] = 4;
+    lock(0, trkr::Gate, 160);
+    lock(1, trkr::Cutoff, 250);
+    lock(2, trkr::FilterAmount, 75);
+    lock(3, trkr::FilterAttack, 80);
+    f.apply();
+    f.render(192, false, 0, false, 1 + head * trkr::cells + cell);
+    uint64_t state = f.display[index];
+    int firstHz = (state >> 16) & 0xffff;
+    check((state & 0xffff) == 21 && ((state >> 32) & 0xffff) == cell + 1
+        && (state >> 48) == ((1 << 0) | (1 << 4) | (1 << 5) | (1 << 7)),
+        "filter readout reports the preview cell, age and locks applied at the hit");
+    check((f.display[index + 1] & 0xffff) == 80 && (f.display[index + 2] & 0xffff) == 160
+        && (f.display[index + 2] >> 48) == 75 && firstHz > 250,
+        "filter readout reports the active ADSR and cutoff sweep");
+    f.render(384, false);
+    check(((f.display[index] >> 16) & 0xffff) > firstHz, "cutoff increases as the locked attack plays");
+    f.settings[trkr::lockBypassOffset] = 1;
+    f.apply();
+    f.render(192, false, 0, false, 1 + head * trkr::cells + cell);
+    check((f.display[index] >> 48) == 0 && ((f.display[index] >> 16) & 0xffff) == 1000,
+        "bypass reports the base cutoff without a lock");
+    f.render(6000, false);
+    check(f.display[index] == 0, "the filter readout clears after the head falls silent");
+}
+
 int main() {
+    filterLockReadout();
+    noiseWavesetsAndGlitch();
+    samplePhraseEngines();
     songBpmAndWarps();
     masterOutput();
     mixerSends();

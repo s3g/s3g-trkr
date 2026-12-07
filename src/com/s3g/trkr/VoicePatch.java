@@ -1,7 +1,7 @@
 package com.s3g.trkr;
 
 final class VoicePatch {
-    static final int ENGINES = 8, WORDS = 14;
+    static final int LEGACY_ENGINES = 8, NOISE_MODEL = 12, WAVESET_MODEL = 13, ENGINES = 14, WORDS = 14;
     static final int NOTE = 0, ATTACK = 1, DECAY = 2, SUSTAIN = 3, RELEASE = 4, GATE = 5, TUNE = 6;
     static final int CUTOFF = 7, RESONANCE = 8, AMOUNT = 9, F_ATTACK = 10, F_DECAY = 11,
         F_SUSTAIN = 12, F_RELEASE = 13;
@@ -14,6 +14,45 @@ final class VoicePatch {
         POSITION = 27, RES_NOISE = 28, STRETCH = 29;
     static final int BANK = 30, SHAPE = 31, SCAN = 32, SCAN_DECAY = 33, WT_BEND = 34,
         WT_SWEEP = 35, WT_IMPACT = 36, WT_NOISE = 37;
+    static final int CUT_ORDER = 38, CUT_REPEAT = 39, CUT_REVERSE = 40, CUT_PITCH = 41, CUT_LEVEL = 42, CUT_JOIN = 43;
+    static final int TEX_MODE = 44, TEX_RATE = 45, TEX_LENGTH = 46, TEX_SCATTER = 47, TEX_PITCH = 48,
+        TEX_GROUP = 49, TEX_SPREAD = 50, TEX_SEED = 51;
+    static final int GRAIN_MODE = 52, GRAIN_SIZE = 53, GRAIN_DENSITY = 54, GRAIN_SPRAY = 55,
+        GRAIN_PITCH = 56, GRAIN_SPREAD = 57;
+    static final int WEAVE_MODE = 58, WEAVE_LENGTH = 59, WEAVE_LAYERS = 60, WEAVE_EDGE = 61,
+        WEAVE_SPREAD = 62, WEAVE_PHASE = 63;
+    static final int NOISE_TYPE = 64, NOISE_COLOR = 65, NOISE_BAND = 66, NOISE_RATE = 67, NOISE_EDGE = 68, NOISE_WIDTH = 69;
+    static final int CYCLE_GROUP = 70, CYCLE_REPEAT = 71, CYCLE_STRIDE = 72, CYCLE_ORDER = 73, CYCLE_POS = 74, CYCLE_EDGE = 75;
+    static final int GLITCH_WET = 76, GLITCH_LENGTH = 77, GLITCH_REPEAT = 78, GLITCH_MODE = 79;
+    static final int[] GLITCH_FIELDS = {GLITCH_WET, GLITCH_LENGTH, GLITCH_REPEAT, GLITCH_MODE};
+    static final String[] GLITCH_LABELS = {"AMOUNT", "CAPTURE", "REPEATS", "MODE"};
+    static final int[][] PHRASE_FIELDS = {
+        {CUT_ORDER, CUT_REPEAT, CUT_REVERSE, CUT_PITCH, CUT_LEVEL, CUT_JOIN},
+        {TEX_MODE, TEX_RATE, TEX_LENGTH, TEX_SCATTER, TEX_PITCH, TEX_GROUP, TEX_SPREAD, TEX_SEED},
+        {GRAIN_MODE, GRAIN_SIZE, GRAIN_DENSITY, GRAIN_SPRAY, GRAIN_PITCH, GRAIN_SPREAD},
+        {WEAVE_MODE, WEAVE_LENGTH, WEAVE_LAYERS, WEAVE_EDGE, WEAVE_SPREAD, WEAVE_PHASE},
+        {NOISE_TYPE, NOISE_COLOR, NOISE_BAND, NOISE_RATE, NOISE_EDGE, NOISE_WIDTH},
+        {CYCLE_GROUP, CYCLE_REPEAT, CYCLE_STRIDE, CYCLE_ORDER, CYCLE_POS, CYCLE_EDGE}
+    };
+    static final String[][] PHRASE_LABELS = {
+        {"ORDER", "REPEAT", "REVERSE", "PITCH VAR", "LEVEL VAR", "JOIN"},
+        {"MODE", "RATE", "LENGTH", "SCATTER", "PITCH RANGE", "GROUP", "SPREAD", "SEED"},
+        {"MODE", "SIZE", "DENSITY", "POS SPRAY", "PITCH VAR", "SPREAD"},
+        {"MODE", "LENGTH", "LAYERS", "EDGE", "SPREAD", "PHASE"},
+        {"TYPE", "COLOR", "BANDWIDTH", "DENSITY", "EDGE", "WIDTH"},
+        {"GROUP", "REPEATS", "STRIDE", "ORDER", "POSITION", "SEAM"}
+    };
+    private static final String[] CUT_ORDERS = {"FORWARD", "REVERSE", "PALINDROME", "RANDOM", "WALK", "SHUFFLE"};
+    private static final String[] TEX_MODES = {"SPRAY", "GROUPED", "MOTIF", "ORNAMENT"};
+    private static final String[] SOURCE_MODES = {"SCAN", "FREEZE", "CLOUD", "SLICE"};
+    private static final String[] NOISE_TYPES = {"BAND", "DUST", "CRACKLE", "STATIC", "CLICK", "DATA"};
+    private static final String[] CYCLE_ORDERS = {"FORWARD", "REVERSE", "PALINDROME"};
+    private static final String[] GLITCH_MODES = {"REPEAT", "REVERSE", "DIVIDE"};
+    private static final int[] GLITCH_DEFAULTS = {0, 30, 4, 0};
+    private static final int[][] PHRASE_DEFAULTS = {
+        {0, 1, 0, 0, 0, 4}, {0, 8, 125, 20, 7, 4, 50, 1}, {2, 48, 24, 40, 3, 55}, {0, 1600, 3, 120, 65, 40},
+        {0, 48, 78, 45, 35, 15}, {1, 8, 1, 0, 0, 12}
+    };
     static final int[][] ENV_FIELDS = {
         {ATTACK, DECAY, SUSTAIN, RELEASE, GATE, TUNE},
         {F_ATTACK, F_DECAY, F_SUSTAIN, F_RELEASE, CUTOFF, RESONANCE, AMOUNT},
@@ -29,11 +68,15 @@ final class VoicePatch {
     static final String[] LOCK_LABELS = {
         "NOTE", "ATK", "DEC", "SUS", "REL", "GATE", "TUN", "CUT", "RES", "AMT", "FAT", "FDC", "FSU", "FRL",
         "BND", "SWP", "RAT", "IDX", "FMD", "IMP", "NOI", "NDC", "BDY", "RNG", "DMP", "BRT", "STR", "POS",
-        "NOI", "STC", "BNK", "SHP", "SCN", "SCD", "BND", "SWP", "IMP", "NOI"
+        "NOI", "STC", "BNK", "SHP", "SCN", "SCD", "BND", "SWP", "IMP", "NOI",
+        "ORD", "RPT", "REV", "PVR", "LVR", "JON", "MOD", "RTE", "LEN", "SCT", "RNG", "GRP", "SPD", "SED",
+        "MOD", "SIZ", "DEN", "SPR", "PVR", "SPD", "MOD", "LEN", "LAY", "EDG", "SPD", "PHS",
+        "TYP", "COL", "BND", "DEN", "EDG", "WID", "GRP", "RPT", "STR", "ORD", "POS", "SEM",
+        "GLT", "CAP", "RPT", "MOD"
     };
     private static final String[] BODIES = {"OPEN", "KICK", "SNARE", "TOM", "BELL", "HAT", "CRASH", "CBASS"};
     private static final String[] BANKS = {"SINE", "ROUND", "SAW", "ODD", "METAL", "FORM", "HOLLOW", "GLASS"};
-    static final int[] GM = {36, 38, 42, 51, 45, 39, 36, 36};
+    static final int[] GM = {36, 38, 42, 51, 45, 39, 36, 36, 36, 36, 36, 36, 42, 36};
     static final String[] LABELS = {
         "Drum note", "Attack", "Decay", "Sustain", "Release", "Gate", "Tune", "Cutoff",
         "Resonance", "Envelope amount", "Filter attack", "Filter decay", "Filter sustain", "Filter release",
@@ -41,13 +84,22 @@ final class VoicePatch {
     };
     static final int[] MIN = {-1, 1, 0, 0, 1, 1, -24, 40, 0, -100, 0, 0, 0, 0,
         -48, 1, 25, 0, 1, 0, 0, 1,
-        0, 10, 0, 0, 0, 0, 0, 50, 0, 0, -100, 1, -48, 1, 0, 0};
+        0, 10, 0, 0, 0, 0, 0, 50, 0, 0, -100, 1, -48, 1, 0, 0,
+        0, 1, 0, 0, 0, 0, 0, 1, 20, 0, 0, 2, 0, 1,
+        0, 8, 2, 0, 0, 0, 0, 250, 1, 2, 0, 0,
+        0, -100, 0, 1, 0, 0, 1, 1, 1, 0, 0, 0, 0, 2, 1, 0};
     static final int[] MAX = {127, 500, 4000, 100, 4000, 30000, 24, 18000, 100, 100, 1000, 4000, 100, 4000,
         48, 1000, 1600, 600, 1500, 100, 100, 2000,
-        7, 2400, 100, 100, 100, 100, 100, 160, 7, 100, 100, 2400, 48, 1500, 100, 100};
+        7, 2400, 100, 100, 100, 100, 100, 160, 7, 100, 100, 2400, 48, 1500, 100, 100,
+        5, 16, 100, 24, 100, 100, 3, 24, 2000, 100, 24, 8, 100, 9999,
+        3, 250, 80, 100, 24, 100, 3, 12000, 4, 500, 100, 100,
+        5, 100, 100, 240, 100, 100, 8, 16, 16, 2, 100, 100, 100, 160, 16, 2};
     private static final String[] UNITS = {"", "ms", "ms", "%", "ms", "ms", "st",
         "Hz", "%", "%", "ms", "ms", "%", "ms", "st", "ms", "×", "", "ms", "%", "%", "ms",
-        "", "ms", "%", "%", "%", "%", "%", "%", "", "%", "%", "ms", "st", "ms", "%", "%"};
+        "", "ms", "%", "%", "%", "%", "%", "%", "", "%", "%", "ms", "st", "ms", "%", "%",
+        "", "", "%", "st", "%", "ms", "", "Hz", "ms", "%", "st", "", "%", "",
+        "", "ms", "Hz", "%", "st", "%", "", "ms", "", "ms", "%", "%",
+        "", "%", "%", "Hz", "%", "%", "", "", "", "", "%", "%", "%", "ms", "", ""};
     // Note override, amp ADSR and gate, tuning, filter cutoff/resonance/amount and filter ADSR.
     // Synths also store bend, sweep time, FM ratio/index/decay, impact and noise level/decay.
     static final int[][] DEFAULTS = {
@@ -58,7 +110,13 @@ final class VoicePatch {
         {-1, 2, 178,   0,  88,   200, 0,  3000, 28,  23, 1,  48, 0,  85, 17, 106, 159,  95, 140, 20, 10,  95},
         {-1, 1, 134,   0,  56,   152, 0,  3400, 30,  43, 0,  39, 0,  59,  0,  45, 183,  85,  78, 48, 88, 186},
         {-1, 1,   0, 100, 120, 30000, 0, 18000,  0,   0, 0, 100, 0, 100},
-        {-1, 1,   0, 100, 120, 30000, 0, 18000,  0,   0, 0, 100, 0, 100}
+        {-1, 1,   0, 100, 120, 30000, 0, 18000,  0,   0, 0, 100, 0, 100},
+        {-1, 1,   0, 100,  30,   480, 0, 18000,  0,   0, 0, 100, 0, 100},
+        {-1, 3,   0, 100, 100,   850, 0, 18000,  0,   0, 0, 100, 0, 100},
+        {-1, 4,   0, 100,  75,   550, 0, 18000,  0,   0, 0, 100, 0, 100},
+        {-1, 8,   0, 100, 330,  2600, 0, 18000,  0,   0, 0, 100, 0, 100},
+        {-1, 1,  85,   0,  45,   120, 0, 18000,  0,   0, 0, 100, 0, 100},
+        {-1, 2,   0, 100, 150,   360, 0, 18000,  0,   0, 0, 100, 0, 100}
     };
     // BODY, ring, damping, brightness, strike, position, noise, modal stretch.
     private static final int[][] RESON_DEFAULTS = {
@@ -82,11 +140,14 @@ final class VoicePatch {
     private VoicePatch() {}
 
     static int defaultFor(int model, int field) {
+        if (field >= GLITCH_WET) return GLITCH_DEFAULTS[field - GLITCH_WET];
+        if (field >= CUT_ORDER) return PHRASE_DEFAULTS[model - LEGACY_ENGINES][field - phraseFields(model)[0]];
         if (field >= BANK) return TABLE_DEFAULTS[model][field - BANK];
         if (field >= BODY) return RESON_DEFAULTS[model][field - BODY];
         return DEFAULTS[model][field];
     }
 
+    static int[] phraseFields(int model) { return PHRASE_FIELDS[model - LEGACY_ENGINES]; }
     static int dragValue(int field, int initial, float travel) {
         int min = MIN[field], max = MAX[field];
         if (travel == 0f) return initial;
@@ -107,6 +168,12 @@ final class VoicePatch {
     }
 
     static String display(int field, int value) {
+        if (field == CUT_ORDER) return CUT_ORDERS[value];
+        if (field == TEX_MODE) return TEX_MODES[value];
+        if (field == GRAIN_MODE || field == WEAVE_MODE) return SOURCE_MODES[value];
+        if (field == NOISE_TYPE) return NOISE_TYPES[value];
+        if (field == CYCLE_ORDER) return CYCLE_ORDERS[value];
+        if (field == GLITCH_MODE) return GLITCH_MODES[value];
         if (field == BODY) return BODIES[value];
         if (field == BANK) return BANKS[value];
         if (field == RATIO || field == INDEX)
@@ -115,7 +182,8 @@ final class VoicePatch {
     }
 
     static String lockValue(int field, int value) {
-        if (field == BODY || field == BANK || field == RATIO || field == INDEX) return display(field, value);
+        if (field == CUT_ORDER || field == TEX_MODE || field == GRAIN_MODE || field == WEAVE_MODE || field == BODY
+                || field == BANK || field == RATIO || field == INDEX || field == NOISE_TYPE || field == CYCLE_ORDER || field == GLITCH_MODE) return display(field, value);
         return Integer.toString(value);
     }
 }

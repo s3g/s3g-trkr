@@ -112,6 +112,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_prepareSample(
                     valid &= sample->cuts[i] < sourceFrames && (!i || sample->cuts[i] > sample->cuts[i - 1]);
                 if (valid && !env->ExceptionCheck()) {
                     for (auto& cut : sample->cuts) cut = sample->frameAt(cut);
+                    sample->analyzeWavesets();
                     return reinterpret_cast<jlong>(sample);
                 }
             }

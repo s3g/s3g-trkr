@@ -9,8 +9,8 @@ constexpr float tau = 6.2831853f;
 constexpr float outputCeiling = .89125094f;
 constexpr float referencePeak = .12589254f;
 constexpr std::array<float, drumModels> frequency {51, 176, 3011, 813, 98, 637};
-constexpr std::array<int, engineCount> gmNotes {36, 38, 42, 51, 45, 39, 36, 36};
-constexpr std::array<int, planes> limits {127, 127, 100, firstBurst + burstSlots - 1};
+constexpr std::array<int, modelCount> gmNotes {36, 38, 42, 51, 45, 39, 36, 36, 36, 36, 36, 36, 42, 36};
+constexpr std::array<int, planes> limits {127, 127, 100, glitchFx};
 
 int scaledTicks(int ticks, int rate) {
     return std::max(1, ticks * (rate == 0 ? 2 : 1) / (rate == 2 ? 2 : 1));
@@ -61,9 +61,14 @@ void Engine::reopen(int rate) {
     rate_ = rate;
     mixFx_.prepare(rate_);
     priorityDuck_.prepare(rate_);
+    for (auto& effect : glitches_) {
+        effect.clear();
+        effect.buffer.resize(rate_ * maxGlitchMs / 1000);
+    }
     loadFadeFrame_ = loadFadeLength_ = 0;
     mixerReady_ = false;
     voices_ = {};
+    filterReadouts_ = {};
     slicePreview_ = {};
     presetPreview_ = {};
     repeat_ = {};
@@ -246,9 +251,13 @@ void Engine::bindSample(int group, Sample* next) {
     auto* old = group_[group].sample;
     if (old == next) return;
     group_[group].sample = next;
-    if (old)
+    cutPaths_[group] = {};
+    glitches_[group].clear();
+    if (old) {
+        if (voices_[group][filterReadouts_[group].voice].sample == old) filterReadouts_[group] = {};
         for (auto& voice : voices_[group])
             if (voice.sample == old) voice = {};
+    }
     if (old && slicePreview_.sample == old) slicePreview_ = {};
     if (old && presetPreview_.sample == old) presetPreview_ = {};
 }
@@ -380,15 +389,18 @@ void Engine::configureVoices(const int* words, bool updateSliceMap) {
     for (int g = 0; g < groups; ++g) {
         const auto* data = words + groupOffset + g * groupWords;
         auto& group = group_[g];
-        group.model = std::clamp(data[0], 0, engineCount - 1);
+        int model = std::clamp(data[0], 0, modelCount - 1);
+        if (group.model != model) cutPaths_[g] = {};
+        group.model = model;
         group.output = std::clamp(data[2], 1, 3);
         group.channel = std::clamp(data[3], 0, 15);
-        group.mode = std::clamp(data[4], 0, group.model == sliceModel ? sliceMode : 2);
+        group.mode = std::clamp(data[4], 0, usesRegions(model) ? sliceMode : 2);
         group.slices = std::clamp(data[5], 2, 16);
         if (updateSliceMap)
             for (int cell = 0; cell < cells; ++cell)
                 slices_[g][cell] = std::clamp(words[sliceOffset + g * cells + cell], 0, 127);
-        const auto* patch = words + voiceOffset + (g * engineCount + group.model) * voiceWords;
+        const auto* patch = words + voicePatchOffset(g, model);
+        std::copy_n(words + glitchOffset + g * glitchWords, glitchWords, group.glitch.begin());
         std::copy_n(patch, voiceWords, group.patch.begin());
         group.synthesis = static_cast<Synthesis>(std::clamp(words[synthesisOffset + g], 0, 2));
         if (group.model < drumModels) {
@@ -396,6 +408,8 @@ void Engine::configureVoices(const int* words, bool updateSliceMap) {
             const int* tone = group.synthesis == Synthesis::FM ? words + drumOffset + address * drumWords
                 : words + synthesisPatchOffset + (address * 2 + int(group.synthesis) - 1) * synthesisWords;
             std::copy_n(tone, synthesisWords, group.tone.begin());
+        } else if (model >= cutModel) {
+            std::copy_n(patch + voiceWords, synthesisWords, group.tone.begin());
         }
         prepareVoice(group);
         levelsAndPans[2 * g] = data[1];
@@ -507,6 +521,9 @@ void Engine::reset() {
 }
 
 void Engine::resetHeads() {
+    cutPaths_ = {};
+    filterReadouts_ = {};
+    for (auto& effect : glitches_) effect.clear();
     contacts_ = {};
     flashes_ = {};
     repeat_ = {};
@@ -762,6 +779,7 @@ void Engine::hit(int g, int offset, MidiBlock& midi, bool manual, int previewCel
     if (!hitsEnabled_.test(cell)) return;
     auto read = [&](int p) { return table_[p][heads_[p][g].position()]; };
     Strike strike {table_[0][cell], read(1), read(3)};
+    strike.cell = cell;
     if (!manual && (!strike.velocity || int(random(seed_) % 100) >= read(2))) return;
     if (!strike.velocity) strike.velocity = 100;
     if (group_[g].mode == sliceMode) strike.slice = slices_[g][cell];
@@ -771,11 +789,11 @@ void Engine::hit(int g, int offset, MidiBlock& midi, bool manual, int previewCel
     for (auto lock = first; lock != end && lock->key < route + lockFields; ++lock) {
         int field = lock->key - route;
         if (field == DrumNote) continue;
-        strike.lockMask |= uint64_t(1) << field;
+        strike.lockMask.set(field);
         strike.locked[field] = lock->value;
     }
     repeat_[g] = {};
-    if (strike.fx >= firstBurst) {
+    if (strike.fx >= firstBurst && strike.fx < glitchFx) {
         const auto& burst = bursts_[strike.fx - firstBurst];
         int count = std::clamp(burst[0], 1, burstEvents);
         int64_t dwell = manual && previewCell >= 0 ? stepTicks : heads_[0][g].duration();
@@ -805,32 +823,64 @@ void Engine::fire(int g, const Strike& strike, int offset, MidiBlock& midi) {
     auto config = group_[g];
     hits_[g] = frame_ + rate_ / 9;
     bool drum = config.mode == 2;
-    bool addressed = config.model == sliceModel && strike.slice >= 0;
+    bool addressed = usesRegions(config.model) && strike.slice >= 0;
     int note = addressed ? (48 + strike.slice) % 128
         : std::clamp((drum ? config.drumNote : strike.note) + strike.transpose, 0, 127);
     if ((config.output & 2) && midi.count < midiCapacity)
         midi.hits[midi.count++] = {offset, config.channel, note, strike.velocity};
-    if (!(config.output & 1) || (config.model >= drumModels && !config.sample)) return;
-    if (strike.lockMask) {
-        int toneOffset = voiceWords + int(config.synthesis) * synthesisWords;
+    if (!(config.output & 1) || (usesSample(config.model) && !config.sample)) return;
+    if (strike.lockMask.any()) {
         bool changed = false;
         for (int field = 1; field < voiceWords; ++field) {
-            if (!(strike.lockMask & (uint64_t(1) << field))) continue;
+            if (!strike.lockMask[field]) continue;
             config.patch[field] = strike.locked[field];
             changed = true;
         }
-        if (config.model < drumModels) {
-            for (int i = 0; i < synthesisWords; ++i) {
-                if (!(strike.lockMask & (uint64_t(1) << (toneOffset + i)))) continue;
+        constexpr int starts[] {cutField, textureField, grainField, weaveField, noiseField, wavesetField, glitchField};
+        int toneOffset = voiceWords + int(config.synthesis) * synthesisWords;
+        int toneFields = config.model < drumModels ? synthesisWords : 0;
+        if (config.model >= cutModel) {
+            int index = config.model - cutModel;
+            toneOffset = starts[index];
+            toneFields = starts[index + 1] - toneOffset;
+        }
+        for (int i = 0; i < toneFields; ++i) {
+            if (strike.lockMask[toneOffset + i]) {
                 config.tone[i] = strike.locked[toneOffset + i];
                 changed = true;
             }
         }
         if (changed) prepareVoice(config);
     }
+    if (strike.fx == glitchFx) {
+        if (config.glitch[0] == 0) config.glitch[0] = 100;
+        for (int i = 0; i < glitchWords; ++i)
+            if (strike.lockMask[glitchField + i]) config.glitch[i] = strike.locked[glitchField + i];
+    } else {
+        config.glitch[0] = 0;
+    }
+    glitches_[g].trigger(config.glitch, rate_);
     auto& pair = voices_[g];
-    auto& voice = pair[pair[0].lastAmp <= pair[1].lastAmp ? 0 : 1];
-    startVoice(voice, config, strike, g, note);
+    const int slot = pair[0].lastAmp <= pair[1].lastAmp ? 0 : 1;
+    if (!startVoice(pair[slot], config, strike, g, note)) {
+        if (pair[slot].level == 0 && filterReadouts_[g].voice == slot) filterReadouts_[g] = {};
+        return;
+    }
+    auto& readout = filterReadouts_[g];
+    readout = {};
+    readout.frame = frame_;
+    readout.voice = slot;
+    readout.cell = strike.cell;
+    constexpr std::array<VoiceField, 8> fields {
+        FilterAttack, FilterDecay, FilterSustain, FilterRelease, Gate, Cutoff, Resonance, FilterAmount
+    };
+    for (int i = 0; i < int(fields.size()); ++i) {
+        int field = fields[i];
+        uint64_t value = uint16_t(config.patch[field]);
+        if (i < 4) readout.timing |= value << (16 * i);
+        else readout.tone |= value << (16 * (i - 4));
+        if (strike.lockMask[field]) readout.locks |= 1 << i;
+    }
 }
 
 void Engine::previewPreset(int g, int model, int synthesis, int mode, int slices, int cueEnd, const int* patch) {
@@ -841,35 +891,37 @@ void Engine::previewPreset(int g, int model, int synthesis, int mode, int slices
         envelope.release = std::min(envelope.release, std::max(1, rate_ / 100));
         return;
     }
-    if (g >= groups || model < 0 || model >= engineCount) return;
+    if (g >= groups || model < 0 || model >= modelCount) return;
     Group config;
     config.model = model;
     config.mode = mode;
     config.slices = std::clamp(slices, 2, 16);
     config.synthesis = static_cast<Synthesis>(std::clamp(synthesis, 0, 2));
-    config.sample = model >= drumModels ? group_[g].sample : nullptr;
-    if (model >= drumModels && !config.sample) return;
+    config.sample = usesSample(model) ? group_[g].sample : nullptr;
+    if (usesSample(model) && !config.sample) return;
     std::copy_n(patch, voiceWords, config.patch.begin());
     std::copy_n(patch + voiceWords, synthesisWords, config.tone.begin());
     prepareVoice(config);
     Strike strike {48, 112, 0};
-    if (model == sliceModel) strike.slice = 0;
+    if (model == sliceModel || (model == wavesetModel && cueEnd > 0)) strike.slice = 0;
     startVoice(presetPreview_, config, strike, g, 48, cueEnd);
 }
 
-void Engine::startVoice(Voice& voice, const Group& config, const Strike& strike, int g, int note, int cueEnd) {
+bool Engine::startVoice(Voice& voice, const Group& config, const Strike& strike, int g, int note, int cueEnd) {
     bool drum = config.mode == 2;
-    bool addressed = config.model == sliceModel && strike.slice >= 0;
+    bool addressed = usesRegions(config.model) && strike.slice >= 0;
     int length = config.sample ? int(config.sample->stereo.size() / 2) : 0;
-    bool marked = config.model == sliceModel && cueEnd < 0 && !config.sample->cuts.empty();
-    int count = marked ? int(config.sample->cuts.size()) : config.model == sliceModel ? std::min(config.slices, length) : 1;
-    if (addressed && strike.slice >= count) return;
+    bool marked = usesRegions(config.model) && (cueEnd < 0 || (config.model >= cutModel && cueEnd > 0))
+        && config.sample && !config.sample->cuts.empty();
+    int count = marked ? int(config.sample->cuts.size()) : usesRegions(config.model) ? std::min(config.slices, length) : 1;
+    if (addressed && strike.slice >= count) return false;
     voice = {};
     voice.level = .34f * strike.velocity / 127.f;
     voice.model = config.model;
     voice.amplitude = config.amplitude;
     voice.filter = config.filter;
     voice.cutoff = config.cutoff;
+    voice.filterHz = std::min(voice.cutoff, .43f * rate_);
     voice.damping = config.damping;
     voice.amount = config.amount;
     voice.filtered = config.cutoff < 18000.f || config.damping < 2.f || config.amount != 0.f;
@@ -882,19 +934,43 @@ void Engine::startVoice(Voice& voice, const Group& config, const Strike& strike,
         else if (config.synthesis == Synthesis::Reson) voice.reson = config.reson;
         else voice.table = config.table;
         voice.step = pitchStep_[config.model] * ratio * config.tune;
-        return;
+        return voice.level > 0;
+    }
+    if (config.model == noiseModel) {
+        prepareNoise(voice, config, ratio * config.tune);
+        return voice.level > 0;
     }
     voice.sample = config.sample;
-    const auto& cuts = voice.sample->cuts;
-    int slice = addressed ? strike.slice : drum ? 0 : (note - 48 + 64 * count) % count;
-    voice.start = marked ? cuts[slice] : length * slice / count;
-    voice.end = marked ? (slice + 1 < count ? cuts[slice + 1] : length) : length * (slice + 1) / count;
-    if (config.model == sliceModel && cueEnd > 0) voice.end = voice.sample->frameAt(cueEnd);
-    if (voice.end <= voice.start) { voice.level = 0; return; }
+    if (length == 0) { voice.level = 0; return false; }
     if (config.model == sliceModel && config.mode == 0) ratio = 1.f;
-    bool reverse = strike.fx == 1;
-    voice.position = reverse ? voice.end - 1 : voice.start;
-    voice.speed = ratio * config.tune * voice.sample->rate / rate_ * (reverse ? -1 : 1);
+    voice.speed = ratio * config.tune * voice.sample->rate / rate_ * (strike.fx == 1 ? -1 : 1);
+    if (config.model == wavesetModel) {
+        prepareWaveset(voice, config, ratio * config.tune, addressed ? strike.slice : -1, count, marked);
+        return voice.level > 0;
+    }
+    if (config.model >= textureModel) {
+        preparePhrase(voice, config, g, note, addressed ? strike.slice : -1, count, marked);
+        return voice.level > 0;
+    }
+    int slice = addressed ? strike.slice : drum ? 0 : (note - 48 + 64 * count) % count;
+    if (config.model == cutModel) {
+        CutPath previewPath;
+        auto& path = cueEnd < 0 ? cutPaths_[g] : previewPath;
+        if (!path.seed) path.seed = 0x9e3779b9u + g * 977u;
+        slice = chooseCut(voice, path, config, count, addressed ? strike.slice : -1);
+    }
+    auto bounds = sampleRegion(*voice.sample, slice, count, marked);
+    voice.start = bounds[0];
+    voice.end = bounds[1];
+    if (config.model == sliceModel && cueEnd > 0) voice.end = voice.sample->frameAt(cueEnd);
+    if (voice.end <= voice.start) { voice.level = 0; return false; }
+    if (config.model == cutModel) {
+        int join = int(int64_t(std::clamp(config.tone[5], 0, 100)) * rate_ / 1000);
+        int half = int(.5 * (voice.end - voice.start) / std::abs(voice.speed));
+        voice.edgeFade = std::max(1, std::min(std::max(8, join), half));
+    }
+    voice.position = voice.speed < 0 ? voice.end - 1 : voice.start;
+    return true;
 }
 
 std::array<float, 2> Engine::sound(Voice& v) {
@@ -905,20 +981,18 @@ std::array<float, 2> Engine::sound(Voice& v) {
     int age = v.age++;
     float amplitude = v.level * v.amplitude.at(age);
     std::array<float, 2> signal;
-    if (v.sample) {
+    if (v.model == noiseModel) {
+        signal = playNoise(v);
+    } else if (v.model == wavesetModel) {
+        signal = playWaveset(v);
+    } else if (v.sample && v.model >= textureModel) {
+        signal = playPhrase(v, age);
+    } else if (v.sample) {
         if (v.position < v.start || v.position >= v.end) { v.lastAmp = v.level = 0; return {}; }
-        int i = int(v.position);
         float end = float(v.speed > 0 ? v.end - v.position : v.position - v.start + 1);
         float fade = std::min(1.f, end / (v.edgeFade * float(std::abs(v.speed))));
-        const auto& pcm = v.sample->stereo;
-        if (v.speed == 1.0 || v.speed == -1.0) {
-            signal = {pcm[2 * i] * (1.f / 32768.f), pcm[2 * i + 1] * (1.f / 32768.f)};
-        } else {
-            int next = std::min(i + 1, v.end - 1);
-            float f = float(v.position - i);
-            signal = {(pcm[2 * i] + f * (pcm[2 * next] - pcm[2 * i])) * (1.f / 32768.f),
-                      (pcm[2 * i + 1] + f * (pcm[2 * next + 1] - pcm[2 * i + 1])) * (1.f / 32768.f)};
-        }
+        if (v.model == cutModel) fade *= std::min(1.f, float(age + 1) / v.edgeFade);
+        signal = sampleFrame(*v.sample, v.position, v.end, v.speed);
         v.position += v.speed;
         amplitude *= fade;
     } else {
@@ -937,8 +1011,8 @@ std::array<float, 2> Engine::sound(Voice& v) {
 
 void Engine::filter(Voice& v, std::array<float, 2>& signal, int age) const {
     if (age == 0 || (v.amount != 0.f && (age & 15) == 0)) {
-        float cutoff = std::clamp(v.cutoff * std::exp2(v.amount * v.filter.at(age)), 20.f, .43f * rate_);
-        float g = std::tan(.5f * tau * cutoff / rate_);
+        v.filterHz = std::clamp(v.cutoff * std::exp2(v.amount * v.filter.at(age)), 20.f, .43f * rate_);
+        float g = std::tan(.5f * tau * v.filterHz / rate_);
         v.a1 = 1.f / (1.f + g * (g + v.damping));
         v.a2 = g * v.a1;
         v.a3 = g * v.a2;
@@ -1096,12 +1170,20 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
                 mix.right = mix.mixFrames ? mix.right + mix.deltaRight : mix.targetRight;
             }
             auto& lane = strips[g];
-            for (auto& voice : voices_[g]) {
-                auto sample = sound(voice);
-                float l = sample[0] * mix.left, r = sample[1] * mix.right;
-                left += l;
-                right += r;
-                if (mixSends_ || ducking) { lane[0] += l; lane[1] += r; }
+            const auto voiceA = sound(voices_[g][0]), voiceB = sound(voices_[g][1]);
+            if (glitches_[g].remaining || glitches_[g].transition) {
+                const auto signal = glitches_[g].process({voiceA[0] + voiceB[0], voiceA[1] + voiceB[1]});
+                lane = {signal[0] * mix.left, signal[1] * mix.right};
+                left += lane[0];
+                right += lane[1];
+            } else {
+                float aLeft = voiceA[0] * mix.left, aRight = voiceA[1] * mix.right;
+                float bLeft = voiceB[0] * mix.left, bRight = voiceB[1] * mix.right;
+                left += aLeft;
+                left += bLeft;
+                right += aRight;
+                right += bRight;
+                if (mixSends_ || ducking) lane = {aLeft + bLeft, aRight + bRight};
             }
             if (mixSends_) {
                 if (mix.sendFrames > 0) {
@@ -1197,5 +1279,16 @@ void Engine::describe(int64_t* display, bool playing) const {
     display[displayPeak] = int(outputPeak_ * 32767.f);
     display[displayRms] = int(std::sqrt(outputPower_) * 32767.f);
     display[displayDuck] = priorityDuck_.reductionTenths();
+    for (int g = 0; g < groups; ++g) {
+        const auto& readout = filterReadouts_[g];
+        const auto& voice = voices_[g][readout.voice];
+        const bool show = readout.frame >= 0 && (voice.level > 0 || frame_ - readout.frame < rate_ / 8);
+        auto* filter = display + displayFilter + g * displayFilterWords;
+        // Age + 1, cutoff in Hz, cell + 1, and the applied lock bits.
+        filter[0] = show ? (1 + int64_t(voice.age) * 1000 / rate_) | (int64_t(voice.filterHz) << 16)
+            | (int64_t(readout.cell + 1) << 32) | (int64_t(readout.locks) << 48) : 0;
+        filter[1] = static_cast<int64_t>(readout.timing);
+        filter[2] = static_cast<int64_t>(readout.tone);
+    }
 }
 }

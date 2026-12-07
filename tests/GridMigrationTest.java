@@ -258,6 +258,67 @@ public final class GridMigrationTest {
         check(priorPack.gridSize() == 16 && priorPack.slice(0, 0) == 0
             && priorPack.voiceLock(0, 0, VoicePatch.CUTOFF) == Pattern.NO_LOCK,
             "previous packs open at 16x16 with no extra assignments");
+        Pattern phrase = new Pattern(cells);
+        phrase.setVoiceLock(2, 101, VoicePatch.WEAVE_PHASE, 78);
+        phrase.setGroup(2, 0, Pattern.WEAVE_MODEL);
+        phrase.setVoice(2, Pattern.WEAVE_MODEL, VoicePatch.WEAVE_LENGTH, 2700);
+        Pattern restoredPhrase = Pattern.fromSnapshot(new Pattern(), phrase.snapshot());
+        Pattern restoredKit = Pattern.fromKit(new Pattern(), phrase.kitSnapshot());
+        check(restoredPhrase.voiceLock(2, 101, VoicePatch.WEAVE_PHASE) == 78
+            && restoredKit.group(2, 0) == Pattern.WEAVE_MODEL
+            && restoredKit.voice(2, Pattern.WEAVE_MODEL, VoicePatch.WEAVE_LENGTH) == 2700,
+            "sample engines retain their highest lock field and their kit parameters");
+
+        int legacyCell = 2 * Pattern.CELLS + 101;
+        Pattern prePhrase = new Pattern();
+        prePhrase.values[Pattern.LOCK_COUNT] = 1;
+        prePhrase.values[Pattern.LOCK_BASE] = legacyCell * VoicePatch.CUT_ORDER + VoicePatch.CUTOFF;
+        prePhrase.values[Pattern.LOCK_BASE + 1] = 2345;
+        byte[] encoded = Base64.getDecoder().decode(prePhrase.snapshot());
+        int oldSize = Pattern.PHRASE_BASE * Integer.BYTES, newSize = Pattern.WORDS * Integer.BYTES;
+        byte[] oldSnapshot = new byte[oldSize + encoded.length - newSize];
+        System.arraycopy(encoded, 0, oldSnapshot, 0, oldSize);
+        System.arraycopy(encoded, newSize, oldSnapshot, oldSize, encoded.length - newSize);
+        Map<String, Object> prefs = new HashMap<>();
+        prefs.put("values.16.duckfx", Base64.getEncoder().encodeToString(java.util.Arrays.copyOf(encoded, oldSize)));
+        check(Pattern.fromSnapshot(phrase, Base64.getEncoder().encodeToString(oldSnapshot))
+            .voiceLock(2, 101, VoicePatch.CUTOFF) == 2345
+            && new Pattern(store(prefs)).voiceLock(2, 101, VoicePatch.CUTOFF) == 2345,
+            "older saved patterns and workspaces migrate lock keys on nonzero cells and heads");
+        int phraseSize = Pattern.V021_WORDS * Integer.BYTES;
+        byte[] phraseBytes = Base64.getDecoder().decode(phrase.snapshot());
+        ByteBuffer.wrap(phraseBytes).putInt(Pattern.LOCK_BASE * Integer.BYTES,
+            legacyCell * VoicePatch.NOISE_TYPE + VoicePatch.WEAVE_PHASE).putInt(Pattern.LOCK_COUNT * Integer.BYTES, 1)
+            .putInt((Pattern.LOCK_BASE + 1) * Integer.BYTES, 78);
+        byte[] priorPhrase = new byte[phraseSize + phraseBytes.length - newSize];
+        System.arraycopy(phraseBytes, 0, priorPhrase, 0, phraseSize);
+        System.arraycopy(phraseBytes, newSize, priorPhrase, phraseSize, phraseBytes.length - newSize);
+        byte[] phraseKit = Base64.getDecoder().decode(phrase.kitSnapshot());
+        int payload = phraseKit.length - (newSize - phraseSize);
+        byte[] priorKit = java.util.Arrays.copyOf(phraseKit, payload);
+        System.arraycopy(phraseKit, phraseKit.length - 4, priorKit, payload - 4, 4);
+        prefs.clear();
+        prefs.put("values.16.samplefx", Base64.getEncoder().encodeToString(java.util.Arrays.copyOf(phraseBytes, phraseSize)));
+        check(Pattern.fromSnapshot(new Pattern(), Base64.getEncoder().encodeToString(priorPhrase))
+            .voiceLock(2, 101, VoicePatch.WEAVE_PHASE) == 78
+            && new Pattern(store(prefs)).voiceLock(2, 101, VoicePatch.WEAVE_PHASE) == 78
+            && Pattern.fromKit(new Pattern(), Base64.getEncoder().encodeToString(priorKit))
+                .voice(2, Pattern.WEAVE_MODEL, VoicePatch.WEAVE_LENGTH) == 2700,
+            "0.21.0 workspaces, patterns and kits retain fields on later heads");
+
+        phrase.setGroup(2, 0, VoicePatch.NOISE_MODEL);
+        phrase.setVoice(2, VoicePatch.NOISE_MODEL, VoicePatch.NOISE_TYPE, 5);
+        phrase.setVoice(2, 0, VoicePatch.GLITCH_LENGTH, 47);
+        phrase.setVoiceLock(2, 101, VoicePatch.GLITCH_MODE, 2);
+        phrase.set(3, 101, Pattern.GLITCH_FX);
+        restoredPhrase = Pattern.fromSnapshot(new Pattern(), phrase.snapshot());
+        restoredKit = Pattern.fromKit(new Pattern(), phrase.kitSnapshot());
+        check(restoredPhrase.voiceLock(2, 101, VoicePatch.GLITCH_MODE) == 2
+            && restoredPhrase.value(3, 101) == Pattern.GLITCH_FX
+            && restoredKit.group(2, 0) == VoicePatch.NOISE_MODEL
+            && restoredKit.voice(2, VoicePatch.NOISE_MODEL, VoicePatch.NOISE_TYPE) == 5
+            && restoredKit.voice(2, 0, VoicePatch.GLITCH_LENGTH) == 47,
+            "Glitch rows, high lock fields and new engine patches round-trip");
         System.out.println("TRKR grid migration, recall and rhythm fill checks passed");
     }
 }

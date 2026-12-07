@@ -4,12 +4,13 @@ import static com.s3g.trkr.VoicePatch.*;
 
 /** Factory starting points for the existing editable voice parameters. */
 final class SoundPresets {
-    static final int SAMPLE = 3, SLICE = 4, SAMPLE_MODEL = 6;
-    static final String[] ENGINES = {SYNTH_NAMES[FM], SYNTH_NAMES[RESON], SYNTH_NAMES[TABLE], "SAMPLE", "SLICE"};
+    static final int SAMPLE = 3, SLICE = 4, CUT_UPS = 5, TEXTURE = 6, GRAINS = 7, WEAVE = 8, NOISE_ENGINE = 9, WAVESETS = 10, SAMPLE_MODEL = 6;
+    static final String[] ENGINES = {SYNTH_NAMES[FM], SYNTH_NAMES[RESON], SYNTH_NAMES[TABLE], "SAMPLE", "SLICE", "CUT-UPS", "TEXTURE", "GRAINS", "WEAVE", "NOISE", "WAVESETS"};
     private static final String[] DRUM_TYPES = {"KICK", "SNARE", "HAT", "METAL", "TOM", "CLAP", "PERC", "MISC"};
     private static final int[] DRUM_MODELS = {0, 1, 2, 3, 4, 5, 3, 5};
     private static final String[] SAMPLE_TYPES = {"ONE-SHOT", "PITCHED", "SPEED"};
     private static final String[] SLICE_TYPES = {"EQUAL", "WAV CUES"};
+    private static final String[] NOISE_CATEGORIES = {"HAT", "SNARE", "CLAP", "PERC"};
     private static final int[] SAMPLE_MODES = {2, 0, 1};
 
     private static final Preset DEFAULT = preset("Default", "Factory settings");
@@ -264,6 +265,85 @@ final class SoundPresets {
             preset("Marker Lift", "Higher tuning and a short tail", TUNE, 5, GATE, 225, RELEASE, 42))
     };
 
+    private static final Preset[] CUT_PRESETS = withDefault(
+        preset("Backspin", "Descends the map with reversed cuts", CUT_ORDER, 1, CUT_REVERSE, 100),
+        preset("Pocket Shuffle", "Shuffles each region once per cycle", CUT_ORDER, 5, CUT_PITCH, 3, CUT_LEVEL, 18),
+        preset("Double Step", "Repeats each cut twice before advancing", CUT_REPEAT, 2, GATE, 180, RELEASE, 25),
+        preset("Soft Walk", "Moves one region at a time", CUT_ORDER, 4, CUT_JOIN, 18, CUTOFF, 9800));
+    private static final Preset[] TEXTURE_PRESETS = withDefault(
+        preset("Dust Cluster", "Short bursts with gaps", TEX_MODE, 1, TEX_RATE, 16, TEX_LENGTH, 62, TEX_SCATTER, 36),
+        preset("Step Motif", "Repeating rising contour from the source", TEX_MODE, 2, TEX_RATE, 9, TEX_PITCH, 12),
+        preset("Ghost Notes", "Pitched grace notes around the hit", TEX_MODE, 3, TEX_RATE, 7, TEX_PITCH, 5, TEX_GROUP, 3),
+        preset("Wide Mist", "Overlapping slow stereo events", TEX_RATE, 7, TEX_LENGTH, 280, TEX_SPREAD, 100, GATE, 1300));
+    private static final Preset[] GRAIN_PRESETS = withDefault(
+        preset("Frozen Dust", "Fine grains from one position", GRAIN_MODE, 1, GRAIN_SIZE, 28, GRAIN_DENSITY, 45, GRAIN_SPRAY, 10),
+        preset("Sample Sweep", "Scans across the source", GRAIN_MODE, 0, GRAIN_SIZE, 65, GRAIN_SPRAY, 10, GATE, 900),
+        preset("Slice Scatter", "Short grains at region boundaries", GRAIN_MODE, 3, GRAIN_PITCH, 9, GRAIN_SIZE, 32),
+        preset("Soft Cloud", "Longer grains with a wide field", GRAIN_SIZE, 138, GRAIN_DENSITY, 18, GRAIN_SPREAD, 100));
+    private static final Preset[] WEAVE_PRESETS = withDefault(
+        preset("Held Layer", "Long overlapping reads at one position", WEAVE_MODE, 1, WEAVE_LENGTH, 2300, WEAVE_EDGE, 220, GATE, 5500),
+        preset("Tape Drift", "Slow layers across the source", WEAVE_LENGTH, 3400, WEAVE_LAYERS, 4, WEAVE_PHASE, 65, GATE, 6500),
+        preset("Wide Fragments", "Separate stereo layers from the slice map", WEAVE_MODE, 3, WEAVE_SPREAD, 100, WEAVE_EDGE, 75),
+        preset("Loose Threads", "Loose starts and a restrained stereo field", WEAVE_MODE, 2, WEAVE_LENGTH, 1100, WEAVE_LAYERS, 2, WEAVE_SPREAD, 35));
+    private static final Preset[] MARKED_CUT_PRESETS = withDefault(
+        preset("Cue Bounce", "Turns at the ends of the cue map", CUT_ORDER, 2, CUT_JOIN, 8),
+        preset("Marked Cycle", "Visits every marker once per shuffle", CUT_ORDER, 5),
+        preset("Reverse Markers", "Reverse reads with a short gate", CUT_REVERSE, 100, GATE, 170),
+        preset("Cue Doubles", "Walks the map two hits at a time", CUT_ORDER, 4, CUT_REPEAT, 2));
+    private static final Preset[] MARKED_TEXTURE_PRESETS = withDefault(
+        preset("Cue Melody", "A repeated contour across marked regions", TEX_MODE, 2, TEX_GROUP, 5, TEX_PITCH, 12),
+        preset("Marked Bursts", "Fast groups separated by rests", TEX_MODE, 1, TEX_RATE, 18, TEX_LENGTH, 75),
+        preset("Cue Echoes", "Short ornaments between main events", TEX_MODE, 3, TEX_RATE, 6, TEX_PITCH, 8),
+        preset("Marker Haze", "Soft stereo fragments from the cue map", TEX_RATE, 5, TEX_LENGTH, 320, TEX_SPREAD, 80));
+    private static final Preset[] MARKED_GRAIN_PRESETS = withDefault(
+        preset("Marker Scan", "Short grains rotate through cues", GRAIN_MODE, 3, GRAIN_DENSITY, 35, GRAIN_SPRAY, 0),
+        preset("Cue Glints", "Pitched grains spread around each cue", GRAIN_MODE, 3, GRAIN_SIZE, 22, GRAIN_PITCH, 11),
+        preset("Pinned Mist", "Freeze a region selected by its cell", GRAIN_MODE, 1, GRAIN_SIZE, 110, GRAIN_SPREAD, 75),
+        preset("Loose Cue Cloud", "Slow, scattered grains", GRAIN_SIZE, 185, GRAIN_DENSITY, 12, GRAIN_SPRAY, 72));
+    private static final Preset[] MARKED_WEAVE_PRESETS = withDefault(
+        preset("Woven Cues", "Spreads overlapping layers across markers", WEAVE_MODE, 3, WEAVE_PHASE, 18),
+        preset("Slow Cue Fade", "Long reads and gradual edges", WEAVE_MODE, 3, WEAVE_LENGTH, 3000, WEAVE_EDGE, 380, GATE, 6800),
+        preset("Held Cue", "Two layers anchored by the selected cell", WEAVE_MODE, 1, WEAVE_LAYERS, 2, WEAVE_PHASE, 15),
+        preset("Layer Relay", "Short staggered layers through the map", WEAVE_MODE, 3, WEAVE_LENGTH, 720, WEAVE_LAYERS, 2));
+    private static final Preset[][] NOISE_PRESETS = {
+        withDefault(
+            preset("Tin Sand", "Bright dry band and a short tick", NOISE_COLOR, 87, NOISE_BAND, 92, DECAY, 40),
+            preset("Foil Sizzle", "Sizzling stereo crackle", NOISE_TYPE, 2, NOISE_COLOR, 57, NOISE_RATE, 183, NOISE_WIDTH, 65),
+            preset("Steel Breath", "Longer open hat", DECAY, 270, GATE, 320, NOISE_EDGE, 24, NOISE_WIDTH, 48),
+            preset("Fine Dust", "Fine scattered high impulses", NOISE_TYPE, 1, NOISE_RATE, 108, NOISE_EDGE, 27)),
+        {preset("Default", "Wide wire noise", NOISE_COLOR, 15, NOISE_BAND, 92, DECAY, 140, GATE, 172),
+            preset("Wire Tangle", "Open crackle with a bright attack", NOISE_TYPE, 2, NOISE_RATE, 220, NOISE_WIDTH, 58, DECAY, 161, GATE, 182),
+            preset("Ash Snap", "Dark band with a hard edge", NOISE_COLOR, -63, NOISE_BAND, 80, NOISE_EDGE, 80),
+            preset("Pin Snare", "Narrow tuned band", NOISE_COLOR, 4, NOISE_BAND, 19, NOISE_WIDTH, 3),
+            preset("Broken Coil", "Wide static with a short tail", NOISE_TYPE, 3, NOISE_WIDTH, 77, RELEASE, 23)},
+        {preset("Default", "Fast crackle with a clap tail", NOISE_TYPE, 2, NOISE_RATE, 140, DECAY, 170, GATE, 190),
+            preset("Paper Stack", "Muted crackling attack", NOISE_TYPE, 2, NOISE_COLOR, -22, NOISE_RATE, 83, NOISE_WIDTH, 44),
+            preset("Bright Hands", "Sharp bright crackles", NOISE_TYPE, 2, NOISE_COLOR, 70, NOISE_RATE, 210, NOISE_EDGE, 85),
+            preset("Relay Slap", "Compact spread clicking", NOISE_TYPE, 4, NOISE_RATE, 160, DECAY, 62, NOISE_WIDTH, 60),
+            preset("Concrete Clap", "Dense static and a wide tail", NOISE_TYPE, 3, NOISE_RATE, 105, DECAY, 205, GATE, 235, NOISE_WIDTH, 74)},
+        {preset("Default", "Short data bursts", NOISE_TYPE, 5, NOISE_RATE, 140, DECAY, 90),
+            preset("Relay Click", "A small mechanical tick", NOISE_TYPE, 4, NOISE_RATE, 22, NOISE_EDGE, 87),
+            preset("Dropout", "Sparse low digital pulses", NOISE_TYPE, 5, NOISE_COLOR, -57, NOISE_RATE, 34),
+            preset("Popcorn", "Wide irregular dust", NOISE_TYPE, 1, NOISE_RATE, 62, NOISE_WIDTH, 72),
+            preset("Cold Contact", "Held static and a fast gate", NOISE_TYPE, 3, NOISE_RATE, 56, DECAY, 49, GATE, 65)}
+    };
+    private static final Preset[] WAVESET_PRESETS = withDefault(
+        preset("Cycle Needle", "A tight group held across hits", CYCLE_REPEAT, 16, CYCLE_STRIDE, 1, CYCLE_POS, 24),
+        preset("Broken Teeth", "Quick groups skip over cycles", CYCLE_GROUP, 3, CYCLE_REPEAT, 2, CYCLE_STRIDE, 7, CYCLE_EDGE, 28),
+        preset("Folded Glass", "Groups travel back and forth", CYCLE_GROUP, 4, CYCLE_ORDER, 2, CYCLE_POS, 62, CYCLE_REPEAT, 1, GATE, 600),
+        preset("Low Scrape", "Reverse ordering at a lower pitch", CYCLE_GROUP, 6, CYCLE_ORDER, 1, CYCLE_EDGE, 36, TUNE, -12));
+    private static final Preset[] MARKED_WAVESET_PRESETS = withDefault(
+        preset("Cue Oscillator", "Hold short cycles at a cue", CYCLE_REPEAT, 14, CYCLE_EDGE, 8),
+        preset("Cue Rotor", "Advance in stepped groups", CYCLE_GROUP, 2, CYCLE_STRIDE, 5, CYCLE_POS, 38),
+        preset("Cue Fold", "Alternate direction inside a cue", CYCLE_GROUP, 5, CYCLE_ORDER, 2, CYCLE_STRIDE, 4),
+        preset("Cue Shards", "Very short groups and a sharp seam", CYCLE_REPEAT, 2, CYCLE_STRIDE, 12, CYCLE_EDGE, 4));
+    private static final int[] NO_FIELDS = {};
+
+    private static int[] engineFields(int engine) {
+        if (engine < SAMPLE) return ENV_FIELDS[2 + engine];
+        return engine >= CUT_UPS ? PHRASE_FIELDS[engine - CUT_UPS] : NO_FIELDS;
+    }
+
     static final class Preset {
         final String name, detail;
         final int sliceCount, voicing;
@@ -288,18 +368,15 @@ final class SoundPresets {
             if (sliceCount != 0 && pattern.group(head, 5) != sliceCount) return false;
             for (int field = ATTACK; field < WORDS; ++field)
                 if (pattern.voice(head, model, field) != value(model, field)) return false;
-            if (engine < SAMPLE) {
-                for (int field : ENV_FIELDS[2 + engine])
-                    if (pattern.voice(head, model, field) != value(model, field)) return false;
-            }
+            for (int field : engineFields(engine))
+                if (pattern.voice(head, model, field) != value(model, field)) return false;
             return true;
         }
 
         void apply(Pattern pattern, int head, int engine, int model) {
             for (int field = ATTACK; field < WORDS; ++field)
                 pattern.setVoice(head, model, field, value(model, field));
-            if (engine < SAMPLE)
-                for (int field : ENV_FIELDS[2 + engine]) pattern.setVoice(head, model, field, value(model, field));
+            for (int field : engineFields(engine)) pattern.setVoice(head, model, field, value(model, field));
             if (sliceCount != 0) pattern.setGroup(head, 5, sliceCount);
         }
     }
@@ -318,11 +395,16 @@ final class SoundPresets {
 
     static int engine(Pattern pattern, int head) {
         int model = pattern.group(head, 0);
-        return model < SYNTHS ? pattern.synth(head) : model == SAMPLE_MODEL ? SAMPLE : SLICE;
+        return model < SYNTHS ? pattern.synth(head) : SAMPLE + model - SAMPLE_MODEL;
     }
 
+    static boolean usesRegions(int engine) { return engine >= SLICE && engine != NOISE_ENGINE; }
+    static boolean usesSample(int engine) { return engine >= SAMPLE && engine != NOISE_ENGINE; }
+    static boolean hasDrumCategories(int engine) { return engine < SAMPLE || engine == NOISE_ENGINE; }
+
     static int type(Pattern pattern, int head, int engine, boolean fileCues) {
-        if (engine == SLICE) return fileCues ? 1 : 0;
+        if (usesRegions(engine)) return fileCues ? 1 : 0;
+        if (engine == NOISE_ENGINE) return 0;
         if (engine == SAMPLE) {
             int mode = pattern.group(head, 4);
             for (int i = 0; i < SAMPLE_MODES.length; ++i) if (mode == SAMPLE_MODES[i]) return i;
@@ -333,11 +415,12 @@ final class SoundPresets {
     }
 
     static String[] types(int engine) {
-        return engine == SLICE ? SLICE_TYPES : engine == SAMPLE ? SAMPLE_TYPES : DRUM_TYPES;
+        if (engine == NOISE_ENGINE) return NOISE_CATEGORIES;
+        return usesRegions(engine) ? SLICE_TYPES : engine == SAMPLE ? SAMPLE_TYPES : DRUM_TYPES;
     }
 
     static int model(int engine, int type) {
-        return engine == SLICE ? Pattern.SLICE_MODEL : engine == SAMPLE ? SAMPLE_MODEL : DRUM_MODELS[type];
+        return engine >= SAMPLE ? SAMPLE_MODEL + engine - SAMPLE : DRUM_MODELS[type];
     }
 
     static int model(int engine, int type, Preset preset) {
@@ -351,7 +434,17 @@ final class SoundPresets {
     }
 
     static Preset[] options(int engine, int type) {
-        return engine == SLICE ? SLICE_PRESETS[type] : engine == SAMPLE ? SAMPLES[type] : DRUMS[engine][type];
+        switch (engine) {
+            case NOISE_ENGINE: return NOISE_PRESETS[type];
+            case WAVESETS: return type == 0 ? WAVESET_PRESETS : MARKED_WAVESET_PRESETS;
+            case WEAVE: return type == 0 ? WEAVE_PRESETS : MARKED_WEAVE_PRESETS;
+            case GRAINS: return type == 0 ? GRAIN_PRESETS : MARKED_GRAIN_PRESETS;
+            case TEXTURE: return type == 0 ? TEXTURE_PRESETS : MARKED_TEXTURE_PRESETS;
+            case CUT_UPS: return type == 0 ? CUT_PRESETS : MARKED_CUT_PRESETS;
+            case SLICE: return SLICE_PRESETS[type];
+            case SAMPLE: return SAMPLES[type];
+            default: return DRUMS[engine][type];
+        }
     }
 
     static String name(Pattern pattern, int head, int engine, int type) {
@@ -368,7 +461,7 @@ final class SoundPresets {
     static int playbackMode(int engine, int type) {
         if (engine == SAMPLE) return SAMPLE_MODES[type];
         if (engine == SLICE) return Pattern.SLICE_MODE;
-        return 2;
+        return engine == WAVESETS ? 0 : 2;
     }
 
     static int[] preview(Pattern pattern, int head, int engine, int type, Preset preset, int cueEnd) {
@@ -389,22 +482,21 @@ final class SoundPresets {
         words[NOTE] = -1;
         for (int field = ATTACK; field < WORDS; ++field)
             words[field] = preset == null ? pattern.voice(head, model, field) : preset.value(model, field);
-        if (engine < SAMPLE) {
-            int[] fields = ENV_FIELDS[2 + engine];
-            for (int i = 0; i < fields.length; ++i)
-                words[WORDS + i] = preset == null ? pattern.voice(head, model, fields[i]) : preset.value(model, fields[i]);
-        }
+        int[] fields = engineFields(engine);
+        for (int i = 0; i < fields.length; ++i)
+            words[WORDS + i] = preset == null ? pattern.voice(head, model, fields[i]) : preset.value(model, fields[i]);
         return words;
     }
 
     static Preset userPreset(String name, int engine, int type, int count, int model, int[] words) {
-        boolean equal = engine == SLICE && type == 0;
+        boolean equal = usesRegions(engine) && type == 0;
         if ((equal ? count < 2 || count > 16 : count != 0) || words.length != WORDS + SYNTH_WORDS) return null;
         if (engine < SAMPLE ? model < 0 || model >= SYNTHS : model != model(engine, type)) return null;
-        int[] changes = new int[2 * (WORDS - ATTACK + (engine < SAMPLE ? SYNTH_WORDS : 0))];
+        int[] fields = engineFields(engine);
+        int[] changes = new int[2 * (WORDS - ATTACK + fields.length)];
         for (int i = 0; i < changes.length / 2; ++i) {
             int index = i + ATTACK;
-            int field = index < WORDS ? index : ENV_FIELDS[2 + engine][index - WORDS];
+            int field = index < WORDS ? index : fields[index - WORDS];
             int value = words[index];
             if (value < MIN[field] || value > MAX[field]) return null;
             changes[2 * i] = field;
@@ -418,7 +510,8 @@ final class SoundPresets {
         pattern.setGroup(head, 0, model);
         if (engine < SAMPLE) pattern.setSynth(head, engine);
         else if (engine == SAMPLE) pattern.setGroup(head, 4, SAMPLE_MODES[type]);
-        else if (previous != Pattern.SLICE_MODEL) pattern.setGroup(head, 4, Pattern.SLICE_MODE);
+        else if (engine == SLICE && previous != Pattern.SLICE_MODEL) pattern.setGroup(head, 4, Pattern.SLICE_MODE);
+        else if (engine == WAVESETS && previous != WAVESET_MODEL) pattern.setGroup(head, 4, 0);
         if (preset != null) preset.apply(pattern, head, engine, model);
     }
 

@@ -37,7 +37,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-/** TRKR's USB file transfer, using the loopback and pairing workflow from NOUT. */
+/** Local browser file transfer with a pairing code. */
 final class WebShare implements AutoCloseable {
     static final int PORT = 37354;
     static final long WAV_LIMIT = 14L * 1024 * 1024;
@@ -75,28 +75,34 @@ final class WebShare implements AutoCloseable {
     private final List<Received> inbox = new ArrayList<>();
     private final Semaphore uploading = new Semaphore(1), downloading = new Semaphore(1);
     private final ServerSocket server;
+    final boolean wifi;
+    private final String authority;
     private final Set<Socket> sockets = ConcurrentHashMap.newKeySet();
     private final ThreadPoolExecutor clients = new ThreadPoolExecutor(3, 3, 0, TimeUnit.SECONDS,
-        new ArrayBlockingQueue<>(4), task -> new Thread(task, "TRKR USB client"));
+        new ArrayBlockingQueue<>(4), task -> new Thread(task, "TRKR share client"));
     private volatile boolean closed;
     private long pairAfter, inboxBytes;
 
-    WebShare(AssetManager source, File cache, Download download) throws IOException {
+    WebShare(AssetManager source, File cache, InetAddress address, Download download) throws IOException {
         this.cache = cache;
         this.download = download;
+        wifi = !address.isLoopbackAddress();
+        authority = address.getHostAddress() + ":" + PORT;
         assets.put("/", asset(source, "index.html"));
         assets.put("/style.css", asset(source, "style.css"));
         assets.put("/share.js", asset(source, "share.js"));
         server = new ServerSocket();
         try {
             server.setReuseAddress(true);
-            server.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT), 4);
+            server.bind(new InetSocketAddress(address, PORT), 4);
         } catch (IOException failure) {
             server.close();
             throw failure;
         }
-        new Thread(this::listen, "TRKR USB listener").start();
+        new Thread(this::listen, "TRKR share listener").start();
     }
+
+    String url() { return "http://" + authority + "/"; }
 
     synchronized List<Received> received() {
         return new ArrayList<>(inbox);
@@ -156,9 +162,9 @@ final class WebShare implements AutoCloseable {
             }
             String host = headers.getOrDefault("host", "");
             String origin = headers.get("origin");
-            if (!host.matches("(127\\.0\\.0\\.1|localhost)(:[0-9]{1,5})?")
-                    || (origin != null && !origin.equals("http://" + host))) {
-                respond(out, "403 Forbidden", "Open TRKR USB at the local address.");
+            boolean allowedHost = wifi ? authority.equals(host) : host.matches("(127\\.0\\.0\\.1|localhost)(:[0-9]{1,5})?");
+            if (!allowedHost || (origin != null && !origin.equals("http://" + host))) {
+                respond(out, "403 Forbidden", "Open the web sharing address shown on the Thor.");
                 return;
             }
 
@@ -184,7 +190,7 @@ final class WebShare implements AutoCloseable {
                 } else respond(out, "404 Not Found", "");
             } else respond(out, "404 Not Found", "");
         } catch (IOException disconnected) {
-            // Closing sharing or unplugging USB interrupts open transfers.
+            // Closing sharing or losing the connection interrupts open transfers.
         }
     }
 

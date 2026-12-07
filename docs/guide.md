@@ -102,9 +102,35 @@ uses note 48 for `S01`, advancing one note per slice and wrapping after 127.
 or stereo 16-bit PCM WAV, 8–96 kHz, up to 30 seconds, through the Android file
 picker.
 
+**CUT-UPS** advances to another region each time the head fires. Choose an
+order, set how many hits repeat a region, or vary reverse, pitch, and level.
+**TEXTURE** turns each hit into a phrase of scattered events, groups, motifs,
+or ornaments. **GRAINS** uses short overlapping windows with adjustable density,
+position spray, pitch variation, and spread. **WEAVE** uses longer overlapping
+layers with adjustable fades and source phase.
+
+These engines use the head's WAV and either equal regions or its cue map.
+**SLICE** mode can address a specific region on each cell. On **EDIT**, select
+the engine's tab to adjust its parameters or lock them to a cell. Two note
+voices per head allow releases to overlap. A third note reuses the quieter
+voice. Texture, Grains, and Weave can overlap events inside each note voice.
+
+**NOISE** synthesizes tuned bands, dust, crackle, static, clicks, and data-like
+pulses. Its browser has Hat, Snare, Clap, and Perc presets. On **EDIT → NOISE**,
+the head can lock type, color, bandwidth, density, edge, and stereo width.
+Noise's default MIDI note is 42. **GM NOTE** on **ENGINE** can assign another
+note to the head.
+
+**WAVESETS** finds rising zero crossings when the WAV loads. In **NOTE** mode,
+the cell pitches the repeating cycles. In **SLICE** mode, the cell chooses
+the equal region or cue that supplies the cycles. That region needs at least
+one complete cycle. On **EDIT → WAVESETS**, adjust cycle group size, repeats,
+stride, order, position, and seam fade. **POSITION** starts the read at a
+different cycle within the selected source range.
+
 In DRUM mode, **ENGINE** displays the instrument's General MIDI default:
-kick 36, snare 38, closed hat 42, ride 51, low tom 45, and clap 39. Sample
-and Slice start at 36. Tap **GM NOTE** or **MIDI NOTE** to assign a different
+kick 36, snare 38, closed hat 42, ride 51, low tom 45, and clap 39. WAV engines
+start at 36. Tap **GM NOTE** or **MIDI NOTE** to assign a different
 note for the selected group's current engine. Use the GM button in the
 editor to restore its default. New groups start on MIDI channel 10.
 
@@ -114,14 +140,18 @@ its MIDI note override separately for each engine. **AUDITION** plays the
 current engine through its configured output, even when the selected cell
 is a rest.
 
-In **ENGINE**, tap **BROWSE** and choose **FM**, **RESON**, **WAVETABLE**,
-**SAMPLE**, or **SLICE**. Synth presets are filed under **KICK**, **SNARE**,
-**HAT**, **METAL**, **TOM**, **CLAP**, **PERC**, and **MISC**. The next filter
-shows one-shot, pitched or speed playback for SAMPLE, and equal divisions or
-WAV cue markers for SLICE. Choose **Default** or a named preset and tap
+In **ENGINE**, tap **BROWSE** and open the **ENGINE** picker. Choose **FM**,
+**RESON**, **WAVETABLE**, **SAMPLE**, **SLICE**, **CUT-UPS**, **TEXTURE**,
+**GRAINS**, **WEAVE**, **NOISE**, or **WAVESETS**. FM, RESON, and WAVETABLE
+presets are filed under **KICK**, **SNARE**, **HAT**, **METAL**, **TOM**,
+**CLAP**, **PERC**, and **MISC**. The next filter shows one-shot, pitched or speed
+playback for SAMPLE, and equal divisions or WAV cue markers for the
+region-based engines. Choose **Default** or a named preset and tap
 **Use Sound**. Swipe the list or use its arrows to see more presets.
 **Keep settings** recalls the selected engine and type with its stored
-parameter values. On the controller, **L1/R1** selects the engine,
+parameter values. On the controller, **Select** opens the engine picker.
+Use the D-pad to highlight an engine and **A** to choose it, or **B** to
+return to the browser. With the picker closed, **L1/R1** cycles engines,
 left/right selects the filter, up/down selects the preset, and **A/B**
 applies or cancels. Press **X** or tap **AUDITION** to hear the selected
 preset. **Y** toggles **AUTO**, which auditions as you browse.
@@ -162,8 +192,10 @@ parameters can be locked. A Burst keeps the lock values it started with.
 The **ALL** selector switches between lock abbreviations and values for
 the focused parameter. **PLAY CELL** auditions the selected hit while
 stopped. In **EDIT**, a locked parameter shows its active value and the
-base value beneath it. **AMP ADSR** and **FILTER ADSR** overlay the active
-and reference curves on a shared time scale when a lock changes the shape.
+base value beneath it. **AMP ADSR** overlays the selected cell and base
+envelopes. **FILTER ADSR** plots cutoff, including the effect of **CUT**,
+**ENV**, and the ADSR settings. During playback, a cursor shows the latest
+hit's cutoff and its applied filter locks. **ENV 0** keeps cutoff steady.
 **BYPASS** shows and plays the kit values with the saved lock values as
 references. **RESTORE** re-enables the locks. **CLEAR** removes the focused
 override. **UNDO** restores the previous value after a clear or a parameter
@@ -359,7 +391,7 @@ hit counts. It honors the scope and locked cells.
 **SAVE SONG** writes a `.trkr` file with the working pattern, complete bank,
 arrangement, kit, and its accessible WAVs. **LOAD SONG** opens a saved
 `.trkr` file and asks before replacing the current project. Received song
-files are listed when USB sharing is active. **Browse device** opens
+files are listed when web sharing is active. **Browse device** opens
 Android's file picker.
 
 **PATTERN PACKS → Export pattern pack** writes selected patterns and their
@@ -371,12 +403,17 @@ contain a versioned JSON manifest at `trkr.json` and optional PCM WAV files
 for the working kit and the attached kits. They use TRKR's pattern data and
 slot IDs. The desktop Tracker `.s3gpack` Phrase/Burst format is separate.
 
-### Web sharing over USB
+### Web sharing over Wi-Fi or USB
 
-On your computer, install Python 3.8 or later and put `adb` on your PATH.
+For Wi-Fi, connect the Thor and your computer or phone to the same Wi-Fi
+network. On the Thor, open **SONG → MANAGE → WEB SHARING → Wi-Fi**. Open the
+address shown on the Thor in a browser and enter the pairing code. This route
+uses the Wi-Fi address directly.
+
+For USB, choose **WEB SHARING → USB**. On your computer, install Python 3.8 or
+later and put `adb` on your PATH.
 [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools)
 
-On the Thor, open **SONG → MANAGE → WEB SHARING** and enable sharing.
 Connect the Thor with a USB data cable, enable USB debugging, and approve the
 connection on the device. From the repository on your computer, run
 `python3 scripts/usb-share.py` and enter the pairing code
@@ -417,7 +454,7 @@ Sheets and save or download it as Microsoft Excel (`.xlsx`).
 The workbook uses the same cell addresses as the tracker. **Rhythm**
 uses X for a hit and --- for a rest. **Pitch** and **Velocity** use
 integers from 0 to 127, and **Chance** uses integers from 0 to 100.
-**FX** uses the grid's effect labels, including B01–B08. The four
+**FX** uses the grid's effect labels, including B01–B08 and GLT. The four
 **Slice** tabs use slice numbers 1–128. **Setup!B1** selects 8, 12, or
 16 as the grid size.
 
@@ -427,6 +464,17 @@ updates the working pattern's tables and grid size. Paths, kit, timing,
 locks and values outside the active area are preserved.
 
 ### Bursts
+
+For Glitch, choose **CELL FX → GLITCH** on the FX plane. The cell shows
+**GLT**. Each successful hit on that FX cell captures the first few
+milliseconds of the head's sound, then repeats the capture as audio.
+Use **EDIT → GLITCH** to set the capture length, repeats, and Repeat,
+Reverse, or Divide mode. Divide shortens the fragment on each pass.
+Glitch starts only when that head's FX path is on **GLT** at the hit.
+The next hit without GLT plays dry. A GLT cell uses full Amount when
+the base is zero. An Amount lock overrides that setting, and a zero
+lock bypasses the effect for the selected pitch-plane cell. The kit
+saves the head's Glitch settings. Pattern locks save per-hit overrides.
 
 Select a cell and tap **BURST** on **HEAD** to open its FX Burst editor.
 On the FX plane, **TABLE** also has **BURST** and **CELL FX** buttons.

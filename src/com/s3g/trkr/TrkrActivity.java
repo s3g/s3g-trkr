@@ -128,9 +128,12 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             if (!visible) return;
             long visits = readout[Pattern.DISPLAY_HEADS + plane];
             long warpTick = readout[Pattern.DISPLAY_WARP];
+            int filterIndex = Pattern.DISPLAY_FILTER + group * Pattern.DISPLAY_FILTER_WORDS;
+            long filter = readout[filterIndex];
             audio.readDisplay(readout, scratch);
             song.observe(readout[Pattern.DISPLAY_SONG]);
             if (page == HEAD && visits != readout[Pattern.DISPLAY_HEADS + plane]
+                    || page == EDIT && envelopeMode() == 1 && filter != readout[filterIndex]
                     || page == SONG && song.view() == SongDesk.WARPS && warpTick != readout[Pattern.DISPLAY_WARP]) {
                 if (deck != null) deck.invalidate();
                 else fallback.invalidate();
@@ -396,7 +399,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                     if ((replacements & (1 << g)) == 0) continue;
                     ++sampleGeneration[g];
                     acceptWav(g, prepared[g]);
-                    if (prepared[g] == null && pattern.group(g, 0) >= VoicePatch.SYNTHS) {
+                    if (prepared[g] == null && Pattern.usesSample(pattern.group(g, 0))) {
                         sampleName[g] = "RELINK WAV";
                         missing = true;
                     }
@@ -463,7 +466,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         for (int g = 0; g < media.length; ++g) {
             clearSample(g);
             if (media[g] == null) {
-                sampleName[g] = pattern.group(g, 0) >= VoicePatch.SYNTHS ? "RELINK WAV" : "";
+                sampleName[g] = Pattern.usesSample(pattern.group(g, 0)) ? "RELINK WAV" : "";
             } else {
                 load(g, Uri.fromFile(media[g]), false);
             }
@@ -634,7 +637,8 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             return;
         }
         if (p == 3) {
-            if (pattern.value(3, address) >= Burst.FIRST_FX) openBurst(address);
+            int fx = pattern.value(3, address);
+            if (fx >= Burst.FIRST_FX && fx < Pattern.GLITCH_FX) openBurst(address);
             else chooseCellFx(address);
             return;
         }
@@ -676,18 +680,21 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     void openBurst(int address) {
         selectPlane(3);
         int fx = pattern.value(3, address);
-        BurstEditor.show(this, address, Math.max(0, fx - Burst.FIRST_FX));
+        BurstEditor.show(this, address, fx == Pattern.GLITCH_FX ? 0 : Math.max(0, fx - Burst.FIRST_FX));
     }
 
     void chooseCellFx(int address) {
-        String[] effects = Arrays.copyOf(Pattern.FX, Burst.FIRST_FX + 1);
+        String[] effects = Arrays.copyOf(Pattern.FX, Burst.FIRST_FX + 2);
         effects[Burst.FIRST_FX] = "BURST…";
-        int current = Math.min(pattern.value(3, address), Burst.FIRST_FX);
+        int glitchChoice = Burst.FIRST_FX + 1;
+        effects[glitchChoice] = "GLITCH";
+        int value = pattern.value(3, address);
+        int current = value == Pattern.GLITCH_FX ? glitchChoice : Math.min(value, Burst.FIRST_FX);
         dialog().setTitle("Cell FX").setSingleChoiceItems(effects, current, (d, i) -> {
             d.dismiss();
             if (i == Burst.FIRST_FX) openBurst(address);
             else {
-                pattern.set(3, address, i);
+                pattern.set(3, address, i == glitchChoice ? Pattern.GLITCH_FX : i);
                 edited();
             }
         }).setNegativeButton("Cancel", null).show();
@@ -1085,9 +1092,9 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     String browserMediaHint(SoundBrowser browser) {
-        if (browser.engine < SoundPresets.SAMPLE) return "";
+        if (!SoundPresets.usesSample(browser.engine)) return "";
         if (sampleFrames[browser.head] == 0) return "LOAD A WAV TO AUDITION";
-        if (browser.engine == SoundPresets.SLICE && browser.type() == 1 && sampleCueEnd[browser.head] == 0)
+        if (SoundPresets.usesRegions(browser.engine) && browser.type() == 1 && sampleCueEnd[browser.head] == 0)
             return "NO CUE MARKERS IN WAV";
         return sampleName[browser.head];
     }
@@ -1096,9 +1103,9 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         SoundBrowser browser = soundBrowser;
         if (browser == null || browser.pattern != pattern) return;
         int head = browser.head, engine = browser.engine, type = browser.soundType();
-        int cueEnd = engine == SoundPresets.SLICE && type == 1 ? sampleCueEnd[head] : 0;
-        boolean missingWav = engine >= SoundPresets.SAMPLE && sampleFrames[head] == 0;
-        boolean missingCues = engine == SoundPresets.SLICE && type == 1 && cueEnd == 0;
+        int cueEnd = SoundPresets.usesRegions(engine) && type == 1 ? sampleCueEnd[head] : 0;
+        boolean missingWav = SoundPresets.usesSample(engine) && sampleFrames[head] == 0;
+        boolean missingCues = SoundPresets.usesRegions(engine) && type == 1 && cueEnd == 0;
         if (missingWav || missingCues) {
             audio.stopPresetPreview();
             if (manual) toast(browserMediaHint(browser));
@@ -1124,7 +1131,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         int inset = Math.round(24 * getResources().getDisplayMetrics().density);
         fields.setPadding(inset, 0, inset, 0);
         fields.addView(entry);
-        if (engine < SoundPresets.SAMPLE) {
+        if (SoundPresets.hasDrumCategories(engine)) {
             LinearLayout categoryRow = new LinearLayout(this);
             categoryRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
             TextView label = new TextView(this);
@@ -1142,14 +1149,14 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             categoryRow.addView(categoryPicker, categoryParams);
             fields.addView(categoryRow);
         }
-        String engineLabel = engine < SoundPresets.SAMPLE ? engineName : engineName + "  ·  " + types[currentType];
+        String engineLabel = SoundPresets.hasDrumCategories(engine) ? engineName : engineName + "  ·  " + types[currentType];
         AlertDialog prompt = dialog().setTitle("Save preset").setMessage(engineLabel).setView(fields)
             .setPositiveButton("Save", null).setNegativeButton("Cancel", null).create();
         presetPrompt = prompt;
         prompt.setOnDismissListener(closed -> presetPrompt = null);
         prompt.show();
         prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
-            int type = engine < SoundPresets.SAMPLE ? categoryPicker.getSelectedItemPosition() : currentType;
+            int type = SoundPresets.hasDrumCategories(engine) ? categoryPicker.getSelectedItemPosition() : currentType;
             String category = engineName + "  ·  " + types[type];
             String name = SoundLibrary.cleanName(entry.getText().toString());
             if (name.isEmpty() || SoundLibrary.reserved(name, engine, type)) {
@@ -1185,7 +1192,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             envelopeEditing = false;
             edited();
         };
-        if (engine == SoundPresets.SLICE && (type == 1) != fileSlices(head)) {
+        if (SoundPresets.usesRegions(engine) && (type == 1) != fileSlices(head)) {
             boolean cues = type == 1;
             String source = store.getString("wav." + head, "");
             if (cues && source.isEmpty()) {
@@ -1254,7 +1261,8 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     void saveWorkspace() { pattern.save(store); }
 
     int envelopeMode() {
-        return envelopePage == 2 && pattern.group(group, 0) >= VoicePatch.SYNTHS ? 0 : envelopePage;
+        int model = pattern.group(group, 0);
+        return envelopePage == 2 && !Pattern.hasEngineControls(model) ? 0 : envelopePage;
     }
 
     int focusedEnvelopeField() {
@@ -1263,7 +1271,9 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     int[] envelopeFields() {
-        int mode = envelopeMode();
+        int mode = envelopeMode(), model = pattern.group(group, 0);
+        if (mode == 3) return VoicePatch.GLITCH_FIELDS;
+        if (mode == 2 && model >= Pattern.CUT_MODEL) return VoicePatch.phraseFields(model);
         return VoicePatch.ENV_FIELDS[mode == 2 ? 2 + pattern.synth(group) : mode];
     }
 
@@ -1633,12 +1643,34 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                 break;
             case KeyEvent.KEYCODE_BUTTON_A:
             case KeyEvent.KEYCODE_DPAD_CENTER:
-            case KeyEvent.KEYCODE_ENTER: if (first) useBrowserSound(); break;
+            case KeyEvent.KEYCODE_ENTER:
+                if (first) {
+                    if (soundBrowser.choosingEngine())
+                        soundBrowserChanged(soundBrowser.selectEngine(soundBrowser.engineFocus()));
+                    else useBrowserSound();
+                }
+                break;
             case KeyEvent.KEYCODE_BUTTON_B:
-            case KeyEvent.KEYCODE_BACK: if (!down) closeSoundBrowser(); break;
-            case KeyEvent.KEYCODE_BUTTON_X: if (first) auditionBrowser(true); break;
-            case KeyEvent.KEYCODE_BUTTON_Y: if (first) toggleBrowserAutoplay(); break;
-            case KeyEvent.KEYCODE_BUTTON_SELECT: break;
+            case KeyEvent.KEYCODE_BACK:
+                if (!down) {
+                    if (soundBrowser.choosingEngine()) {
+                        soundBrowser.toggleEnginePicker();
+                        invalidateControls();
+                    } else closeSoundBrowser();
+                }
+                break;
+            case KeyEvent.KEYCODE_BUTTON_X:
+                if (first && !soundBrowser.choosingEngine()) auditionBrowser(true);
+                break;
+            case KeyEvent.KEYCODE_BUTTON_Y:
+                if (first && !soundBrowser.choosingEngine()) toggleBrowserAutoplay();
+                break;
+            case KeyEvent.KEYCODE_BUTTON_SELECT:
+                if (first) {
+                    soundBrowser.toggleEnginePicker();
+                    invalidateControls();
+                }
+                break;
             default: return false;
         }
         return true;

@@ -31,6 +31,19 @@ public final class SoundPresetsTest {
         browser.selectType(0);
         check(browser.cursor == 0 && browser.scroll() == 0, "a new category starts at the top");
         SoundPresets.preview(source, 0, browser.engine, browser.type(), SoundPresets.options(browser.engine, browser.type())[2], 0);
+        browser.toggleEnginePicker();
+        check(browser.choosingEngine() && browser.engineFocus() == VoicePatch.RESON, "picker opens at the current engine");
+        check(!browser.move(1, 0) && !browser.move(0, 1) && browser.engineFocus() == SoundPresets.WEAVE
+            && browser.engine == VoicePatch.RESON, "picker navigation moves focus without changing or auditioning the engine");
+        browser.toggleEnginePicker();
+        check(!browser.choosingEngine() && browser.engine == VoicePatch.RESON, "closing the picker keeps the engine");
+        browser.toggleEnginePicker();
+        browser.move(1, 0);
+        check(browser.selectEngine(browser.engineFocus()) && !browser.choosingEngine()
+            && browser.engine == SoundPresets.GRAINS && browser.cursor == 0 && browser.scroll() == 0,
+            "choosing an engine returns to its presets from the start");
+        browser.cycleEngine(1);
+        check(browser.engine == SoundPresets.WEAVE, "shoulder buttons still cycle engines in the browser");
         check(Arrays.equals(original, source.values), "browsing leaves the working pattern untouched");
 
         Set<String> names = new HashSet<>();

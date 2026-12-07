@@ -27,13 +27,27 @@ constexpr int synthesisOffset = burstOffset + burstSlots * burstWords, synthesis
 constexpr int synthesisWords = 8, sliceOffset = synthesisPatchOffset + groups * drumModels * 2 * synthesisWords;
 constexpr int gridSizeOffset = sliceOffset + groups * cells;
 constexpr int lockBypassOffset = gridSizeOffset + 1, lockCountOffset = lockBypassOffset + 1, lockOffset = lockCountOffset + 1;
-constexpr int lockCapacity = 1024, lockFields = voiceWords + 3 * synthesisWords;
+constexpr int lockCapacity = 1024;
+constexpr int cutField = 38, textureField = 44, grainField = 52, weaveField = 58;
+constexpr int noiseField = 64, wavesetField = 70, glitchField = 76, glitchWords = 4, lockFields = glitchField + glitchWords;
 constexpr int mixFxOffset = lockOffset + 2 * lockCapacity, fxControlOffset = mixFxOffset + groups * fxBusses;
 constexpr int duckOffset = fxControlOffset + fxControls;
-constexpr int settingsSize = duckOffset + PriorityDuck::controls;
-constexpr int mixerWords = 2 * groups + settingsSize - mixFxOffset;
+constexpr int phraseOffset = duckOffset + PriorityDuck::controls, phraseWords = voiceWords + synthesisWords;
+constexpr int mixerWords = 2 * groups + phraseOffset - mixFxOffset;
 static_assert(groups == PriorityDuck::parts);
-constexpr int sliceModel = 7, sliceMode = 3;
+constexpr int sliceModel = 7, cutModel = 8, textureModel = 9, grainModel = 10, weaveModel = 11;
+constexpr int noiseModel = 12, wavesetModel = 13, modelCount = 14, sliceMode = 3;
+constexpr int glitchFx = firstBurst + burstSlots, maxGlitchMs = 160;
+constexpr int extendedOffset = phraseOffset + groups * (noiseModel - engineCount) * phraseWords;
+constexpr int glitchOffset = extendedOffset + groups * (modelCount - noiseModel) * phraseWords;
+constexpr int settingsSize = glitchOffset + groups * glitchWords;
+constexpr int voicePatchOffset(int group, int model) {
+    if (model < cutModel) return voiceOffset + (group * engineCount + model) * voiceWords;
+    if (model < noiseModel) return phraseOffset + (group * (noiseModel - engineCount) + model - engineCount) * phraseWords;
+    return extendedOffset + (group * (modelCount - noiseModel) + model - noiseModel) * phraseWords;
+}
+constexpr bool usesSample(int model) { return model >= drumModels && model != noiseModel; }
+constexpr bool usesRegions(int model) { return model >= sliceModel && model != noiseModel; }
 enum VoiceField {
     DrumNote, AmpAttack, AmpDecay, AmpSustain, AmpRelease, Gate, Tune, Cutoff,
     Resonance, FilterAmount, FilterAttack, FilterDecay, FilterSustain, FilterRelease
@@ -43,14 +57,17 @@ constexpr int displayHeads = 1 + planes * displayStride + groups;
 constexpr int displaySong = displayHeads + planes;
 constexpr int displayWarp = displaySong + 1, displayPeak = displayWarp + 1;
 constexpr int displayRms = displayPeak + 1, displayDuck = displayRms + 1;
-constexpr int displaySize = displayDuck + 1, blockFrames = 192, midiCapacity = 64;
+constexpr int displayFilter = displayDuck + 1, displayFilterWords = 3;
+constexpr int displaySize = displayFilter + groups * displayFilterWords, blockFrames = 192, midiCapacity = 64;
 
 struct Sample {
     int rate;
     std::vector<int16_t> stereo;
     std::vector<int> cuts {};
     int sourceRate = 0, sourceFrames = 0;
+    std::vector<int> crossings {};
     int frameAt(int sourceFrame) const;
+    void analyzeWavesets();
 };
 
 struct MidiHit {
@@ -149,6 +166,7 @@ private:
         Sample* sample = nullptr;
         std::array<int, voiceWords> patch {};
         std::array<int, synthesisWords> tone {};
+        std::array<int, glitchWords> glitch {};
         Envelope amplitude, filter;
         DrumPatch drum;
         ResonPatch reson;
@@ -161,6 +179,47 @@ private:
         std::array<float, fxBusses> sends {}, sendTargets {}, sendDeltas {};
         int sendFrames = 0;
     };
+    struct CutPath {
+        int order = -1, count = 0, selected = 0, step = 0, repeats = 0;
+        uint32_t seed = 0;
+        std::array<int, 128> shuffled {};
+    };
+    struct Fragment {
+        int age = 0, duration = 0, edge = 1, start = 0, end = 0;
+        double position = 0, speed = 0;
+        float left = 1, right = 1, gain = 1;
+    };
+    struct Phrase {
+        int mode = 0, group = 1, length = 1, spacing = 1, edge = 1, limit = 4;
+        int step = 0, countdown = 0, regions = 1, region = -1, pitch = 0;
+        bool marked = false;
+        float scatter = 0, spread = 0;
+        uint32_t seed = 1;
+        std::array<Fragment, 8> fragments {};
+    };
+    struct NoiseVoice {
+        int type = 0;
+        float low = 0, band = 0, coefficient = 0, damping = 1;
+        float color = 0, density = 0, edge = 0, width = 0, impulse = 0, held = 0;
+        float phase = 1;
+        uint32_t bits = 0x297c1u;
+    };
+    struct WavesetVoice {
+        int first = 0, last = 0, cycle = 0, group = 1, stride = 1, order = 0, direction = 1;
+        int repeats = 1, remaining = 1;
+        float phase = 0, increment = 0, edge = 0;
+        double start = 0, length = 0;
+    };
+    struct Glitch {
+        std::vector<MixFx::Stereo> buffer;
+        int length = 0, position = 0, remaining = 0, mode = 0, edge = 1, transition = 0;
+        MixFx::Stereo delta {}, outgoing {};
+        float wet = 0;
+        bool capture = false;
+        void trigger(const std::array<int, glitchWords>& patch, int rate);
+        MixFx::Stereo process(MixFx::Stereo dry);
+        void clear() { remaining = transition = 0; delta = {}; }
+    };
     struct Voice {
         Envelope amplitude, filter;
         DrumPatch drum;
@@ -171,7 +230,7 @@ private:
         float tableDetail = 0;
         float level = 0, lastAmp = 0, step = 0, phase = 0, modPhase = 0, noiseLow = 0;
         float pitchEnvelope = 1, fmEnvelope = 1, noiseEnvelope = 1;
-        float cutoff = 0, damping = 2, amount = 0, a1 = 1, a2 = 0, a3 = 0;
+        float cutoff = 0, filterHz = 0, damping = 2, amount = 0, a1 = 1, a2 = 0, a3 = 0;
         std::array<float, 2> integrator1 {}, integrator2 {};
         bool filtered = false;
         uint32_t noise = 1;
@@ -179,13 +238,21 @@ private:
         const Sample* sample = nullptr;
         int start = 0, end = 0, edgeFade = 8;
         double position = 0, speed = 0;
+        Phrase phrase;
+        NoiseVoice noiseVoice;
+        WavesetVoice waveset;
     };
     struct Strike {
-        int note, velocity, fx, transpose = 0, slice = -1;
-        uint64_t lockMask = 0;
+        int note, velocity, fx, transpose = 0, slice = -1, cell = -1;
+        std::bitset<lockFields> lockMask {};
         std::array<int, lockFields> locked {};
     };
     struct Repeat { Strike strike {}; int64_t frame = 0; };
+    struct FilterReadout {
+        int64_t frame = -1;
+        uint64_t timing = 0, tone = 0;
+        int voice = 0, cell = -1, locks = 0;
+    };
     struct HeadClock {
         const std::vector<int>* offsets = nullptr;
         int64_t origin = 0, tick = 0, due = 0;
@@ -213,8 +280,19 @@ private:
     int64_t linearTime(int64_t tick) const;
     void hit(int group, int offset, MidiBlock& midi, bool manual, int previewCell = -1);
     void fire(int group, const Strike& strike, int offset, MidiBlock& midi);
-    void startVoice(Voice& voice, const Group& config, const Strike& strike, int group, int note, int cueEnd = -1);
+    bool startVoice(Voice& voice, const Group& config, const Strike& strike, int group, int note, int cueEnd = -1);
     void prepareVoice(Group& group) const;
+    int chooseCut(Voice& voice, CutPath& path, const Group& group, int count, int addressed);
+    void preparePhrase(Voice& voice, const Group& group, int head, int note, int region, int count, bool marked) const;
+    void launchFragment(Voice& voice, int age);
+    std::array<float, 2> playPhrase(Voice& voice, int age);
+    static std::array<int, 2> sampleRegion(const Sample& sample, int region, int count, bool marked);
+    static std::array<float, 2> sampleFrame(const Sample& sample, double position, int end, double speed);
+    void prepareNoise(Voice& voice, const Group& group, float ratio) const;
+    std::array<float, 2> playNoise(Voice& voice);
+    void prepareWaveset(Voice& voice, const Group& group, float ratio, int region, int count, bool marked);
+    void startWavesetGroup(Voice& voice) const;
+    std::array<float, 2> playWaveset(Voice& voice);
     std::array<float, 2> sound(Voice& voice);
     float drum(Voice& voice, int age);
     float reson(Voice& voice, int age);
@@ -239,8 +317,11 @@ private:
     std::bitset<cells> hitsEnabled_;
     std::array<std::array<Head, groups>, planes> heads_ {};
     std::array<Group, groups> group_ {};
+    std::array<CutPath, groups> cutPaths_ {};
+    std::array<Glitch, groups> glitches_ {};
     std::array<Sample*, groups> workingSamples_ {};
     std::array<std::array<Voice, 2>, groups> voices_ {};
+    std::array<FilterReadout, groups> filterReadouts_ {};
     Voice slicePreview_ {};
     Voice presetPreview_ {};
     std::array<std::array<Repeat, burstEvents>, groups> repeat_ {};
