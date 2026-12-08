@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>WT LITE and WT FULL · s3g TRKR manual</title>
+    <meta name="description" content="WT LITE and WT FULL settings, examples and parameter reference for s3g TRKR.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g TRKR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="sequence.html">Sequencing</a>
+        <a href="sound.html" aria-current="location">Sound</a>
+        <a href="mix.html">Mix</a>
+        <a href="midi.html">MIDI</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-trkr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <p class="reference-parent"><a href="sound.html#engine-guides">Engine guides</a></p>
+        <h1>WT LITE and WT FULL</h1>
+        <p class="lead">WT LITE shapes drum strikes from one wavetable family. WT FULL adds basic waveforms, evolving spline oscillators and a two-bank wavetable drum generator.</p>
+        <h2 id="choose-a-generator">Choose a generator</h2>
+        <p>Open <strong>EDIT → WT FULL → MAIN</strong> and choose <strong>WAVE</strong>, <strong>SPLINE</strong> or <strong>WT DRUM</strong> in <strong>TYPE</strong>. The editor shows the pages for that generator and remembers each type’s values. All three use the internal oscillator. Each hit still has its own <a href="sound.html#envelope-controls">common amp and filter envelopes</a>.</p>
+        <p>For a metal hit, select <strong>WT DRUM → DRUM OSC → DRUM START → METAL</strong>. Try a low <strong>BLEND</strong> with two contrasting banks, then raise <strong>PHASE MOD</strong> and use a short table sweep. Drum Start also sets the other recipe values, so choose it before fine-tuning the patch.</p>
+        <figure class="screen-narrow">
+          <a class="figure-link" href="images/reference/wt-drum.webp">
+            <img src="images/reference/wt-drum.webp" width="1240" height="1080" alt="WT FULL Drum Osc page with banks, positions, blend, ratio and phase modulation." loading="lazy" decoding="async">
+          </a>
+          <figcaption>Drum Osc exposes the two banks and their positions together.</figcaption>
+        </figure>
+
+        <h2 id="wt-lite">WT LITE</h2>
+        <h3 id="hit">HIT</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>BANK</td><td>SINE / ROUND / SAW / ODD / METAL / FORM / HOLLOW / GLASS</td><td>Selects one of eight waveform families.</td></tr>
+            <tr><td>SHAPE</td><td>0–100%</td><td>Selects the starting timbre within the family.</td></tr>
+            <tr><td>SCAN</td><td>−100–100%</td><td>How far the table index moves during the sweep.</td></tr>
+            <tr><td>SCAN DECAY</td><td>1 ms – 2,400 ms</td><td>Time for the table motion to decay.</td></tr>
+            <tr><td>BEND</td><td>−48–48 st</td><td>Pitch offset at the start of the hit.</td></tr>
+            <tr><td>SWEEP</td><td>1 ms – 1,500 ms</td><td>Pitch sweep time.</td></tr>
+            <tr><td>IMPACT</td><td>0–100%</td><td>Adds short impact at the front of the hit.</td></tr>
+            <tr><td>NOISE</td><td>0–100%</td><td>Sets the amount of noise accompanying the pitched sound.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2 id="wt-full">WT FULL</h2>
+        <h3 id="main">MAIN</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>TYPE</td><td>WAVE / SPLINE / WT DRUM</td><td>Chooses the generator. The lower EDIT pages change to match Wave, Spline or WT Drum.</td></tr>
+            <tr><td>TRANSPOSE</td><td>−48–48 st</td><td>Shifts the generator’s pitch.</td></tr>
+            <tr><td>WIDTH</td><td>0–100%</td><td>Controls stereo separation of the oscillator and noise.</td></tr>
+            <tr><td>LEVEL</td><td>0–100%</td><td>Generator level before the mixer.</td></tr>
+            <tr><td>ARTICULATION</td><td>TONE / HIT</td><td>Tone sustains while Hit applies an internal decay.</td></tr>
+            <tr><td>HIT DECAY</td><td>10 ms – 12,000 ms</td><td>Length of the internal Hit decay.</td></tr>
+            <tr><td>NOISE</td><td>0–100%</td><td>Noise amount mixed into the generator.</td></tr>
+            <tr><td>DRIVE</td><td>0–100%</td><td>Saturation amount.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="wave">WAVE</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>SHAPE</td><td>SINE / TRI / SAW / SQR</td><td>Chooses a basic periodic waveform.</td></tr>
+            <tr><td>PULSE WIDTH</td><td>5–95%</td><td>Sets the duty cycle of the square waveform.</td></tr>
+            <tr><td>DETUNE</td><td>0–50 ct</td><td>Spreads the stereo oscillator pitches in cents.</td></tr>
+            <tr><td>SUB</td><td>0–100%</td><td>Adds an octave-below oscillator.</td></tr>
+            <tr><td>CUTOFF</td><td>20 Hz – 20,000 Hz</td><td>Low-pass cutoff of the Wave generator.</td></tr>
+            <tr><td>RESONANCE</td><td>0–95%</td><td>Emphasizes the Wave filter cutoff region.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="spline">SPLINE</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>POINTS</td><td>1 – 32</td><td>Number of points used to build the generated waveform.</td></tr>
+            <tr><td>EVOLUTION</td><td>1 – 4,096</td><td>Controls how the point pattern evolves across cycles.</td></tr>
+            <tr><td>CURVATURE</td><td>0–100%</td><td>Shapes interpolation between the spline points.</td></tr>
+            <tr><td>PITCH DRIFT</td><td>0–12 st</td><td>Amount of pitch variation.</td></tr>
+            <tr><td>DRIFT TIME</td><td>1 ms – 1,000 ms</td><td>Time scale of the drift.</td></tr>
+            <tr><td>DYNAMICS</td><td>0–100%</td><td>Amount of level variation within the generated motion.</td></tr>
+            <tr><td>SEED</td><td>0 – 65,535</td><td>Selects the repeatable starting pattern for the spline generator.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="drum-osc">DRUM OSC</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>DRUM START</td><td>KICK / SNARE / TOM / HAT / CLAP / METAL</td><td>Loads a complete drum recipe. Set it before changing the individual drum knobs.</td></tr>
+            <tr><td>BANK A</td><td>SINE / ROUND / SAW / ODD / METAL / FORM / HOLLOW / GLASS</td><td>Wave family of oscillator A.</td></tr>
+            <tr><td>POSITION A</td><td>0–100%</td><td>Shape within A’s wave family.</td></tr>
+            <tr><td>BANK B</td><td>SINE / ROUND / SAW / ODD / METAL / FORM / HOLLOW / GLASS</td><td>Wave family of oscillator B.</td></tr>
+            <tr><td>POSITION B</td><td>0–100%</td><td>Shape within B’s wave family.</td></tr>
+            <tr><td>BLEND</td><td>0–100%</td><td>Balance of the two oscillator waves.</td></tr>
+            <tr><td>RATIO</td><td>0.125–16×</td><td>Frequency ratio of oscillator B relative to A.</td></tr>
+            <tr><td>PHASE MOD</td><td>0–100%</td><td>Amount of phase modulation between the oscillators.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="drum-hit">DRUM HIT</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>PITCH SWEEP</td><td>−48–48 st</td><td>Initial tuning offset for the drum attack.</td></tr>
+            <tr><td>PITCH TIME</td><td>1 ms – 2,000 ms</td><td>Time for the pitch to settle.</td></tr>
+            <tr><td>TABLE SWEEP</td><td>−100–100%</td><td>Signed displacement through the tables at the attack.</td></tr>
+            <tr><td>SWEEP TIME</td><td>1 ms – 4,000 ms</td><td>Time for the table positions to settle back.</td></tr>
+            <tr><td>SUB</td><td>0–100%</td><td>Amount of octave-below tone.</td></tr>
+            <tr><td>IMPACT</td><td>0–100%</td><td>Amount of the transient layer.</td></tr>
+            <tr><td>NOISE DECAY</td><td>1 ms – 4,000 ms</td><td>Length of the noise tail.</td></tr>
+            <tr><td>NOISE COLOR</td><td>WHITE / PINK / HP / METAL</td><td>Selects the spectrum of the noise burst.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="drum-color">DRUM COLOR</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>DETUNE</td><td>0–50 ct</td><td>Stereo detune amount.</td></tr>
+            <tr><td>BRIGHTNESS</td><td>0–100%</td><td>Tilts the drum voice toward a brighter spectrum.</td></tr>
+            <tr><td>COMPRESSION</td><td>0–100%</td><td>Controls the drum’s internal compression.</td></tr>
+          </tbody>
+        </table></div>
+        <nav class="chapter-nav" aria-label="More references">
+          <a href="sound.html#engine-guides">← Engine guides</a>
+          <a href="engine-cutups.html">Cut-ups →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul><li><a href="#choose-a-generator">Choose a generator</a></li><li><a href="#wt-lite">WT LITE</a><ul><li><a class="toc-sub" href="#hit">HIT</a></li></ul></li><li><a href="#wt-full">WT FULL</a><ul><li><a class="toc-sub" href="#main">MAIN</a></li><li><a class="toc-sub" href="#wave">WAVE</a></li><li><a class="toc-sub" href="#spline">SPLINE</a></li><li><a class="toc-sub" href="#drum-osc">DRUM OSC</a></li><li><a class="toc-sub" href="#drum-hit">DRUM HIT</a></li><li><a class="toc-sub" href="#drum-color">DRUM COLOR</a></li></ul></li></ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

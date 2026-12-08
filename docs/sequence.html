@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Paths and patterns · s3g TRKR manual</title>
+    <meta name="description" content="Draw paths, fill cells, make collision sounds, lock parameters and warp timing in s3g TRKR.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g TRKR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="sequence.html" aria-current="page">Sequencing</a>
+        <a href="sound.html">Sound</a>
+        <a href="mix.html">Mix</a>
+        <a href="midi.html">MIDI</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-trkr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <h1>Paths and patterns</h1>
+        <p class="lead">A pattern combines four playhead groups across four planes. A group’s rhythm path schedules strikes. The other three paths can move at different speeds and supply their values at the instant of a hit.</p>
+        <h2 id="four-planes">Four planes</h2>
+        <figure class="diagram">
+          <a class="figure-link" href="assets/diagrams/head-planes.svg">
+            <img src="assets/diagrams/head-planes.svg" width="800" height="302" alt="Rhythm, Velocity, Chance and FX feed the same Head A strike." loading="lazy" decoding="async">
+          </a>
+          <figcaption>One strike can read four different cell addresses at the same moment.</figcaption>
+        </figure>
+
+        <p>Each plane uses the pattern's grid size. Choose 8 × 8, 10 × 10, 12 × 12,
+        14 × 14, or 16 × 16. Heads that share a letter form a group across the four
+        planes. The Rhythm head triggers that
+        group using the values at its Velocity, Chance, and FX heads. A pinned trigger
+        head repeats once per beat at 1× when its cell is a hit. A pinned modifier
+        holds its value while other heads move.</p>
+        <div class="table-scroll"><table>
+        <thead>
+        <tr>
+        <th scope="col">Plane</th>
+        <th scope="col">Cell meaning</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr>
+        <td>Pitch / Speed / Rhythm</td>
+        <td>Shared hit mask with a stored pitch behind each cell.</td>
+        </tr>
+        <tr>
+        <td>Velocity</td>
+        <td>Strike strength 0–127. Zero makes a rest.</td>
+        </tr>
+        <tr>
+        <td>Chance</td>
+        <td>Probability 0–100% per sequenced hit</td>
+        </tr>
+        <tr>
+        <td>FX</td>
+        <td>Blank, sample reverse, two or three strikes, choke, or an editable Burst</td>
+        </tr>
+        </tbody>
+        </table></div>
+        <p>The recorded path fills its cells with the Thor Rainbow button colors:
+        A red, B yellow, X blue, and Y green. Shared path cells
+        split their background between the groups. Set each plane to <strong>Bounce</strong> or
+        <strong>Cross</strong>. A new shared cell between moving heads inverts its path colors,
+        labels, and markers for about 200 ms. Bounce reverses those heads on their
+        paths. Cross leaves their directions alone. Rest cells still participate in
+        collisions and use the same playback clock.</p>
+        <p>Tap <strong>RATE</strong> in <strong>HEAD</strong> to choose a speed from ¼× through 8× for the
+        selected head and plane. The menu includes dotted and triplet intervals.
+        1× is one sixteenth note per step with Straight timing. Drawn timing
+        preserves the relative spacing of visits inside the rate-scaled loop.</p>
+        <h2 id="draw-and-play-paths">Draw and play paths</h2>
+        <ul>
+        <li><strong>Start</strong> plays or pauses. <strong>Select</strong> cycles planes, or hold <strong>Select</strong> and
+          press <strong>A/B/X/Y</strong> to choose a plane directly. <strong>ABXY</strong> alone selects the head
+          group. Use <strong>AUDITION</strong> to play a hit using that head's current values.</li>
+        <li>On Pitch, Velocity, Chance, and FX, the <strong>D-pad</strong> selects a grid cell
+          and the <strong>left stick</strong> edits its value. Hold a direction to repeat.
+          Press the left stick to toggle the selected cell between a hit and a rest.
+          Left and right adjust by one. Up and down adjust by five. In DRUM mode,
+          right or up sets a hit, and left or down sets a rest.</li>
+        <li>Drag directly on the upper value table to record up to 256 cell visits in
+          order. To record a jump, keep the drawing finger down, put another finger
+          on the destination cell, then lift the first finger. Continue drawing from
+          the second finger. Lifting the last finger saves the full path.
+          On the pitch plane, touching cells while stopped auditions them during the
+          gesture. On <strong>HEAD</strong>, tap once to pin.</li>
+        <li>Tap the size at the bottom of the upper screen or press the right stick to
+          cycle through 8 × 8, 10 × 10, 12 × 12, 14 × 14, and 16 × 16. Heads skip visits
+          outside the active area.
+          A stored path wholly outside the active grid temporarily pins to the nearest active cell.
+          Switch back to 16 × 16 to play the full stored paths. Each pattern saves its
+          grid size, including in song rows and archives.</li>
+        <li>Every drag captures the time between cell visits and the final release.
+          <strong>HEAD</strong> shows the same path on its timing timelines. At <strong>1×</strong>, <strong>STRAIGHT</strong>
+          advances one cell per sixteenth note on every moving head. A four-cell
+          path takes one beat and an eight-cell path takes two. <strong>DRAWN</strong> fits the
+          finger's relative timing to that path's own loop length. Tap either
+          timeline to switch timing. The bright marker follows the current visit.
+          <strong>WARP</strong> assigns a warp to the selected head from the Warp Library.
+          <strong>Off</strong> clears that head's assignment.
+          <strong>BYPASS</strong> skips both warp layers for the selected head. Tap <strong>BYPASSED</strong>
+          to restore that head's warp timing. Pattern saves keep the bypass setting.
+          In <strong>TIMING → CLOCK → PATTERN WARP</strong>, choose <strong>Warp draft</strong> to audition the current composition.
+          <strong>STRAIGHT</strong> and <strong>DRAWN</strong> change the authored timing and end draft audition.</li>
+        <li>Each head's <strong>RATE</strong> changes its step length. Playback runs on a
+          96-tick-per-quarter-note grid.
+          <strong>REWIND</strong> restores the saved path starts.</li>
+        <li>On <strong>VELOCITY</strong>, <strong>CHANCE</strong>, and <strong>FX</strong>, <strong>RANDOMIZE</strong> generates values and
+          <strong>DEFAULT VALUES</strong> writes the plane's regular fill. <strong>EUCLID</strong> uses <strong>PULSES</strong> to distribute
+          accents on Velocity, gates on Chance, or repeats on FX. <strong>LOCK CELL</strong> keeps
+          the selected cell from being changed by fills.</li>
+        </ul>
+        <h2 id="hit-mask-and-fills">Hit mask and fills</h2>
+        <p>On <strong>TABLE</strong>, <strong>DRUM</strong> shows <code>X</code> on hits and <code>---</code> on rests. Choose the
+        assigned MIDI note in <strong>ENGINE</strong>. The internal engine uses its own tuning. <strong>NOTE</strong> displays
+        the stored pitch and <strong>SPEED</strong> displays its playback ratio. All three show
+        <code>---</code> on rests and use the same hit mask.</p>
+        <ul>
+        <li>Tap the upper grid with TABLE open to toggle hits and rests. Hold a cell to
+          edit its value. In DRUM mode, holding a cell opens ENGINE. Drag to record a
+          path on any page. On other pages, a single tap
+          pins the head.</li>
+        <li><strong>RANDOMIZE</strong> uses the <strong>DENSITY</strong> and <strong>BIAS</strong> controls beneath it. It fills
+          to <strong>DENSITY</strong> where locks permit. <strong>BIAS</strong> raises the weight
+          of every fourth cell above its neighbors without raising the hit count. In
+          <strong>SLICE</strong> mode, each unlocked hit also gets a slice from the selected head's
+          active map.</li>
+        <li><strong>EUCLID</strong> spreads the chosen <strong>PULSES</strong> through the scope. <strong>FILL SCOPE</strong>
+          applies to rhythm and pitch fills. <strong>TABLE</strong> reads left to right, top to bottom.
+          <strong>PATH</strong> follows the selected trigger head's recorded
+          order and counts a revisited cell once. Rhythm fills preserve locked cells and
+          stored pitches.</li>
+        </ul>
+        <p>Drag <strong>DENSITY</strong>, <strong>BIAS</strong>, <strong>PULSES</strong>, or a numeric <strong>CELL VALUE</strong> directly
+        on the lower panel. Lift your finger to set the value.</p>
+        <h3 id="pitch-scale">Pitch scale and fill</h3>
+        <p>In <strong>NOTE</strong> mode, open <strong>TABLE → PITCH SCALE</strong> to set the pattern's root and scale.
+        Use the D-pad to select a cell. The left stick moves by one scale degree left
+        or right and five degrees up or down. Existing pitches keep their values when
+        you apply a new scale. Select <strong>CHROMATIC</strong> for semitone steps.</p>
+        <p><strong>PITCH FILL</strong> shares the root and scale with stick editing. Choose
+        <strong>ASCENDING</strong>, <strong>DESCENDING</strong>, or <strong>SHUFFLE</strong>, plus a <strong>START OCTAVE</strong>
+        and span in <strong>OCTAVES</strong>. Tap <strong>FILL</strong> to write pitches while preserving
+        locked cells, paths, and the hit mask. Tap <strong>CLOSE</strong> to discard
+        the selections without applying them.</p>
+        <h2 id="table-tools">Table Tools</h2>
+        <p>Tap <strong>TOOLS</strong> in the <strong>TABLE</strong> footer. Choose <strong>CURRENT PLANE</strong> or <strong>ALL PLANES</strong>,
+        then drag from one corner of the section to the other. Tap <strong>COPY</strong> or
+        <strong>CUT</strong>, select the top-left destination cell and tap <strong>PASTE</strong>. The destination
+        rectangle must fit inside the active grid.</p>
+        <p>Pasting appends the selected visits to each affected head in their original
+        order and timing. A copy appends after the existing path. A cut clears the
+        source cells at paste time and appends after the visits left in that path.
+        You can paste a copy more than once. A pitch selection carries its hits and
+        rests, slice assignments, and cell locks.</p>
+        <p>Tap <strong>DELETE</strong> to clear the selected cells and remove their visits. Each affected
+        head continues directly to its next surviving visit in the original order.
+        Deleting a whole Pitch path stops that head's automatic hits. Reopen
+        <strong>TOOLS</strong> to paste an earlier copy.</p>
+        <p><strong>Undo</strong> and <strong>Redo</strong> step back and forward through one table edit, including
+        drawing paths, pinning heads, fills, and clipboard edits. A held stick
+        adjustment is one edit. A new table edit replaces the redo. In <strong>TOOLS</strong>,
+        press <strong>L1</strong> to undo, <strong>R1</strong> to redo, or <strong>Y</strong> to restore the saved tables.</p>
+        <p><strong>Restore Saved</strong> recalls the table data, paths, timing, and locks from the
+        pattern most recently saved or loaded in <strong>PROJECT → PATTERNS</strong>. It keeps the current
+        tempo, kit, and mixer. Restore is itself undoable. The three controls work
+        while the working pattern plays.</p>
+        <h2 id="collision-voices">Collision voices</h2>
+        <p>Open <strong>HEAD → COLLISION</strong> for A, B, X or Y. Each sound has a separate
+        weight against each of the other three heads. On <strong>MATCHUPS</strong>, drag the
+        weights and tap the model or synthesis box to choose a sound. <strong>AMP ADSR</strong>,
+        <strong>FILTER ADSR</strong>, and the engine tab use the same controls as <strong>EDIT</strong>.
+        <strong>AUDITION</strong> plays the draft. <strong>APPLY</strong> saves it with the pattern and kit.
+        WAV voices use the sample already loaded on that head.</p>
+        <p>When two or more moving Rhythm cursors enter the same cell on the same
+        playback frame, one Collision sound replaces their regular hits. This
+        also works on a shared rest. CROSS and BOUNCE still set the paths’ motion.</p>
+        <p>A can have weight 75 against B and weight 0 against X. B has its own
+        weight against A. If several heads arrive together, each sound’s weights
+        against the other arrivals are added before choosing a winner. A matchup
+        with no playable weighted sound leaves the regular hits in place.
+        Collision uses onboard audio and follows the winning head’s mixer strip.</p>
+        <h2 id="trig-locks">Trig locks</h2>
+        <p>Tap <strong>LOCKS</strong> at the bottom of the upper screen, then select a cell and adjust
+        a parameter in <strong>EDIT</strong> below. The lock applies to the selected head when it
+        triggers at that cell. Amp and filter envelopes, tuning, HIT controls, and
+        all FM FULL, RESON FULL, WT FULL, and NOISE FULL pages support locks. A Burst keeps the lock values it started with.
+        The <strong>ALL</strong> selector switches between lock abbreviations and values for
+        the focused parameter. <strong>AUDITION</strong> previews the selected hit while
+        stopped. In <strong>EDIT</strong>, a locked parameter shows its active value and the
+        base value beneath it. <strong>AMP ADSR</strong> overlays the selected cell and base
+        envelopes. <strong>FILTER ADSR</strong> plots cutoff, including the effect of <strong>CUT</strong>,
+        <strong>Peak Cutoff</strong> or <strong>Env amount</strong>, and the ADSR settings. Peak Cutoff can be
+        locked independently for each hit. During playback, each graph shows the latest
+        hit's progress and the envelope values it used.
+        <strong>BYPASS</strong> shows and plays the kit values with the saved lock values as
+        references. <strong>RESTORE</strong> re-enables the locks. <strong>CLEAR</strong> removes the focused
+        override. On the upper screen, <strong>CLEAR CELL</strong> next to <strong>LOCKS</strong> removes all
+        parameter locks on the selected head at that cell. <strong>UNDO</strong> on the lower
+        screen restores the last lock edit in one step. The locks and
+        bypass state are saved with the pattern.</p>
+        <p>In <strong>LOCKS</strong>, turn on <strong>GLIDE ALL</strong> to sweep between matching locks
+        throughout the pattern. Each head pairs locks for the same control on
+        distinct cells of its own pitch path. The sweep follows the head's
+        travel direction, including the return through the loop. Rest cells
+        count toward the timing and can carry a destination lock. A lock
+        without a matching destination plays as a step. Glides change voices
+        that are still sounding and apply to notes triggered during the sweep.</p>
+        <p>With <strong>GLIDE ALL</strong> off, use <strong>CELL GLIDE</strong> on a starting cell to enable
+        just that control's outgoing sweep. <strong>GLIDE ALL</strong> is saved with the
+        pattern and leaves those individual settings intact.</p>
+        <p><strong>CUTOFF</strong>, <strong>RESONANCE</strong>, <strong>ENV AMOUNT</strong> and <strong>PEAK CUTOFF</strong> support glides.
+        Cutoff frequencies travel in equal octaves. A Peak Cutoff sweep needs a
+        frequency at both ends. Set <strong>PEAK CUTOFF</strong> to <strong>OFF</strong> if you want
+        <strong>ENV AMOUNT</strong> to control the filter envelope depth. The ↗ marks a
+        lock with <strong>CELL GLIDE</strong> enabled.</p>
+        <h2 id="cell-fx-burst-and-glitch">Cell FX, Burst, and Glitch</h2>
+        <p>See the <a href="cell-effects.html">Cell FX reference</a> for the Burst editor controls, value ranges and Glitch modes.</p>
+        <p>On the FX plane, <strong>TABLE</strong> groups <strong>CELL FX</strong>, <strong>BURST</strong>, and <strong>GLITCH</strong>.
+        Choose <strong>CELL FX → GLITCH</strong> to assign <strong>GLT</strong> to the selected cell. Each
+        successful hit on that FX cell captures the first few milliseconds of
+        the head's sound, then repeats the capture as audio. Tap <strong>GLITCH</strong> beside
+        <strong>BURST</strong> to open the head's amount, capture length, repeats, and mode in
+        one window. Divide shortens the fragment on each pass.
+        Glitch starts only when that head's FX path is on <strong>GLT</strong> at the hit.
+        The next hit without GLT plays dry. A GLT cell uses full Amount when
+        the base is zero. An Amount lock overrides that setting, and a zero
+        lock bypasses the effect for the selected pitch-plane cell. The kit
+        saves the head's Glitch settings. Use <strong>GLITCH LOCKS</strong> in <strong>LOCKS</strong> to set
+        per-hit overrides.</p>
+        <p>Select a cell and tap <strong>TABLE → BURST</strong> on the FX plane to open its Burst editor.
+        A steady hold on the upper FX grid opens the editor from HEAD or the FX choices
+        from TABLE. Select a slot from B01 to B08 inside the Burst editor.
+        The first four begin as double, flam, triple and roll. Edit up to eight
+        events with the step ruler and the <strong>When</strong>, <strong>Pitch offset</strong> and <strong>Velocity</strong>
+        controls. Cells referencing the same Burst slot share its timing and accents
+        within the pattern. A Burst evaluates the parent hit's chance once, then
+        places its events inside the trigger head's current dwell. Its events use the
+        same engine and MIDI route as the parent.</p>
+        <h2 id="timing">Timing</h2>
+        <p>Set the project tempo in <strong>TIMING → CLOCK</strong>. Drag the BPM number right
+        or up to increase it, or left or down to decrease it. Longer drags cover more
+        of the 1–999 BPM range. <strong>−</strong> and <strong>+</strong> change it one BPM at a time.
+        The Clock page shows the active row's BPM during song playback.</p>
+        <h3 id="timing-warps">Timing warps</h3>
+        <p>In <strong>TIMING → WARPS</strong>, choose a fixed cycle of 1, 2, 4, 8, 16, or 32 beats,
+        or follow <strong>Head A</strong>, <strong>B</strong>, <strong>X</strong>, or <strong>Y</strong>. A head reference uses the
+        selected row's rhythm-path loop at that head's rate. Without a song row,
+        the editor previews the head in the working grid. Compose up to four passes
+        in order. A pass can apply a curve, steps, or Euclidean timing over its
+        <strong>From</strong> and <strong>To</strong> range. <strong>Divisions</strong> repeats the transform inside that
+        range, and <strong>Mix</strong> controls how much of it is applied. The graph shows the
+        result against straight timing.</p>
+        <p><strong>SAVE WARP</strong> adds the composition to the Warp Library. <strong>LIBRARY</strong> loads a
+        named warp into the editor. Use <strong>TIMING → CLOCK → PATTERN WARP</strong> to choose
+        the working pattern's shared warp. Each head can use a different warp across its
+        four planes. The head warp runs first, then the shared pattern warp shapes
+        the result. Pattern saves keep all five assignments.</p>
+        <p>In <strong>PROJECT → SONG</strong>, a row's <strong>WARP</strong> setting chooses the shared layer.
+        <strong>Pattern</strong> follows the saved pattern, <strong>Global</strong> follows <strong>TIMING → CLOCK → GLOBAL SONG WARP</strong>, and a named warp sets the layer for that row. <strong>Off</strong> bypasses
+        the shared layer. The pattern's head warps still apply. Both layers restart
+        at the start of every row. Saved songs carry the library and assignments.</p>
+        <nav class="chapter-nav" aria-label="Adjacent chapters">
+          <a href="interface.html" rel="prev">← Interface</a>
+          <a href="sound.html" rel="next">Sound →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul><li><a href="#four-planes">Four planes</a></li><li><a href="#draw-and-play-paths">Draw and play paths</a></li><li><a href="#hit-mask-and-fills">Hit mask and fills</a></li><li><a href="#table-tools">Table Tools</a></li><li><a href="#collision-voices">Collision voices</a></li><li><a href="#trig-locks">Trig locks</a></li><li><a href="#cell-fx-burst-and-glitch">Cell FX, Burst, and Glitch</a></li><li><a href="#timing">Timing</a><ul><li><a class="toc-sub" href="#timing-warps">Timing warps</a></li></ul></li></ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

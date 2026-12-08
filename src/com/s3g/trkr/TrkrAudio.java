@@ -15,16 +15,18 @@ import android.os.SystemClock;
 import android.util.Log;
 
 import java.util.Arrays;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.Consumer;
 
 final class TrkrAudio {
     static final String TAG = "TRKR-audio";
-    private static final int BLOCK = 192;
+    static final int BLOCK = 192;
     private static final int HISTORY = 64;
     private static final int AUDIOHUB_RATE = 96_000, AUDIOHUB_FRAMES = 1920, AUDIOHUB_STARTUP = 2880;
     private static final int AUDIOHUB_STEREO_STARTUP = 576;
@@ -50,6 +52,8 @@ final class TrkrAudio {
     private static native void configureMixer(long handle, int[] settings);
     private static native void setMixer(long handle, int muted, int soloed);
     private static native void setFxZonePosition(long handle, int x, int y);
+    private static native void bufferedCue(long handle, int slot, int action,
+        int ticks, int repeats, int speed, boolean resume);
     private static native void setOutputGain(long handle, float gain);
     private static native void setOutputHighPass(long handle, int hz);
     private static native void checkOutput(long handle, int channels);
@@ -122,6 +126,24 @@ final class TrkrAudio {
     private final AtomicLong wavPreviewIncoming = new AtomicLong(), wavPreviewRetired = new AtomicLong();
     private final AtomicReference<int[]> presetPreview = new AtomicReference<>();
     private final AtomicBoolean rewind = new AtomicBoolean();
+    enum CueAction { MARK, TRIGGER }
+    private static final class CueCommand {
+        final int slot;
+        final CueAction action;
+        final int ticks, repeats, speed;
+        final boolean resume;
+
+        CueCommand(int slot, CueAction action, int[] values) {
+            this.slot = slot;
+            this.action = action;
+            ticks = CueEffects.ticks(values[CueEffects.LENGTH]);
+            repeats = values[CueEffects.REPEATS];
+            speed = values[CueEffects.SPEED];
+            resume = values[CueEffects.REENTRY] != 0;
+        }
+    }
+    private final ConcurrentLinkedQueue<CueCommand> cueCommands = new ConcurrentLinkedQueue<>();
+    private final AtomicReference<ResampleTake> resample = new AtomicReference<>();
     private final AtomicLong songIncoming = new AtomicLong();
     private final AtomicLong songRetired = new AtomicLong();
     private final AtomicInteger songQueue = new AtomicInteger();
@@ -129,6 +151,7 @@ final class TrkrAudio {
     private final AtomicLongArray incoming = new AtomicLongArray(Pattern.GROUPS);
     private final AtomicLongArray retired = new AtomicLongArray(Pattern.GROUPS);
     final MidiOut midi = new MidiOut();
+
     private static final class PatternWarps {
         final int[][] offsets;
         final int bypass;
@@ -377,6 +400,27 @@ final class TrkrAudio {
     void stopPresetPreview() { previewPreset(new int[0]); }
     void auditionEngine(int group) { preview.set(1 + Pattern.GROUPS * Pattern.CELLS + group); }
     void rewind() { rewind.set(true); midi.silence(); }
+
+    void requestCue(int slot, CueAction action, int[] values) {
+        if (active && currentTrack != null && !closed) cueCommands.add(new CueCommand(slot, action, values));
+    }
+
+    boolean beginResample(Consumer<ResampleTake> complete) {
+        if (!active || currentTrack == null || closed) return false;
+        boolean started = resample.compareAndSet(null, new ResampleTake(complete));
+        LockSupport.unpark(worker);
+        return started;
+    }
+
+    void stopResample() {
+        ResampleTake take = resample.get();
+        if (take != null) take.stopping = true;
+        LockSupport.unpark(worker);
+    }
+
+    private void finishResample(ResampleTake take) {
+        if (take != null && resample.compareAndSet(take, null)) ui.post(() -> take.complete.accept(take));
+    }
     void setSample(int group, long sample) {
         discardPendingSample(incoming.getAndSet(group, sample == 0 ? -1 : sample));
         if (closed) discardPendingSample(incoming.getAndSet(group, 0));
@@ -458,6 +502,8 @@ final class TrkrAudio {
         try {
             while (!closed) {
                 if (!active) {
+                    finishResample(resample.get());
+                    cueCommands.clear();
                     failures = 0;
                     LockSupport.park();
                     continue;
@@ -478,6 +524,7 @@ final class TrkrAudio {
                 }
             }
         } finally {
+            finishResample(resample.get());
             releaseSong(songIncoming.getAndSet(0));
             releaseWorking(workingIncoming.getAndSet(null));
             presentWorkingLoad();
@@ -557,6 +604,7 @@ final class TrkrAudio {
         } finally {
             presentWorkingLoad();
             currentTrack = null;
+            finishResample(resample.get());
             track.removeOnRoutingChangedListener(listener);
             track.release();
             midi.silence();
@@ -680,6 +728,9 @@ final class TrkrAudio {
                 setFxZonePosition(handle, FxGesture.x(fxPoint), FxGesture.y(fxPoint));
                 appliedFxPosition = fxPoint;
             }
+            CueCommand cue;
+            while ((cue = cueCommands.poll()) != null)
+                bufferedCue(handle, cue.slot, cue.action.ordinal(), cue.ticks, cue.repeats, cue.speed, cue.resume);
             for (int g = 0; g < Pattern.GROUPS; ++g) {
                 if (retired.get(g) != 0 || incoming.get(g) == 0) continue;
                 long sample = incoming.getAndSet(g, 0);
@@ -717,6 +768,8 @@ final class TrkrAudio {
             boolean captureMeters = meterMode == HEAD_METERS;
             boolean captureMix = meterMode == MIX_METERS;
             long then = System.nanoTime();
+            ResampleTake take = resample.get();
+            TrkrTake recording = TrkrTake.active;
             render(handle, pcm, playing, pads.getAndSet(0), rewind.getAndSet(false),
                 preview.getAndSet(0), songQueue.getAndSet(0), display, events, captureMeters ? meterHistory[slot] : null);
             long elapsed = System.nanoTime() - then;
@@ -773,6 +826,7 @@ final class TrkrAudio {
                 if (result <= 0) throw new IllegalStateException("PCM write error " + result);
                 written += result;
             }
+            if (take != null && (written != wire.length || !take.append(pcm, rate))) finishResample(take);
             if (profile.block(BLOCK, elapsed, writeStart - feedStart, System.nanoTime() - writeStart))
                 ++deadlineMisses;
             ++blocks;
@@ -780,6 +834,13 @@ final class TrkrAudio {
             if (previousHead - head > 0x80000000L) playbackEpoch += 0x100000000L;
             previousHead = head;
             long completed = playbackEpoch + head - primed;
+            if (recording != null && written == wire.length) {
+                long firstFrame = primed + (blocks - 1L) * BLOCK;
+                long referenceFrame = timed ? stamp.framePosition : playbackEpoch + head;
+                long referenceNs = timed ? stamp.nanoTime : System.nanoTime();
+                long presentationNs = referenceNs + (firstFrame - referenceFrame) * 1_000_000_000L / rate;
+                recording.audio(pcm, rate, presentationNs / 1000);
+            }
             if (waitingForOutput != null && completed >= waitingForOutput.heardFrame) presentWorkingLoad();
             int heard = (int) Math.min(blocks - 1L, completed / BLOCK - 1);
             if (completed >= BLOCK && heard >= Math.max(0, blocks - HISTORY)) {

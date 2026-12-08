@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Cell FX, Burst and Glitch · s3g TRKR manual</title>
+    <meta name="description" content="Cell FX, Burst and Glitch settings, examples and parameter reference for s3g TRKR.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g TRKR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="sequence.html">Sequencing</a>
+        <a href="sound.html">Sound</a>
+        <a href="mix.html" aria-current="location">Mix</a>
+        <a href="midi.html">MIDI</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-trkr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <p class="reference-parent"><a href="mix.html#effect-guides">Effect guides</a></p>
+        <h1>Cell FX, Burst and Glitch</h1>
+        <p class="lead">The FX plane supplies one instruction at each rhythm hit. Give its head a separate path and rate to move through reverses, chokes, repeats and short audio glitches as the trigger path runs.</p>
+        <h2 id="fx-cells">FX cells</h2>
+        <p>Open <strong>TABLE</strong> on the <strong>FX</strong> plane and select a cell. <strong>CELL FX</strong> sets the instruction. Each head reads the effect at its own current FX position. Chance and Velocity still come from their own planes.</p>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Cell label</th><th scope="col">Behavior</th></tr></thead>
+          <tbody>
+            <tr><td>—</td><td>Play the normal hit.</td></tr>
+            <tr><td>REV</td><td>Invert the sample’s playback direction for this hit.</td></tr>
+            <tr><td>RPT2 / RPT3</td><td>Play two or three progressively quieter strikes, including the original. Uses timed retriggers of the engine.</td></tr>
+            <tr><td>CUT</td><td>Choke previously sounding voices on the same head, then play the new hit.</td></tr>
+            <tr><td>B01–B08</td><td>Run the events stored in the selected Burst slot.</td></tr>
+            <tr><td>GLT</td><td>Capture and repeat a short piece of the onboard head audio.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2 id="burst">Burst</h2>
+        <p>Open <strong>TABLE → BURST</strong> on the FX plane, choose a slot and set its events. <strong>APPLY</strong> assigns that slot to the cell. Editing the slot changes every cell that refers to it, so select another slot for a variation. A Burst checks Chance once on the parent hit, then sends the events through the parent’s engine and MIDI routing with its cell locks.</p>
+        <p>For a flam, start at <strong>B02</strong>. Set the first hit quieter than the second and shorten or lengthen the spacing with <strong>WHEN</strong>. The spacing scales when you change the head’s rate because it uses the parent cell’s dwell.</p>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Range</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>BURST SLOT</td><td>B01–B08</td><td>Chooses the shared definition for this cell. B01–B04 start as Double, Flam, Triple and Roll.</td></tr>
+            <tr><td>EVENTS</td><td>1–8</td><td>Number of strikes the slot plays.</td></tr>
+            <tr><td>EVENT</td><td>1–event count</td><td>Selects a strike to edit. Tap its marker on the ruler to select it directly.</td></tr>
+            <tr><td>WHEN</td><td>0–99.9% of visit</td><td>Positions the strike within the Rhythm head’s dwell on its current cell. Adjacent events limit the range so their order is preserved.</td></tr>
+            <tr><td>PITCH OFFSET</td><td>−48–48 st</td><td>Transposes the strike relative to the parent note.</td></tr>
+            <tr><td>VELOCITY</td><td>1–200%</td><td>Scales the parent velocity. The resolved MIDI velocity stays in the 1–127 range.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2 id="glitch">Glitch</h2>
+        <p>Assign <strong>GLT</strong> to an FX cell, then tap <strong>TABLE → GLITCH</strong> to change the current head’s Glitch settings. Glitch processes the start of the onboard audio hit. The repeats are audio. The original hit retains its MIDI route. To adjust a single pitch-plane cell, use <strong>LOCKS → GLITCH LOCKS</strong> and lock a parameter for that cell. A zero Amount lock bypasses Glitch for that hit.</p>
+        <figure class="screen-narrow">
+          <a class="figure-link" href="images/reference/glitch-locks.webp">
+            <img src="images/reference/glitch-locks.webp" width="1240" height="1080" alt="Lower Edit panel showing the Glitch Locks tab beside the envelope and engine tabs." loading="lazy" decoding="async">
+          </a>
+          <figcaption>Glitch Locks puts per-cell overrides alongside the other parameters.</figcaption>
+        </figure>
+
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>AMOUNT</td><td>0–100%</td><td>Wet amount on GLT hits. The unmodified base at zero uses full Glitch on GLT, while a cell-level zero lock bypasses that hit.</td></tr>
+            <tr><td>CAPTURE</td><td>2–160 ms</td><td>Length of the fragment captured from the start of the hit.</td></tr>
+            <tr><td>REPEATS</td><td>1 – 16</td><td>Number of fragment repeats after capture.</td></tr>
+            <tr><td>MODE</td><td>REPEAT / REVERSE / DIVIDE</td><td>Repeat reads forward, Reverse flips the fragment, and Divide progressively shrinks it.</td></tr>
+          </tbody>
+        </table></div>
+        <nav class="chapter-nav" aria-label="More references">
+          <a href="mix.html#effect-guides">← Effect guides</a>
+          <a href="effects.html">Shared effects →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul><li><a href="#fx-cells">FX cells</a></li><li><a href="#burst">Burst</a></li><li><a href="#glitch">Glitch</a></li></ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

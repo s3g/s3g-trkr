@@ -1,8 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.s3g.trkr">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <application android:label="s3g TRKR" android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false" android:extractNativeLibs="true">
+        <service android:name="com.s3g.trkr.TrkrRecordService" android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
         <activity android:name=".TrkrActivity" android:exported="true"
             android:screenOrientation="landscape" android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>

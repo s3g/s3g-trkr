@@ -35,6 +35,7 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -52,6 +53,7 @@ final class SongDesk {
     static final int PATTERNS = 0, KITS = 1, SONG = 2, FILES = 3;
     private static final String STORAGE = "song-library.v1";
     private static final String FOLDER_TREE = "trkr.folder.tree", FOLDER_ROOT = "trkr.folder.root";
+    private static final ExecutorService RESAMPLE_FILES = Executors.newSingleThreadExecutor();
     private static final int[] NO_WARP = new int[0];
     private final TrkrActivity owner;
     private final SharedPreferences store;
@@ -71,6 +73,7 @@ final class SongDesk {
     private WebShare share;
     private boolean shareStarting, folderOpening;
     private volatile SharedFolder folder;
+    private boolean resampling, savingResample;
 
     private static final class Export {
         final JSONObject manifest;
@@ -923,21 +926,17 @@ final class SongDesk {
         fields.addView(row);
     }
 
-    void chooseWarpField(int field) {
+    void chooseWarpType() {
         if (active() || busy) return;
         int pass = warpPass;
         SongWarps draft = library.warpDraft;
-        if (field == SongWarps.TYPE) {
-            owner.dialog().setTitle("Transform type").setSingleChoiceItems(SongWarps.TYPES, draft.value(pass, field), (d, which) -> {
-                updateWarpField(draft, pass, field, which);
-                d.dismiss();
-            }).setNegativeButton("Cancel", null).show();
-        } else owner.chooseNumber(SongWarps.FIELDS[field], draft.min(pass, field), draft.max(pass, field),
-            draft.value(pass, field), value -> SongWarps.format(field, value),
-            value -> updateWarpField(draft, pass, field, value));
+        owner.dialog().setTitle("Transform type").setSingleChoiceItems(SongWarps.TYPES, draft.value(pass, SongWarps.TYPE), (d, which) -> {
+            updateWarpField(draft, pass, SongWarps.TYPE, which);
+            d.dismiss();
+        }).setNegativeButton("Cancel", null).show();
     }
 
-    private void updateWarpField(SongWarps draft, int pass, int field, int value) {
+    void updateWarpField(SongWarps draft, int pass, int field, int value) {
         if (active() || busy || library.warpDraft != draft) return;
         draft.set(pass, field, value);
         save();
@@ -1037,10 +1036,83 @@ final class SongDesk {
         return intent;
     }
 
+    SharedFolder captureFolder() { return folder; }
+
     void openTrkrFolder() {
         if (active() || busy || folderOpening) return;
         if (folder == null) chooseTrkrFolder();
         else browseFolder(SharedFolder.NAME, SharedFolder.Entry::supported, this::openFolderFile, null);
+    }
+
+    private File pendingResample() { return new File(owner.getFilesDir(), "resample-pending.wav"); }
+
+    String resampleLabel() {
+        if (resampling) return "Stop rec";
+        if (savingResample) return "Saving";
+        return pendingResample().isFile() ? "Save take" : "Resample";
+    }
+
+    boolean resampling() { return resampling; }
+
+    void toggleResample() {
+        if (savingResample) return;
+        if (resampling) {
+            owner.audio.stopResample();
+            return;
+        }
+        SharedFolder destination = folder;
+        if (destination == null) {
+            chooseTrkrFolder();
+            return;
+        }
+        if (pendingResample().isFile()) {
+            saveResample(destination, null);
+            return;
+        }
+        resampling = owner.audio.beginResample(take -> {
+            resampling = false;
+            if (take.empty()) {
+                if (!owner.isDestroyed()) owner.toast("No audio captured");
+                owner.invalidateControls();
+            } else saveResample(destination, take);
+        });
+        if (!resampling) owner.toast("Waiting for audio output");
+        owner.invalidateControls();
+    }
+
+    private void saveResample(SharedFolder destination, ResampleTake take) {
+        savingResample = true;
+        if (!owner.isDestroyed()) owner.invalidateControls();
+        File pending = pendingResample();
+        RESAMPLE_FILES.execute(() -> {
+            String message;
+            try {
+                if (take != null) {
+                    File staged = File.createTempFile("resample-", ".wav", pending.getParentFile());
+                    try {
+                        take.write(staged);
+                        java.nio.file.Files.move(staged.toPath(), pending.toPath());
+                    } finally {
+                        java.nio.file.Files.deleteIfExists(staged.toPath());
+                    }
+                }
+                java.text.SimpleDateFormat clock = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT);
+                String name = "Resample " + clock.format(new java.util.Date(pending.lastModified())) + ".wav";
+                destination.save(pending, name, "Resamples");
+                java.nio.file.Files.deleteIfExists(pending.toPath());
+                message = "Saved in s3g TRKR / Resamples";
+            } catch (IOException | RuntimeException failure) {
+                message = pending.isFile() ? "Could not copy the WAV. Use Save take to retry." : "Could not write the resample WAV.";
+            }
+            String status = message;
+            ui.post(() -> {
+                savingResample = false;
+                if (!owner.isDestroyed()) {
+                    owner.toast(status);
+                    owner.invalidateControls();
+                }
+            });
+        });
     }
 
     private void chooseTrkrFolder() {

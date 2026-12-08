@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Screens and controls · s3g TRKR manual</title>
+    <meta name="description" content="AYN Thor control diagram, display guide and buffered chop controls for s3g TRKR.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g TRKR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html" aria-current="page">Interface</a>
+        <a href="sequence.html">Sequencing</a>
+        <a href="sound.html">Sound</a>
+        <a href="mix.html">Mix</a>
+        <a href="midi.html">MIDI</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-trkr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <h1>Screens and controls</h1>
+        <p class="lead">Follow the running paths on the upper display and edit the selected head, cell or sound on the lower panel.</p>
+        <h2 id="thor-controls">Thor controls</h2>
+        <figure class="diagram">
+          <a class="figure-link" href="assets/diagrams/thor-controls.svg">
+            <img src="assets/diagrams/thor-controls.svg" width="1200" height="1194" alt="AYN Thor schematic with numbered leaders to the displays, buttons and both shoulder pairs." loading="lazy" decoding="async">
+          </a>
+          <figcaption>The numbers identify the controls listed below. The shoulder view follows your left and right as you hold the device.</figcaption>
+        </figure>
+
+        <div class="table-scroll"><table>
+        <thead>
+        <tr>
+        <th scope="col">No.</th>
+        <th scope="col">Control</th>
+        <th scope="col">Action</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr>
+        <td>1</td>
+        <td>Upper screen</td>
+        <td>Select a plane, draw a path, or work in Slice Edit, XY FX or Meters.</td>
+        </tr>
+        <tr>
+        <td>2</td>
+        <td>Lower screen</td>
+        <td>Open a page, adjust values and use its footer actions.</td>
+        </tr>
+        <tr>
+        <td>3</td>
+        <td>Left stick</td>
+        <td>On a table, edit the selected value. Press to toggle the hit or rest.</td>
+        </tr>
+        <tr>
+        <td>4</td>
+        <td>D-pad</td>
+        <td>Select a cell or move focus between fields, depending on the page.</td>
+        </tr>
+        <tr>
+        <td>5</td>
+        <td>Select</td>
+        <td>Cycle planes on the grid. Hold with A/B/X/Y to choose a plane. On EDIT and MIX, activate the focused control or enter value adjustment.</td>
+        </tr>
+        <tr>
+        <td>6</td>
+        <td>A, B, X, Y</td>
+        <td>Select a head group. In pickers and the Slice Editor these buttons follow their on-screen tasks.</td>
+        </tr>
+        <tr>
+        <td>7</td>
+        <td>Right stick press</td>
+        <td>Cycle the grid size.</td>
+        </tr>
+        <tr>
+        <td>8</td>
+        <td>Start</td>
+        <td>Play or pause.</td>
+        </tr>
+        <tr>
+        <td>9</td>
+        <td>L1 / L2</td>
+        <td>Mark cue 1 / trigger playback.</td>
+        </tr>
+        <tr>
+        <td>10</td>
+        <td>R1 / R2</td>
+        <td>Mark cue 2 / trigger playback.</td>
+        </tr>
+        </tbody>
+        </table></div>
+        <h2 id="upper-display">Upper display</h2>
+        <div class="screen-pair">
+        <figure class="screen">
+          <a class="figure-link" href="images/grid.webp">
+            <img src="images/grid.webp" width="1920" height="1080" alt="A Rhythm table with hit and rest cells, four colored paths and grid controls on the footer." loading="lazy" decoding="async">
+          </a>
+          <figcaption>Upper screen. The active Rhythm plane shows the recorded paths and the grid cursors.</figcaption>
+        </figure>
+        <figure class="screen">
+          <a class="figure-link" href="images/table.webp">
+            <img src="images/table.webp" width="1240" height="1080" alt="TABLE shows the Cell Value, Randomize, Euclid and Pitch Fill controls with Density, Bias and Pulses." loading="lazy" decoding="async">
+          </a>
+          <figcaption>Lower screen. Adjust Density, Bias and Pulses next to the fill actions.</figcaption>
+        </figure>
+        </div>
+
+        <p>Tap a plane name in the top row. The grid draws A, B, X and Y in red, yellow, blue and green. Shared cells split their color between heads. The footer shows the grid size, tempo and beat, with <strong>LOCKS</strong> and, while editing locks, <strong>CLEAR CELL</strong>. <strong>GRID</strong> brings you back from views such as XY FX and Meters.</p>
+        <h2 id="lower-panel">Lower panel</h2>
+        <div class="table-scroll"><table>
+        <thead>
+        <tr>
+        <th scope="col">Page</th>
+        <th scope="col">Controls</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr>
+        <td>HEAD</td>
+        <td>Path, rate, timing and Collision sound for the selected head.</td>
+        </tr>
+        <tr>
+        <td>TABLE</td>
+        <td>Cell values, fills, Cell FX, and editing tools.</td>
+        </tr>
+        <tr>
+        <td>ENGINE</td>
+        <td>Sound browser, playback mode, sample loading and MIDI output.</td>
+        </tr>
+        <tr>
+        <td>EDIT</td>
+        <td>Amp and filter envelopes, engine parameters and MIDI Learn.</td>
+        </tr>
+        <tr>
+        <td>MIX</td>
+        <td>XY FX, levels, sends, effects, meters and audio output.</td>
+        </tr>
+        <tr>
+        <td>TIMING</td>
+        <td>Tempo, pattern and song warps, and the Warp Library.</td>
+        </tr>
+        <tr>
+        <td>PROJECT</td>
+        <td>Patterns, kits, song rows, file transfers and archives.</td>
+        </tr>
+        </tbody>
+        </table></div>
+        <p><strong>PLAY</strong> and <strong>PAUSE</strong> share the leftmost footer button. <strong>AUDITION</strong> is
+        always next to it when available. On <strong>HEAD</strong> it triggers the selected head
+        at its playhead position. In <strong>ENGINE</strong> and <strong>EDIT</strong> it previews the selected
+        sound, and in lock editing it previews the selected cell. The right-hand
+        buttons follow the page you are working in.</p>
+        <p>In <strong>EDIT</strong> and <strong>MIX</strong>, move focus with the D-pad and press <strong>Select</strong> to adjust a field. Left and right move one step. Up and down move ten steps for numeric fields. Press <strong>Select</strong> again to resume navigation. Tap a field with a down arrow to choose from its menu.</p>
+        <h2 id="sequence-cues">Buffered chops</h2>
+        <p>Tap <strong>L1</strong> or <strong>R1</strong> just after the sound you want to catch. Tap <strong>L2</strong> or <strong>R2</strong> to trigger playback. By default, cue 1 repeats a sixteenth note at full speed and cue 2 repeats an eighth note at half speed.</p>
+        <p>Set each cue’s length, repeats, speed and re-entry in <a href="effects.html#cues">MIX → EFFECTS → CUES</a>. With <strong>HOLD</strong>, tap the same trigger again to stop the chop. A numbered cue ends after its selected count. Chops keep playing as you navigate. <strong>RUNNING</strong> brings you back to the current position. <strong>RESUME</strong> continues the sequence from the point where you triggered the chop.</p>
+        <p>Settings survive an app restart. Captured audio survives pattern and song row changes and is cleared when the audio stream reopens. The shoulder buttons have their own functions while <a href="sequence.html#table-tools">Table Tools</a>, the sound browser or <a href="sound.html#slice-editor">Slice Edit</a> is open.</p>
+        <nav class="chapter-nav" aria-label="Adjacent chapters">
+          <a href="index.html" rel="prev">← Start</a>
+          <a href="sequence.html" rel="next">Sequencing →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul><li><a href="#thor-controls">Thor controls</a></li><li><a href="#upper-display">Upper display</a></li><li><a href="#lower-panel">Lower panel</a></li><li><a href="#sequence-cues">Buffered chops</a></li></ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

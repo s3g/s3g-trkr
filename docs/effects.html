@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Shared effects · s3g TRKR manual</title>
+    <meta name="description" content="Shared effects settings, examples and parameter reference for s3g TRKR.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g TRKR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="sequence.html">Sequencing</a>
+        <a href="sound.html">Sound</a>
+        <a href="mix.html" aria-current="location">Mix</a>
+        <a href="midi.html">MIDI</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-trkr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <p class="reference-parent"><a href="mix.html#effect-guides">Effect guides</a></p>
+        <h1>Shared effects</h1>
+        <p class="lead">Cues play through each head’s XY FX, level and pan. Duck can reduce the dry heads and their new sends. Drum Bus, Delay and Reverb use separate sends and return in parallel. High Pass filters the combined mix before master gain and limiting.</p>
+        <h2 id="set-up-a-return">Set up a return</h2>
+        <p>Open <strong>MIX → SENDS</strong> and raise <strong>DLY</strong>, <strong>REV</strong> or <strong>BUS</strong> for one head. In <strong>MIX → EFFECTS</strong>, open the matching processor and raise <strong>RETURN</strong>. To check that you’re hearing the wet path, move the return to zero and back up while the pattern plays. New sends follow level, pan, mute and solo. Audio already in delay or reverb can ring out after a head is muted.</p>
+        <p>The regular sends take the head signal after <a href="xy-effects.html">XY FX</a>, so an XY repeat can create its own echoes. For per-hit processing see <a href="cell-effects.html">Cell FX</a>.</p>
+        <h2 id="cues">Cues</h2>
+        <figure class="screen-narrow">
+          <a class="figure-link" href="images/reference/cue-editor.webp">
+            <img src="images/reference/cue-editor.webp" width="1240" height="1080" alt="The Cues editor on the Thor displays Cue, Length, Repeats, Speed and Re-entry." loading="lazy" decoding="async">
+          </a>
+          <figcaption>The two shoulder pairs share this editor and each saves its own settings.</figcaption>
+        </figure>
+        <p>Open <strong>MIX → EFFECTS → CUES</strong> to customize the two shoulder-trigger chops. Tap <strong>L1</strong> or <strong>R1</strong> to capture recent head audio. Tap <strong>L2</strong> or <strong>R2</strong> to play its cue. With Hold selected, tap the same trigger again to stop. With a numbered repeat count, one tap plays the full count.</p>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>CUE</td><td>1 / 2</td><td>Choose the shoulder pair to edit. Cue 1 uses L1/L2 and cue 2 uses R1/R2.</td></tr>
+            <tr><td>LENGTH</td><td>1/32–1/2</td><td>Amount of audio taken from the end of the mark, sized at the tempo when you marked it. The list includes triplet and dotted values. History holds up to two seconds.</td></tr>
+            <tr><td>REPEATS</td><td>HOLD / 1–16</td><td>Hold toggles the loop on and off. A number sets the total passes per tap.</td></tr>
+            <tr><td>SPEED</td><td>0.25–4×</td><td>Playback speed. At 0.5×, the loop lasts twice as long and pitches down an octave.</td></tr>
+            <tr><td>RE-ENTRY</td><td>RUNNING / RESUME</td><td>Running keeps the pattern, song and MIDI advancing. Resume holds the sequence at the trigger point and continues from there when the chop ends.</td></tr>
+          </tbody>
+        </table></div>
+        <p>A playing chop continues as you switch pages or edit downstream effects. Cue settings apply the next time you start playback, and you can change the length of an existing mark. A cue plays each head into its current <a href="xy-effects.html">XY FX</a>, fader and sends. Delay and reverb tails can carry over the chop.</p>
+        <h2 id="duck">Duck</h2>
+        <p>Choose the kick’s head for <strong>KEY</strong>. Start with <strong>DEPTH → 6 dB</strong> and <strong>THRESHOLD → −24 dBFS</strong>. Adjust the threshold while watching <strong>GAIN REDUCTION</strong>. Then set Attack and Release to bring the other heads back between kick hits. If you want new reverb input to duck as well, choose <strong>DRY + SENDS</strong>. Existing tails continue.</p>
+        <figure class="screen-narrow">
+          <a class="figure-link" href="images/reference/duck.webp">
+            <img src="images/reference/duck.webp" width="1240" height="1080" alt="Duck page with Key, Threshold, timing controls, detector HPF, Knee and Route." loading="lazy" decoding="async">
+          </a>
+          <figcaption>Gain Reduction reports the amount of ducking while a key head is active.</figcaption>
+        </figure>
+
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>KEY</td><td>OFF / A / B / X / Y</td><td>Head whose post-level stereo signal controls the ducking. Off disables it.</td></tr>
+            <tr><td>DEPTH</td><td>0–24 dB</td><td>Maximum amount by which the other three heads can be reduced.</td></tr>
+            <tr><td>THRESHOLD</td><td>−60–0 dBFS</td><td>Detector level above which gain reduction begins.</td></tr>
+            <tr><td>ATTACK</td><td>1–250 ms</td><td>How quickly the other heads move down.</td></tr>
+            <tr><td>HOLD</td><td>0 ms – 1,000 ms</td><td>Minimum time to hold the reduction.</td></tr>
+            <tr><td>RELEASE</td><td>10 ms – 3,000 ms</td><td>How quickly attenuation recovers as the key decays.</td></tr>
+            <tr><td>DETECTOR HPF</td><td>20 Hz – 2,000 Hz</td><td>Filters bass out of the detector signal so that higher frequencies can determine the response.</td></tr>
+            <tr><td>KNEE</td><td>0–24 dB</td><td>Width of the soft transition around Threshold.</td></tr>
+            <tr><td>ROUTE</td><td>DRY / DRY + SENDS</td><td>Dry lowers the other heads in the dry mix. Dry + Sends also lowers their new delay, reverb and bus inputs.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2 id="drum-bus">Drum Bus</h2>
+        <p>Use <strong>BUS</strong> to send multiple drums to the same parallel processor. Start with <strong>SOFT</strong>, add a little <strong>DRIVE</strong> and <strong>GLUE</strong>, and raise <strong>RETURN</strong> underneath the dry drums. Try <strong>CLIP</strong> for more attack harmonics or <strong>FOLD</strong> for a more radical reshape.</p>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>CIRCUIT</td><td>SOFT / CLIP / FOLD</td><td>Soft saturates smoothly, Clip adds asymmetry and Fold folds high amplitudes back.</td></tr>
+            <tr><td>DRIVE</td><td>0–100%</td><td>How hard the selected circuit is driven.</td></tr>
+            <tr><td>SHAPE</td><td>0–100%</td><td>Bias and clipping shape in Clip, or folding and stereo interaction in Fold.</td></tr>
+            <tr><td>GLUE</td><td>0–100%</td><td>Amount of linked dynamic compression on the parallel bus.</td></tr>
+            <tr><td>ROOM</td><td>−100 – +100</td><td>Negative tightens the transient body. Positive brings the body forward.</td></tr>
+            <tr><td>WEIGHT</td><td>0–100%</td><td>Preserves low end through the processing.</td></tr>
+            <tr><td>TONE</td><td>−100 – +100</td><td>Tilts the processed signal from dark to bright.</td></tr>
+            <tr><td>RETURN</td><td>0–100%</td><td>Wet contribution of the parallel bus. The dry head mix is still present.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2 id="delay-and-reverb">Delay and reverb</h2>
+        <p>For a dotted echo, set <strong>DELAY → DIVISION</strong> to <strong>1/8 D</strong> and keep <strong>FEEDBACK</strong> low enough to count the repeats. Delay feedback crosses between left and right so panned material echoes across the stereo field. Changing the tempo or division crossfades to the new delay time. To give a snare space while retaining its attack, put a short <strong>PRE-DELAY</strong> on Reverb and send the snare to <strong>REV</strong>.</p>
+        <figure class="screen-narrow">
+          <a class="figure-link" href="images/reference/reverb.webp">
+            <img src="images/reference/reverb.webp" width="1240" height="1080" alt="Reverb Plate page showing Type, Decay, Pre-delay, Tone and Return." loading="lazy" decoding="async">
+          </a>
+          <figcaption>Reverb’s Return is independent of each head’s REV send.</figcaption>
+        </figure>
+
+        <h3 id="delay">DELAY</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>DIVISION</td><td>1/32 / 1/16 / 1/8 / 1/8 D / 1/4 / 1/2</td><td>Delay length as a note value at the current BPM, capped at three seconds. D means dotted.</td></tr>
+            <tr><td>FEEDBACK</td><td>0–85%</td><td>Amount fed back for another pass.</td></tr>
+            <tr><td>TONE</td><td>0–100%</td><td>Brightness filter on the feedback path.</td></tr>
+            <tr><td>RETURN</td><td>0–100%</td><td>Wet level added back to the mix. The per-head DLY send determines what enters the delay.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="reverb">REVERB</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>TYPE</td><td>PLATE / ROOM</td><td>Plate offers a dense metallic tail. Room gives a shorter-space character at comparable settings.</td></tr>
+            <tr><td>DECAY</td><td>0.2–8.0 s</td><td>Target decay time of the tail.</td></tr>
+            <tr><td>PRE-DELAY</td><td>0–100 ms</td><td>Time between the dry hit and onset of the reverb.</td></tr>
+            <tr><td>TONE</td><td>0–100%</td><td>Changes the brightness of the tail.</td></tr>
+            <tr><td>RETURN</td><td>0–100%</td><td>Wet level added back to the stereo sum.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2 id="high-pass">High pass</h2>
+        <p><strong>MIX → EFFECTS → HIGH PASS</strong> applies a 12 dB/octave roll-off to the final stereo mix, including effects tails. Drag <strong>CUTOFF</strong> from <strong>20–250 Hz</strong>, or all the way left for <strong>OFF</strong>. The curve shows the roll-off. Use a low cutoff to reduce rumble, or set it higher to audition how a smaller speaker might handle the mix. The setting follows the output profile across patterns and kits. The final stereo limiter links both channels and keeps output peaks near −1 dBFS. Check the result in <a href="mix.html#meters">Final Mix Meters</a>.</p>
+        <figure class="screen-narrow">
+          <a class="figure-link" href="images/reference/high-pass.webp">
+            <img src="images/reference/high-pass.webp" width="1240" height="1080" alt="High Pass editor with a logarithmic frequency plot and cutoff slider." loading="lazy" decoding="async">
+          </a>
+          <figcaption>A higher cutoff rolls off more low-frequency material before the output limiter.</figcaption>
+        </figure>
+        <nav class="chapter-nav" aria-label="More references">
+          <a href="mix.html#effect-guides">← Effect guides</a>
+          <a href="xy-effects.html">XY FX →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul>
+          <li><a href="#set-up-a-return">Set up a return</a></li>
+          <li><a href="#cues">Cues</a></li>
+          <li><a href="#duck">Duck</a></li>
+          <li><a href="#drum-bus">Drum Bus</a></li>
+          <li><a href="#delay">Delay</a></li>
+          <li><a href="#reverb">Reverb</a></li>
+          <li><a href="#high-pass">High Pass</a></li>
+        </ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

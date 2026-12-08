@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>XY FX · s3g TRKR manual</title>
+    <meta name="description" content="XY FX settings, examples and parameter reference for s3g TRKR.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g TRKR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="sequence.html">Sequencing</a>
+        <a href="sound.html">Sound</a>
+        <a href="mix.html" aria-current="location">Mix</a>
+        <a href="midi.html">MIDI</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-trkr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <p class="reference-parent"><a href="mix.html#effect-guides">Effect guides</a></p>
+        <h1>XY FX</h1>
+        <p class="lead">XY FX uses recent audio from each head as material for four buffer processors. The touch pointer blends the five regions, including Dry. Each head’s XY send decides how much of that blend it receives.</p>
+        <h2 id="play-the-field">Play the field</h2>
+        <ol>
+        <li>Raise <strong>XY</strong> for a head in <strong>MIX → SENDS</strong>, then open <strong>MIX → XY FX</strong>.</li>
+        <li>Set <strong>RETURN</strong> above zero on the lower <strong>RETURN</strong> page. This scales every head’s XY send. At 100%, the full configured send is available to the field.</li>
+        <li>Drag the pointer into an effect region. Nearby regions mix at their borders. The pointer stays at the last position when you lift your finger.</li>
+        <li>Tap <strong>EDIT</strong> on the upper display to move the region points. Select a point and adjust <strong>WEIGHT</strong> from <strong>−80 to +80</strong> to contract or expand its area. <strong>DRY</strong> returns the pointer to the dry point.</li>
+        </ol>
+        <p>A head whose XY send is zero keeps its dry signal. After the XY blend, signal reaches the fader and regular Delay, Reverb and Drum Bus sends. The field and its effect parameters save with the kit.</p>
+        <h2 id="record-and-replay-a-gesture">Record and replay a gesture</h2>
+        <p>Tap <strong>REC</strong> and draw from the current pointer. Lift your finger or tap <strong>STOP REC</strong> to finish and loop the take. <strong>PAUSE</strong> holds the last point. <strong>LOOP</strong> resumes, <strong>CLEAR</strong> removes the take, and <strong>GRID</strong> returns to the grid while the loop keeps running. <strong>DRY</strong> pauses and moves the pointer to Dry.</p>
+        <p>Tap the direction button to cycle <strong>FWD</strong>, <strong>REV</strong> and <strong>PALINDROME</strong>. Palindrome plays the take out and back. A full round trip lasts twice as long as the recorded gesture. The app remembers one take and its direction across launches.</p>
+        <h2 id="processor-parameters">Processor parameters</h2>
+        <h3 id="stutter">STUTTER</h3>
+        <p>Use a short Window and reduce Gate for clear gaps on sustained material. A higher Recapture count holds the same sound for longer.</p>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>WINDOW</td><td>24–160 ms</td><td>Length of the recent audio fragment.</td></tr>
+            <tr><td>GATE</td><td>10–100%</td><td>Percentage of each repeated fragment that is audible. Shorter gates leave more silence.</td></tr>
+            <tr><td>RECAPTURE</td><td>1–10×</td><td>Number of passes before a new fragment is taken from the incoming head signal.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="spool">SPOOL</h3>
+        <p>Hold the pointer near Spool on a pitched source to hear the speed pass through a stop. Reducing Reverse keeps the turn close to standstill.</p>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>BRAKE</td><td>100–600 ms</td><td>Time for the read head to brake through zero speed.</td></tr>
+            <tr><td>REVERSE</td><td>0–100%</td><td>Depth of the reverse excursion.</td></tr>
+            <tr><td>RECOVERY</td><td>100–600 ms</td><td>Time to accelerate back to the live signal.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="rerun">RERUN</h3>
+        <p>Set Window near the length of a short phrase to hear it held while the sequencer continues. A longer window preserves more of the source rhythm.</p>
+        <figure class="screen-narrow">
+          <a class="figure-link" href="images/reference/xy-rerun.webp">
+            <img src="images/reference/xy-rerun.webp" width="1240" height="1080" alt="XY FX Rerun page with Window and Repeats." loading="lazy" decoding="async">
+          </a>
+          <figcaption>Rerun only needs a window length and a repeat count.</figcaption>
+        </figure>
+
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>WINDOW</td><td>120–500 ms</td><td>Length of the phrase captured from recent audio.</td></tr>
+            <tr><td>REPEATS</td><td>1–3×</td><td>Number of passes before the next phrase is captured. A seam crossfade joins the passes.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="override">OVERRIDE</h3>
+        <p>Start with a short Size, Rate at 1× and low Skip and Reverse. Then increase one of those controls at a time to shape how the captured fragment changes. Set Skip Grid to 1/16 when you want the skips related to the pattern tempo.</p>
+        <figure class="screen-narrow">
+          <a class="figure-link" href="images/reference/xy-override.webp">
+            <img src="images/reference/xy-override.webp" width="1240" height="1080" alt="XY FX Override page with twelve editable buffer parameters." loading="lazy" decoding="async">
+          </a>
+          <figcaption>Override’s parameters sit on the lower screen while the touch field stays above.</figcaption>
+        </figure>
+
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>SIZE</td><td>8 ms – 1,200 ms</td><td>Length of the buffer fragment being rearranged.</td></tr>
+            <tr><td>RATE</td><td>0.25–4×</td><td>Playback speed of the fragment. Values below 1× lower its pitch.</td></tr>
+            <tr><td>REPEAT</td><td>0–100%</td><td>Amount of repeated fragment playback.</td></tr>
+            <tr><td>SKIP</td><td>0–100%</td><td>Likelihood of jumping to a different read position.</td></tr>
+            <tr><td>REVERSE</td><td>0–100%</td><td>Likelihood of reverse fragment playback.</td></tr>
+            <tr><td>CROSSFADE</td><td>1–45%</td><td>Amount of overlap where fragments join.</td></tr>
+            <tr><td>GLIDE</td><td>10 ms – 2,000 ms</td><td>Slew time for changes in playback rate.</td></tr>
+            <tr><td>SPREAD</td><td>0–100%</td><td>Introduces different read behavior in the left and right channels.</td></tr>
+            <tr><td>CRUSH</td><td>0–100%</td><td>Reduces resolution for a digital sound.</td></tr>
+            <tr><td>ERROR</td><td>0–100%</td><td>Amount of the selected error behavior.</td></tr>
+            <tr><td>ERROR MODE</td><td>MIXED / HOLD / DROP / SCRAMBLE / DATA</td><td>Selects a mixture of errors, hold, dropout, scramble or data-like corruption.</td></tr>
+            <tr><td>SKIP GRID</td><td>FREE / 1/8 / 1/8T / 1/16 / 1/32</td><td>Free allows unsynced skips. Note values time skips to divisions of the active tempo.</td></tr>
+          </tbody>
+        </table></div>
+        <nav class="chapter-nav" aria-label="More references">
+          <a href="mix.html#effect-guides">← Effect guides</a>
+          <a href="cell-effects.html">Cell FX →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul><li><a href="#play-the-field">Play the field</a></li><li><a href="#record-and-replay-a-gesture">Record and replay a gesture</a></li><li><a href="#processor-parameters">Processor parameters</a><ul><li><a class="toc-sub" href="#stutter">STUTTER</a></li><li><a class="toc-sub" href="#spool">SPOOL</a></li><li><a class="toc-sub" href="#rerun">RERUN</a></li><li><a class="toc-sub" href="#override">OVERRIDE</a></li></ul></li></ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

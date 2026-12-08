@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>GRAINS · s3g TRKR manual</title>
+    <meta name="description" content="GRAINS settings, examples and parameter reference for s3g TRKR.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g TRKR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="sequence.html">Sequencing</a>
+        <a href="sound.html" aria-current="location">Sound</a>
+        <a href="mix.html">Mix</a>
+        <a href="midi.html">MIDI</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-trkr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <p class="reference-parent"><a href="sound.html#engine-guides">Engine guides</a></p>
+        <h1>GRAINS</h1>
+        <p class="lead">Grains launches overlapping fragments with independently shaped amplitude, pitch and position. A grain’s size and density set how often those fragments overlap. A slow scan or a frozen location can stretch a short recording into a longer tone.</p>
+        <h2 id="starting-cloud">Starting cloud</h2>
+        <p>Load a textured WAV and try <strong>MODE → CLOUD</strong>, <strong>SIZE → 60 ms</strong>, <strong>DENSITY → 30 Hz</strong>, and <strong>WINDOW → HANN</strong>. Increase <strong>SPREAD</strong> from zero and add a little <strong>PITCH VAR</strong> for movement. Use <strong>FREEZE</strong> with a narrow <strong>FIELD</strong> to hold close to a particular detail. The <strong>ENGINE</strong> meter view shows the grain positions in the source while you edit.</p>
+        <figure class="diagram">
+          <a class="figure-link" href="assets/diagrams/grain-windows.svg">
+            <img src="assets/diagrams/grain-windows.svg" width="800" height="292" alt="Six plots show Parzen, Sine, Hann, Triangle, Gaussian and Bell windows." loading="lazy" decoding="async">
+          </a>
+          <figcaption>The six windows use the same time and gain axes. A narrower peak keeps more of the grain quiet.</figcaption>
+        </figure>
+
+        <h2 id="parameter-pages">Parameter pages</h2>
+        <h3 id="grain">GRAIN</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>MODE</td><td>SCAN / FREEZE / CLOUD / SLICE</td><td>Scan moves through the window, Freeze holds the source neighborhood, Cloud disperses starts and Slice follows a region address.</td></tr>
+            <tr><td>SIZE</td><td>8 ms – 1,000 ms</td><td>Duration of each grain before variation.</td></tr>
+            <tr><td>DENSITY</td><td>1–96 Hz</td><td>Base grain launches per second. The per-voice grain limit caps overlap.</td></tr>
+            <tr><td>PITCH RATIO</td><td>0.25–4×</td><td>Base pitch ratio independent of the source scan rate.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="shape">SHAPE</h3>
+        <p>Density × Size in seconds estimates the number of overlapping grains before variation. For example, 30 Hz × 0.060 s averages about two. Raise Grain Limit if a denser setting runs out of simultaneous slots.</p>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>WINDOW</td><td>PARZEN / SINE / HANN / TRIANGLE / GAUSSIAN / BELL</td><td>Selects the grain’s fade contour. Try Hann for a smooth overlap or Triangle for a more pointed contour.</td></tr>
+            <tr><td>SPREAD</td><td>0–100%</td><td>Amount of stereo panning variation per grain.</td></tr>
+            <tr><td>ENVELOPE SKEW</td><td>−100–100%</td><td>Moves the envelope’s peak earlier or later within a grain.</td></tr>
+            <tr><td>GRAIN LIMIT</td><td>4 / 8 / 16</td><td>Maximum simultaneously active grains per note voice.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="cloud">CLOUD</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>POS SPRAY</td><td>0–100%</td><td>Random displacement of each grain’s start within the source window.</td></tr>
+            <tr><td>SPRAY BIAS</td><td>BEHIND / AROUND / AHEAD</td><td>Puts the offsets behind, around or ahead of the current read position.</td></tr>
+            <tr><td>PITCH VAR</td><td>0–24 st</td><td>Range of random pitch displacement.</td></tr>
+            <tr><td>REVERSE</td><td>0–100%</td><td>Probability that an individual grain reads backwards.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="variation">VARIATION</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>SIZE VARIATION</td><td>0–100%</td><td>Varies individual durations around Size.</td></tr>
+            <tr><td>LEVEL VARIATION</td><td>0–100%</td><td>Randomly reduces individual grain levels.</td></tr>
+            <tr><td>TIMING</td><td>REGULAR / SCATTER</td><td>Regular spaces launches evenly. Scatter enables a variable interval.</td></tr>
+            <tr><td>TIME SCATTER</td><td>0–100%</td><td>Amount of interval variation in Scatter mode.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="process">PROCESS</h3>
+        <p>Raise Process Amount to hear a process change. STUTTER here holds grain starts. The Stutter region on the XY FX page repeats captured audio.</p>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>PROCESS</td><td>ORDINARY / STUTTER / SHRINK / DOUBLETS / SORTER</td><td>Ordinary launches normally. Stutter holds starts, Shrink changes grain length, Doublets pairs grains and Sorter traverses regions by energy.</td></tr>
+            <tr><td>PROCESS AMOUNT</td><td>0–100%</td><td>Strength of the selected launch process.</td></tr>
+            <tr><td>ADVANCE</td><td>SCAN / PER GRAIN</td><td>Scan moves continuously. Per Grain only takes a step when a grain is launched.</td></tr>
+            <tr><td>SCAN RATE</td><td>−4–4×</td><td>Signed sweep speed through the source window. Zero stops the sweep.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="regions">REGIONS</h3>
+        <p>Regions appears with Slice or Sorter. With no addressed slice, Slice mode snaps the origin to the centers of these divisions. Sorter estimates their energy and visits them from quiet to loud.</p>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>REGIONS</td><td>1 – 64</td><td>Number of analysis regions for Sorter.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="source">SOURCE</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>POSITION</td><td>0–100%</td><td>Places the active window in the available source.</td></tr>
+            <tr><td>FIELD</td><td>2–100%</td><td>Sets the extent of the source available to the grains.</td></tr>
+          </tbody>
+        </table></div>
+        <nav class="chapter-nav" aria-label="More references">
+          <a href="sound.html#engine-guides">← Engine guides</a>
+          <a href="engine-motion.html">Motion →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul><li><a href="#starting-cloud">Starting cloud</a></li><li><a href="#parameter-pages">Parameter pages</a><ul><li><a class="toc-sub" href="#grain">GRAIN</a></li><li><a class="toc-sub" href="#shape">SHAPE</a></li><li><a class="toc-sub" href="#cloud">CLOUD</a></li><li><a class="toc-sub" href="#variation">VARIATION</a></li><li><a class="toc-sub" href="#process">PROCESS</a></li><li><a class="toc-sub" href="#regions">REGIONS</a></li><li><a class="toc-sub" href="#source">SOURCE</a></li></ul></li></ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

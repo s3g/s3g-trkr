@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>RESON LITE and RESON FULL · s3g TRKR manual</title>
+    <meta name="description" content="RESON LITE and RESON FULL settings, examples and parameter reference for s3g TRKR.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g TRKR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="sequence.html">Sequencing</a>
+        <a href="sound.html" aria-current="location">Sound</a>
+        <a href="mix.html">Mix</a>
+        <a href="midi.html">MIDI</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-trkr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <p class="reference-parent"><a href="sound.html#engine-guides">Engine guides</a></p>
+        <h1>RESON LITE and RESON FULL</h1>
+        <p class="lead">A short burst of energy excites a set of resonant modes. Strike a compact body for drums or keep the modes ringing for pitched metal and sustained tones.</p>
+        <h2 id="starting-sounds">Starting sounds</h2>
+        <p>Open <strong>RESON FULL → MAIN</strong>, set <strong>MODE</strong> to <strong>HIT</strong>, and choose <strong>BELL</strong>. Give <strong>RING DECAY</strong> time to ring and lower <strong>DAMPING</strong> if you want the upper partials to linger. Lengthen <strong>AMP ADSR → RELEASE</strong> if the amp is cutting the ring short. For an overlapping roll, raise <strong>DENSITY</strong> on Output to control the combined RESON FULL voices on this head.</p>
+        <h2 id="reson-lite">RESON LITE</h2>
+        <h3 id="hit">HIT</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>BODY</td><td>OPEN / KICK / SNARE / TOM / BELL / HAT / CRASH / CBASS</td><td>Chooses the set of resonant frequencies for the struck body.</td></tr>
+            <tr><td>RING</td><td>10 ms – 2,400 ms</td><td>Sets how long the body continues ringing.</td></tr>
+            <tr><td>DAMP</td><td>0–100%</td><td>Shortens the upper modes relative to the fundamental.</td></tr>
+            <tr><td>BRIGHT</td><td>0–100%</td><td>Balances the upper modes for a darker or brighter body.</td></tr>
+            <tr><td>STRIKE</td><td>0–100%</td><td>Controls the strength of the excitation.</td></tr>
+            <tr><td>POSITION</td><td>0–100%</td><td>Moves the excitation point, changing which modes are prominent.</td></tr>
+            <tr><td>NOISE</td><td>0–100%</td><td>Adds noise to the strike.</td></tr>
+            <tr><td>STRETCH</td><td>50–160%</td><td>Contracts or expands the modal spacing around 100%.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2 id="reson-full">RESON FULL</h2>
+        <h3 id="main">MAIN</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>MODE</td><td>TONE / HIT</td><td>Tone sustains the modal body. Hit excites it and lets it ring down.</td></tr>
+            <tr><td>TRANSPOSE</td><td>−48–48 st</td><td>Shifts the played pitch in semitones.</td></tr>
+            <tr><td>WIDTH</td><td>0–100%</td><td>Stereo spread of the resonator output.</td></tr>
+            <tr><td>LEVEL</td><td>0–100%</td><td>Patch level before the head mixer.</td></tr>
+            <tr><td>BODY</td><td>OPEN / KICK / SNARE / TOM / BELL / HAT / CRASH / CONTRABASS</td><td>Chooses the body’s starting set of resonant frequencies.</td></tr>
+            <tr><td>RING DECAY</td><td>10 ms – 8,000 ms</td><td>Duration of the ring. The amp release can cut the audible tail shorter.</td></tr>
+            <tr><td>BRIGHTNESS</td><td>0–100%</td><td>Controls the level of the upper modes.</td></tr>
+            <tr><td>DAMPING</td><td>0–100%</td><td>Sets how quickly the higher modes fade.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="body">BODY</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>STRETCH</td><td>0.5–2×</td><td>Contracts or expands the gaps between resonant modes.</td></tr>
+            <tr><td>INHARMONIC</td><td>0–100%</td><td>Moves between harmonic spacing and the selected body’s modal spacing.</td></tr>
+            <tr><td>MASS</td><td>0–100%</td><td>Adds weight to the lower modes.</td></tr>
+            <tr><td>PITCH SWEEP</td><td>−48–48 st</td><td>Initial pitch offset for the Hit articulation.</td></tr>
+            <tr><td>SWEEP TIME</td><td>1 ms – 2,000 ms</td><td>Time for the sweep to settle to the note.</td></tr>
+            <tr><td>BODY NOISE</td><td>0–100%</td><td>Amount of noise used to excite the resonator.</td></tr>
+            <tr><td>NOISE DECAY</td><td>1 ms – 4,000 ms</td><td>Decay time of the noise excitation.</td></tr>
+            <tr><td>NOISE COLOR</td><td>0–100%</td><td>Changes the brightness of the excitation noise.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="hit_1">HIT</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>STRIKE</td><td>0–100%</td><td>Strength of the initial exciter.</td></tr>
+            <tr><td>HARDNESS</td><td>0–100%</td><td>Controls how sharp the strike sounds.</td></tr>
+            <tr><td>STRIKE DECAY</td><td>0.2–100 ms</td><td>Length of the exciter transient.</td></tr>
+            <tr><td>PUNCH</td><td>0–100%</td><td>Amount of direct attack mixed with the body.</td></tr>
+            <tr><td>STRIKE POSITION</td><td>0–100%</td><td>Changes which modes the hit excites.</td></tr>
+            <tr><td>COUPLING</td><td>0–100%</td><td>Introduces interaction between the resonant modes.</td></tr>
+            <tr><td>DETUNE</td><td>0–30 ct</td><td>Small pitch separation for stereo motion.</td></tr>
+            <tr><td>SEED</td><td>0 – 65,535</td><td>Sets the random stream for noise, strike variation and detuning.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="drive">DRIVE</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>DRIVE</td><td>0–100%</td><td>How hard the resonator hits the overload circuit.</td></tr>
+            <tr><td>CLIP</td><td>0–100%</td><td>Increases clipping at stronger signals.</td></tr>
+            <tr><td>BIAS</td><td>−100–100%</td><td>Shifts the saturation curve for asymmetric distortion.</td></tr>
+            <tr><td>SAG</td><td>0–100%</td><td>Allows strong hits to pull down the circuit’s available headroom.</td></tr>
+            <tr><td>SAG RECOVERY</td><td>5–500 ms</td><td>Time for the drive circuit to recover after sag.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="output">OUTPUT</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>DRIVE LOW PASS</td><td>200 Hz – 20,000 Hz</td><td>Darkens the drive path by filtering high frequencies.</td></tr>
+            <tr><td>DRIVE MIX</td><td>0–100%</td><td>Blends the driven output with the clean resonator.</td></tr>
+            <tr><td>DRIVE OUTPUT</td><td>−18–12 dB</td><td>Adjusts gain after the drive block.</td></tr>
+            <tr><td>DENSITY</td><td>0–100%</td><td>Compresses overlapping RESON FULL notes on the same head. The strongest active Density setting controls that sum.</td></tr>
+          </tbody>
+        </table></div>
+        <nav class="chapter-nav" aria-label="More references">
+          <a href="sound.html#engine-guides">← Engine guides</a>
+          <a href="engine-wt.html">Wavetable →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul><li><a href="#starting-sounds">Starting sounds</a></li><li><a href="#reson-lite">RESON LITE</a><ul><li><a class="toc-sub" href="#hit">HIT</a></li></ul></li><li><a href="#reson-full">RESON FULL</a><ul><li><a class="toc-sub" href="#main">MAIN</a></li><li><a class="toc-sub" href="#body">BODY</a></li><li><a class="toc-sub" href="#hit_1">HIT</a></li><li><a class="toc-sub" href="#drive">DRIVE</a></li><li><a class="toc-sub" href="#output">OUTPUT</a></li></ul></li></ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

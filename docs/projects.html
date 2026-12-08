@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Projects and recording · s3g TRKR manual</title>
+    <meta name="description" content="Save patterns and kits, arrange songs, record WAVs and transfer files in s3g TRKR.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g TRKR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="sequence.html">Sequencing</a>
+        <a href="sound.html">Sound</a>
+        <a href="mix.html">Mix</a>
+        <a href="midi.html">MIDI</a>
+        <a href="projects.html" aria-current="page">Projects</a>
+        <a href="https://github.com/s3g/s3g-trkr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <h1>Projects and recording</h1>
+        <p class="lead">Use <strong>PROJECT</strong> to save and recall work, build a song from patterns, or exchange sounds and tables. Save a project archive when you want a portable backup.</p>
+        <h2 id="patterns">Patterns</h2>
+        <figure class="diagram">
+          <a class="figure-link" href="assets/diagrams/project-files.svg">
+            <img src="assets/diagrams/project-files.svg" width="800" height="326" alt="A kit attaches to a saved pattern, which a song row uses. Patterns and the song are part of the project archive." loading="lazy" decoding="async">
+          </a>
+          <figcaption>Save a kit for reuse across patterns, or save a project archive to move the arrangement and its sounds together.</figcaption>
+        </figure>
+
+        <p>Open <strong>PROJECT</strong> and use touch or the D-pad to switch among <strong>PATTERNS</strong>,
+        <strong>KITS</strong>, <strong>SONG</strong>, and <strong>FILES</strong>. In <strong>PATTERNS</strong>, <strong>LOAD PATTERN</strong>
+        recalls a saved pattern into the working grid. <strong>SAVE PATTERN</strong> saves the
+        working planes, paths, and timing as a new slot. <strong>UPDATE PATTERN</strong> writes changes to the selected slot,
+        including for song rows that use it. <strong>PATTERN TOOLS</strong> opens rename, delete,
+        and rhythm variations. The pattern bank, arrangement, and working grid
+        persist on the device. Patterns share the project tempo. In 0.17.0 each
+        new pattern also keeps a snapshot of its kit. Older patterns use the
+        working kit until you assign a kit or update the pattern. During playback,
+        pattern and kit loads wait for the next bar after their WAVs are ready.
+        The new pattern starts at its saved path starts on that downbeat.
+        A kit-only load keeps the current paths moving. With playback paused, a
+        ready load takes effect immediately.</p>
+        <p><strong>PROJECT → PATTERNS → PATTERN TOOLS → Generate rhythm variations</strong> uses the current weighted or
+        Euclidean fill controls to add up to four copies to the bank with different
+        hit counts. It honors the scope and locked cells.</p>
+        <h2 id="kits">Kits</h2>
+        <p>Open <strong>PROJECT → KITS</strong> to save the current sound setup under a
+        name or load a saved kit into the working grid. Kits include the four
+        engines, base sound edits, playback modes, MIDI routing, mixer levels,
+        mutes, effect sends and returns, and each head's WAV and slice map. <strong>SAVE PATTERN</strong> and <strong>UPDATE
+        PATTERN</strong> save the grid with the current kit.</p>
+        <p><strong>Factory kits</strong> offers eight starting points drawn from the FM, resonator
+        and wavetable drum presets. Each kit lists its A, B, X and Y voices before
+        you load it. Edit the loaded kit and use <strong>Save kit</strong> to name your version.</p>
+        <p>Use <strong>ASSIGN KIT</strong> to replace the selected pattern's kit
+        with a factory or saved kit. Choose <strong>Current sound edits</strong> to capture the
+        working sound setup instead. The pattern's paths, table values, locks and
+        warp assignments stay in the pattern. Song rows recall the kit attached
+        to their pattern.</p>
+        <h2 id="song-rows">Song rows</h2>
+        <p>In <strong>PROJECT → SONG</strong>, use <strong>+ ROW</strong> to select a pattern from the bank. Tap a row to
+        choose its pattern, bar span, and repeats. Tap the <strong>BPM</strong> or <strong>WARP</strong> value
+        to edit that row's override. Rows can set 1–999 BPM or use the project tempo.
+        <strong>MOVE ↑ / ↓</strong> reorders the selected row. Tap <strong>SPAN / LOOP</strong> on a row to set <strong>IN</strong> and <strong>OUT</strong> as inclusive
+        16th-note steps. For example, <strong>5–8</strong> repeats beat 2. The loop editor uses
+        the longest rhythm head and the row's span to set its available range.
+        <strong>SPAN × REPEATS</strong> sets the row's total duration independently of the loop.
+        With row looping off, repeats continue the heads' positions and a new row
+        launches its saved path starts. The <strong>LOOP</strong> button above the rows repeats
+        the entire arrangement.
+        During playback, a tap on another row queues it for the next bar. The upper
+        grid follows the sounding pattern. <strong>PLAY SONG</strong> on the screen starts
+        and pauses the arrangement. <strong>EXIT SONG</strong> returns to the working grid.
+        The hardware <strong>START</strong> button toggles the working pattern, including on
+        the Project page before an arrangement starts.</p>
+        <h2 id="recording">Record a performance</h2>
+        <p>Tap <strong>CAPTURE</strong> in the <strong>MIX</strong> or <strong>PROJECT → SONG</strong> footer. Choose a format and, for video, approve Android’s screen capture prompt. Keep TRKR open and tap <strong>STOP TAKE</strong> in either footer to finish. All formats capture the stereo output with its effects.</p>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Format</th><th scope="col">Recording</th></tr></thead>
+          <tbody>
+            <tr><td>Upper screen</td><td>Landscape MP4 with stereo audio. Records the grid, XY FX, meters, and other views opened on the upper display.</td></tr>
+            <tr><td>Both screens</td><td>1080 × 1080 MP4 with stereo audio. The lower panel sits between animated Thor controls, including the D-pad, sticks, face buttons, and both cue pairs.</td></tr>
+            <tr><td>Stereo audio</td><td>48 kHz, 16-bit stereo WAV of the performance.</td></tr>
+          </tbody>
+        </table></div>
+        <p>Finished takes save to <strong>s3g TRKR → Recordings</strong> in your chosen <a href="#trkr-folder">TRKR folder</a>. Use Android Files to browse, play, or share them. To export a take kept in the app, choose <strong>CAPTURE → SAVE A TAKE</strong> and select a destination.</p>
+        <h2 id="resampling">Resampling</h2>
+        <p>Use <strong>RESAMPLE</strong> in <strong>MIX</strong> or the <strong>SONG</strong> transport to capture the stereo
+        TRKR output with its effects. Tap <strong>STOP REC</strong> to save the take. Captures
+        use the current output sample rate and can run for up to 30 seconds. TRKR
+        saves the WAV in <a href="#trkr-folder"><strong>s3g TRKR → Resamples</strong></a>, ready for <strong>LOAD WAV</strong>. Choose
+        the shared TRKR folder first if prompted. <strong>SAVE TAKE</strong> retries a copy
+        that could not finish.</p>
+        <h2 id="song-files-and-pattern-packs">Song files and pattern packs</h2>
+        <p>In <strong>PROJECT → FILES</strong>, <strong>SAVE PROJECT</strong> writes a <code>.trkr</code> file with the working pattern, complete bank,
+        arrangement, kit, and its accessible WAVs. <strong>LOAD PROJECT</strong> opens a saved
+        <code>.trkr</code> file and asks before replacing the current project. Received song
+        files are listed when web sharing is active. <strong>Browse device</strong> opens
+        Android's file picker.</p>
+        <p><strong>EXPORT PATTERN PACK</strong> writes selected patterns and their
+        referenced warps to <code>.trkrpack</code>, optionally with the attached kits and WAVs. <strong>Import pattern pack</strong>
+        adds new slots with fresh IDs. A bundled kit is applied if you choose
+        <strong>Use pack kit</strong>. When restoring a kit, sample slots with no bundled WAV can
+        be relinked in ENGINE. Both archive formats
+        contain a versioned JSON manifest at <code>trkr.json</code> and optional PCM WAV files
+        for the working kit and the attached kits. They use TRKR's pattern data and
+        slot IDs. The desktop Tracker <code>.s3gpack</code> Phrase/Burst format is separate.</p>
+        <h2 id="trkr-folder">TRKR folder</h2>
+        <p>Open <strong>PROJECT → FILES → TRKR FOLDER</strong>. Select <strong>Documents</strong> in Android
+        Files to create or reuse <strong>s3g TRKR</strong> there, or select an existing
+        <strong>s3g TRKR</strong> folder. This one-time choice gives TRKR access after restart.</p>
+        <p>Organize <code>.wav</code>, <code>.trkr</code>, <code>.trkrpack</code>, and <code>.xlsx</code> files and subfolders in
+        Android Files. <strong>TRKR FOLDER</strong> opens the same library inside TRKR.
+        <strong>ENGINE → LOAD WAV</strong> shows WAVs in the library for the selected head.
+        Select a WAV and press <strong>AUDITION</strong> to hear it. Press <strong>LOAD</strong> to assign it
+        to the head. Choosing a different file or closing the picker stops playback.
+        The project, pattern pack, and spreadsheet import actions show their
+        matching file types. <strong>Browse device</strong> lets you open files elsewhere.
+        When exporting, the Android picker starts in the TRKR folder.</p>
+        <p>Loading a library WAV makes a working copy for the head. Its original
+        stays in the folder, and reorganizing the original in Android Files
+        keeps the working copy available to the current project.</p>
+        <h2 id="web-sharing-over-wi-fi-or-usb">Web sharing over Wi-Fi or USB</h2>
+        <p>For Wi-Fi, connect the Thor and your computer or phone to the same Wi-Fi
+        network. In <strong>PROJECT → FILES</strong>, use <strong>OPEN SHARING</strong> under <strong>WEB SHARING</strong> and
+        choose <strong>Wi-Fi</strong>. Open the address shown on the Thor in a browser and enter the
+        pairing code.</p>
+        <p>For USB, choose <strong>OPEN SHARING → USB</strong>. On your computer, install Python 3.8 or
+        later and put <code>adb</code> on your PATH.
+        <a href="https://developer.android.com/tools/releases/platform-tools">Android SDK Platform-Tools</a></p>
+        <p>Connect the Thor with a USB data cable, enable USB debugging, and approve the
+        connection on the device. From the <a href="https://github.com/s3g/s3g-trkr">TRKR repository</a> on your computer, run
+        <code>python3 scripts/usb-share.py</code> and enter the pairing code
+        shown on the Thor. The helper opens the browser at
+        <code>http://127.0.0.1:8766/</code>. It also accepts <code>--serial</code> to select your Thor
+        when multiple Android devices are attached.</p>
+        <p>On macOS, run <code>python3 scripts/usb-share.py --install</code> once with the Thor
+        connected. The Mac restores the USB forward automatically while you are
+        signed in. Enable sharing on the Thor and open the same browser address.
+        Allow a few seconds after reconnecting the USB cable.</p>
+        <p>Download a complete song backup, the saved pattern bank, or the original
+        WAV assigned to any head. WAV downloads and uploads preserve existing cue
+        markers. <strong>Choose files</strong> sends one or more <code>.trkr</code>, <code>.trkrpack</code>,
+        <code>.xlsx</code>, or <code>.wav</code> files. <strong>Choose folder</strong> keeps the source folder and
+        subfolder names under <strong>s3g TRKR</strong>. Uploads in that folder remain after
+        sharing stops, and duplicate filenames are saved as separate copies.</p>
+        <p>Before you choose a TRKR folder, uploads go to <strong>Received files</strong>. That
+        temporary inbox can hold up to 64 files or 256 MiB. Choosing a TRKR
+        folder during the session copies existing inbox files into it. <strong>Stop
+        sharing</strong> ends the session. Use <code>python3 scripts/usb-share.py --uninstall</code>
+        to turn off automatic forwarding on macOS, then
+        <code>python3 scripts/usb-share.py --close</code> to remove the current ADB rule.</p>
+        <h2 id="table-spreadsheets">Table spreadsheets</h2>
+        <p>In <strong>PROJECT → FILES</strong>, choose <strong>IMPORT TABLES</strong> or <strong>EXPORT TABLES</strong> to work
+        with <code>Tables.xlsx</code> through Android's file picker. The paired USB page also has
+        <strong>Table spreadsheet</strong> for download. Send a workbook back and choose
+        <strong>Import tables</strong> under <strong>OPEN SHARING → Received files</strong>. Edit the workbook in
+        Excel or Google Sheets and save or download it as Microsoft Excel (<code>.xlsx</code>).</p>
+        <p>The workbook uses the same cell addresses as the tracker. <strong>Rhythm</strong>
+        uses X for a hit and --- for a rest. <strong>Pitch</strong> and <strong>Velocity</strong> use
+        integers from 0 to 127, and <strong>Chance</strong> uses integers from 0 to 100.
+        <strong>FX</strong> uses the grid's effect labels, including B01–B08 and GLT. The four
+        <strong>Slice</strong> tabs use slice numbers 1–128. <strong>Setup!B1</strong> selects 8, 10, 12, 14,
+        or 16 as the grid size.</p>
+        <p>Enter a value to replace that cell. Blank cells and omitted tables are
+        skipped. Calculated formulas import their saved results. The import
+        updates the working pattern's tables and grid size. Paths, kit, timing,
+        locks and values outside the active area are preserved.</p>
+        <nav class="chapter-nav" aria-label="Adjacent chapters">
+          <a href="midi.html" rel="prev">← MIDI</a>
+          
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul><li><a href="#patterns">Patterns</a></li><li><a href="#kits">Kits</a></li><li><a href="#song-rows">Song rows</a></li><li><a href="#recording">Record a performance</a></li><li><a href="#resampling">Resampling</a></li><li><a href="#song-files-and-pattern-packs">Song files and pattern packs</a></li><li><a href="#trkr-folder">TRKR folder</a></li><li><a href="#web-sharing-over-wi-fi-or-usb">Web sharing over Wi-Fi or USB</a></li><li><a href="#table-spreadsheets">Table spreadsheets</a></li></ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

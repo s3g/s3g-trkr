@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SAMPLE and SLICE · s3g TRKR manual</title>
+    <meta name="description" content="SAMPLE and SLICE settings, examples and parameter reference for s3g TRKR.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g TRKR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="sequence.html">Sequencing</a>
+        <a href="sound.html" aria-current="location">Sound</a>
+        <a href="mix.html">Mix</a>
+        <a href="midi.html">MIDI</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-trkr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <p class="reference-parent"><a href="sound.html#engine-guides">Engine guides</a></p>
+        <h1>SAMPLE and SLICE</h1>
+        <p class="lead">Sample reads a window of the WAV. Slice reads a numbered region, such as a single drum hit inside a recorded break. Both use the sample loaded on the current head.</p>
+        <h2 id="load-and-play-a-wav">Load and play a WAV</h2>
+        <p>Use <strong>ENGINE → LOAD WAV</strong>, choose a sample, and press <strong>AUDITION</strong> before loading. On <strong>ENGINE → MODE</strong>, <strong>NOTE</strong> uses the table’s stored note, <strong>SPEED</strong> uses the stored rate, and <strong>SLICE</strong> lets you address numbered regions per cell. Set a region from <strong>TABLE → SET SLICE</strong>. Use <a href="sound.html#slice-editor">Slice Editor</a> to audition boundaries, make manual cuts or save a marked copy.</p>
+        <p>For a sustained pitched sample, set <strong>SAMPLE → PLAYBACK → PLAY</strong> to <strong>LOOP</strong> and raise <strong>JOIN</strong> just enough to hide the wrap. For a break, choose <strong>SLICE</strong>, use <strong>WAV CUES</strong> if the file has markers, then set different slice numbers on adjacent hits. <strong>PRE-ROLL</strong> can bring the attack in ahead of a cue.</p>
+        <h2 id="sample-parameters">SAMPLE parameters</h2>
+        <h3 id="playback">PLAYBACK</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>PLAY</td><td>FORWARD / REVERSE / LOOP / PING PONG</td><td>Forward and Reverse read once. Loop repeats the window and Ping Pong alternates direction.</td></tr>
+            <tr><td>SPEED</td><td>0.05–4×</td><td>Playback ratio. In Speed mode this combines with the cell’s ratio.</td></tr>
+            <tr><td>JOIN</td><td>0–100 ms</td><td>Overlap at the wrap point in Loop mode to soften the seam.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="source">SOURCE</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>POSITION</td><td>0–100%</td><td>Places the center of the active window in the WAV.</td></tr>
+            <tr><td>FIELD</td><td>2–100%</td><td>Width of the active window.</td></tr>
+            <tr><td>STRETCH</td><td>OFF / ON</td><td>Turns on pitch-preserving time scaling for Sample.</td></tr>
+            <tr><td>RATIO</td><td>0.25–4×</td><td>Length multiplier for Stretch. Larger values take longer at the same pitch.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h2 id="slice-parameters">SLICE parameters</h2>
+        <h3 id="playback_1">PLAYBACK</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>PLAY</td><td>FORWARD / REVERSE / LOOP / PING PONG</td><td>Forward and Reverse read the selected region once. Loop and Ping Pong repeat it.</td></tr>
+            <tr><td>SPEED</td><td>0.05–4×</td><td>Base reader speed for the selected region.</td></tr>
+            <tr><td>JOIN</td><td>0–100 ms</td><td>Smooths the wrap when Play is Loop.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="source_1">SOURCE</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>POSITION</td><td>0–100%</td><td>Positions the analysis and playback window in the WAV.</td></tr>
+            <tr><td>FIELD</td><td>2–100%</td><td>Sets how much of the WAV the map can use.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="regions">REGIONS</h3>
+        <p>Transient count and embedded-Cue count are readouts. Use Sensitivity to adjust transient detection and check the readout before assigning slice numbers. Equal gives you an editable count.</p>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>MAP</td><td>HEAD MAP / EQUAL / TRANSIENTS / WAV CUES / AUTO</td><td>Head Map follows ENGINE’s head setting. Equal divides the window. Transients detects attacks, WAV Cues reads embedded markers, and Auto tries cues, transients, then equal divisions.</td></tr>
+            <tr><td>REGIONS</td><td>1 – 128</td><td>Editable count for equal regions or the equal fallback in Auto. Detected and embedded maps show their count as a readout.</td></tr>
+            <tr><td>PRE-ROLL</td><td>0–30 ms</td><td>Adds audio immediately before the slice start, useful when a cue lands just after an attack.</td></tr>
+          </tbody>
+        </table></div>
+        <nav class="chapter-nav" aria-label="More references">
+          <a href="sound.html#engine-guides">← Engine guides</a>
+          <a href="engine-texture.html">Texture →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul><li><a href="#load-and-play-a-wav">Load and play a WAV</a></li><li><a href="#sample-parameters">SAMPLE parameters</a><ul><li><a class="toc-sub" href="#playback">PLAYBACK</a></li><li><a class="toc-sub" href="#source">SOURCE</a></li></ul></li><li><a href="#slice-parameters">SLICE parameters</a><ul><li><a class="toc-sub" href="#playback_1">PLAYBACK</a></li><li><a class="toc-sub" href="#source_1">SOURCE</a></li><li><a class="toc-sub" href="#regions">REGIONS</a></li></ul></li></ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

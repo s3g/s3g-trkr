@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>MIDI input and output · s3g TRKR manual</title>
+    <meta name="description" content="Send notes from s3g TRKR and map CC controls with MIDI Learn.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g TRKR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="sequence.html">Sequencing</a>
+        <a href="sound.html">Sound</a>
+        <a href="mix.html">Mix</a>
+        <a href="midi.html" aria-current="page">MIDI</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-trkr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <h1>MIDI input and output</h1>
+        <p class="lead">Send sequenced notes to external gear or use a controller to move TRKR’s own controls.</p>
+        <h2 id="midi-output">MIDI output</h2>
+        <p>Set each group’s output to <strong>INT</strong>, <strong>MIDI</strong>, or <strong>BOTH</strong>. Choose a MIDI
+        destination and channel on ENGINE. MIDI notes carry the raw pitch and velocity
+        from the same resolved strike used by the internal engine. A separate output
+        thread sends MIDI 1.0 note ons and offs. It uses the AudioTrack frame clock
+        for timing when available. The MIDI port is selected per session.</p>
+        <p>In DRUM mode, <strong>ENGINE</strong> displays the instrument's General MIDI default:
+        kick 36, snare 38, closed hat 42, ride 51, low tom 45, and clap 39. WAV engines
+        start at 36. Tap <strong>GM NOTE</strong> or <strong>MIDI NOTE</strong> to assign a different
+        note for the selected group's current engine. Use the GM button in the
+        editor to restore its default. New groups start on MIDI channel 10.</p>
+        <h2 id="midi-input-and-learn">MIDI input and Learn</h2>
+        <figure class="screen">
+          <a class="figure-link" href="images/midi-input.webp">
+            <img src="images/midi-input.webp" width="1920" height="1080" alt="MIDI INPUT dialog with Input port and head groups." loading="lazy" decoding="async">
+          </a>
+          <figcaption>Select an input port and open a head group to choose a learn target.</figcaption>
+        </figure>
+
+        <p>Connect a MIDI controller and open <strong>MIX → MIDI INPUT</strong>. Choose a head,
+        shared effect, or XY FX parameter, then move the controller to learn its
+        channel and CC. <strong>EDIT → MIDI LEARN</strong> learns the focused engine field.
+        <strong>Mappings</strong> lists assignments and lets you relearn or clear one. Each CC
+        controls one target, and mappings persist across launches. Engine mappings
+        follow the head's selected model. Incoming CCs edit the working pattern.</p>
+        <p>Choose <strong>Input port</strong> in the MIDI INPUT menu if you have more than one connected controller. MIDI Learn edits the active working pattern. Return to the working grid to edit it when a song row is playing.</p>
+        <nav class="chapter-nav" aria-label="Adjacent chapters">
+          <a href="mix.html" rel="prev">← Mix</a>
+          <a href="projects.html" rel="next">Projects →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul><li><a href="#midi-output">MIDI output</a></li><li><a href="#midi-input-and-learn">MIDI input and Learn</a></li></ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

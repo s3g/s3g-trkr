@@ -90,7 +90,8 @@ final class SharedFolder {
         }
 
         String extension = name.toLowerCase(Locale.ROOT);
-        String mime = extension.endsWith(".wav") ? "audio/wav" : extension.endsWith(".xlsx") ? TableWorkbook.MIME : "application/octet-stream";
+        String mime = extension.endsWith(".wav") ? "audio/wav" : extension.endsWith(".mp4") ? "video/mp4"
+            : extension.endsWith(".xlsx") ? TableWorkbook.MIME : "application/octet-stream";
         Uri target = create(destination, mime, availableName(destination, name));
         try {
             try (OutputStream output = resolver.openOutputStream(target, "w")) {

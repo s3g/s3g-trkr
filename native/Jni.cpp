@@ -371,6 +371,13 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_setSong(
     return reinterpret_cast<jlong>(reinterpret_cast<Engine*>(handle)->swapSong(reinterpret_cast<Song*>(song)));
 }
 
+extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_bufferedCue(
+        JNIEnv*, jclass, jlong handle, jint slot, jint action,
+        jint ticks, jint repeats, jint speed, jboolean resume) {
+    reinterpret_cast<Engine*>(handle)->bufferedCue(slot, static_cast<trkr::BufferedChops::Action>(action),
+        {ticks, repeats, speed, bool(resume)});
+}
+
 extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_render(
         JNIEnv* env, jclass, jlong handle, jshortArray pcm, jboolean playing,
         jint pads, jboolean rewind, jint preview, jint queue, jlongArray snapshot, jintArray events, jlongArray meters) {

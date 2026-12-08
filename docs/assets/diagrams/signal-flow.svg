@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="621" viewBox="0 0 800 621" role="img" aria-labelledby="title desc">
+  <title id="title">TRKR onboard audio and MIDI signal flow</title>
+  <desc id="desc">Strikes feed the head engine and can also send MIDI notes. Head audio feeds the buffered chops, then XY FX, level, pan and ducking. Dry audio and the parallel delay, reverb and drum-bus returns sum before the master. The final high-pass, master gain and limiter feed the output and the resampler.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0L10 5L0 10z" fill="#222"/>
+    </marker>
+  </defs>
+  <rect width="800" height="621" fill="#fff"/>
+  <g fill="#f4f4f2" stroke="#222" stroke-width="1.5">
+    <rect x="50" y="24" width="280" height="48"/>
+    <rect x="460" y="24" width="290" height="48" fill="#fff"/>
+    <rect x="50" y="101" width="280" height="48"/>
+    <rect x="50" y="178" width="280" height="48"/>
+    <rect x="50" y="255" width="280" height="48"/>
+    <rect x="460" y="344" width="290" height="48"/>
+    <rect x="50" y="344" width="280" height="48"/>
+    <rect x="50" y="421" width="280" height="48"/>
+    <rect x="50" y="498" width="280" height="48"/>
+    <rect x="460" y="498" width="290" height="48" fill="#fff"/>
+  </g>
+  <g fill="none" stroke="#222" stroke-width="1.5" marker-end="url(#arrow)">
+    <path d="M190 72V101"/><path d="M190 149V178"/><path d="M190 226V255"/>
+    <path d="M330 48H460" stroke-dasharray="6 4"/><path d="M330 368H460"/>
+    <path d="M190 303V344"/><path d="M605 392V445H330"/>
+    <path d="M190 392V421"/><path d="M190 469V498"/><path d="M330 522H460"/>
+    <path d="M190 546V577"/><path d="M605 546V577" stroke-dasharray="6 4"/>
+  </g>
+  <g fill="#222" font-family="Arial, sans-serif" font-weight="700" font-size="18" text-anchor="middle">
+    <text x="190" y="54">SEQUENCED STRIKE</text><text x="605" y="54">MIDI OUT</text>
+    <text x="190" y="131">HEAD ENGINE</text>
+    <text x="190" y="208">BUFFERED CHOPS</text>
+    <text x="190" y="285">XY SEND + RETURN</text>
+    <text x="605" y="366">SHARED SENDS</text>
+    <text x="190" y="374">LEVEL · PAN · DUCK</text>
+    <text x="190" y="451">STEREO SUM</text>
+    <text x="190" y="520">MASTER</text><text x="605" y="528">RESAMPLE</text>
+    <text x="190" y="601">STEREO OUTPUT</text><text x="605" y="601">STEREO WAV</text>
+  </g>
+  <g fill="#222" font-family="Arial, sans-serif" font-size="13" text-anchor="middle">
+    <text x="605" y="383">Delay · Reverb · Drum Bus</text>
+    <text x="190" y="537">High pass · Gain · Limiter</text>
+  </g>
+</svg>

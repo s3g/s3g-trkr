@@ -10,6 +10,7 @@
 #include "thru/thru_reson_density.h"
 #include "MixFx.h"
 #include "FxZones.h"
+#include "BufferedChops.h"
 #include "PriorityDuck.h"
 #include "Tempo.h"
 #include <array>
@@ -20,7 +21,7 @@
 #include <vector>
 
 namespace trkr {
-constexpr int groups = 4, planes = 4, cells = 256, maxPoints = 256, ppqn = 96;
+constexpr int groups = 4, planes = 4, cells = 256, maxPoints = 256;
 constexpr int stepTicks = ppqn / 4;
 constexpr int clockOne = 65536;
 constexpr int maxWarpTicks = maxPoints * stepTicks * 4;
@@ -285,6 +286,9 @@ public:
     void setPatternWarp(const int* offsets, int count);
     void setHeadWarp(int group, const int* offsets, int count);
     void setWarpBypass(int mask);
+    bool bufferedCue(int slot, BufferedChops::Action action, BufferedChops::Settings settings) {
+        return chops_.cue(slot, action, bpm_, settings);
+    }
     void render(int16_t* stereo, int frames, bool playing, int pads, bool rewind,
                 int64_t* display, MidiBlock& midi, int preview = 0, int queue = 0, int64_t* meters = nullptr);
     void reopen(int rate);
@@ -487,6 +491,8 @@ private:
     void configureSongRow();
     void setRowWarps(const Song& song, const Song::Row& row);
     void restoreLoopStart(int64_t boundary);
+    Song::LoopStart capturePositions() const;
+    void restorePositions(const Song::LoopStart& start, int64_t shift);
     void seekHeads(int end);
     int64_t headPhase(int group) const;
     void configureVoices(const int* words, bool updateSliceMap);
@@ -571,7 +577,7 @@ private:
     int64_t phase_ = 0, tickThreshold_ = 0;
     bool mixerReady_ = false;
     int mutedGroups_ = 0, soloedGroups_ = 0;
-    int64_t tick_ = -1, frame_ = 0;
+    int64_t tick_ = -1, frame_ = 0, repeatFrame_ = 0;
     uint32_t seed_ = 0xf67c924bu;
     std::array<std::array<int, cells>, planes> table_ {};
     std::array<std::array<int, cells>, groups> slices_ {};
@@ -583,6 +589,7 @@ private:
     int lockCount_ = 0;
     std::bitset<cells> hitsEnabled_;
     std::array<std::array<Head, groups>, planes> heads_ {};
+    BufferedChops chops_;
     std::array<Group, groups> group_ {};
     std::array<CutPath, groups> cutPaths_ {};
     std::array<Glitch, groups> glitches_ {};

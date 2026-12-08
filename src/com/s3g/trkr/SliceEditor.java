@@ -16,7 +16,6 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
-import android.widget.SeekBar;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -32,7 +31,7 @@ final class SliceEditor extends PanelView {
     private static final int EDGE_BUTTON_W = 58, PICKER_X = LEFT + 64, PICKER_W = 136, NEXT_X = PICKER_X + PICKER_W + 6;
     private static final int NUDGE_X = 311, NUDGE_W = 94, MARKER_X = 518, MARKER_W = 131;
     private static final int ZOOM_X = 668, ZOOM_W = 66, FIT_X = 741, FIT_W = 114, ZOOM_IN_X = 862;
-    private static final int SOURCE_Y = 17, DETECT_X = 374, DETECT_W = 181;
+    private static final int SOURCE_Y = 17, DETECT_X = 374, DETECT_W = 87, SENS_X = 468, SENS_W = 87;
     private static final int EQUAL_X = 562, EQUAL_W = 131, PRE_ROLL_X = 700, PRE_ROLL_W = 140, CUES_X = 847;
     private static final int PRE_ROLL_SHADE = 0xff403424;
     private static final int MIN_SPAN = 32, PEAK_BIN = 64, CURSOR_INK = 0xffffc96c;
@@ -158,11 +157,12 @@ final class SliceEditor extends PanelView {
         text(c, "SLICE EDIT", LEFT + 13, 45, 24, TEXT);
         text(c, Pattern.PADS[source.group], 201, 45, 19, accent);
         fittedText(c, owner.sampleName[source.group], 233, 44, 15, DETECT_X - 246, DIM);
-        deckAction(c, "Detect transients", DETECT_X, SOURCE_Y, DETECT_W, CONTROL_H, false, analysing ? DIM : TEXT);
+        deckAction(c, "Detect", DETECT_X, SOURCE_Y, DETECT_W, CONTROL_H, false, analysing ? DIM : TEXT);
+        inlineField(c, "Sens.", SENS_X, SOURCE_Y, SENS_W, CONTROL_H, 0, 100, sensitivity, n -> n + "%");
         deckAction(c, "Equal slices", EQUAL_X, SOURCE_Y, EQUAL_W, CONTROL_H, false, TEXT);
         int preRoll = preRoll();
-        deckAction(c, "Pre-roll " + preRoll + " ms", PRE_ROLL_X, SOURCE_Y, PRE_ROLL_W, CONTROL_H,
-            false, preRoll == 0 ? TEXT : CURSOR_INK);
+        inlineField(c, "Pre-roll", PRE_ROLL_X, SOURCE_Y, PRE_ROLL_W, CONTROL_H, 0,
+            VoicePatch.max(SamplePatch.SLICE_PREROLL), preRoll, n -> n + " ms");
         deckAction(c, "WAV cues", CUES_X, SOURCE_Y, RIGHT - CUES_X, CONTROL_H, false, source.cues.isEmpty() ? DIM : TEXT);
 
         fill(c, LEFT, HANDLE_Y, PLOT_WIDTH, WAVE_END - HANDLE_Y, DECK_PLOT_BG);
@@ -321,6 +321,7 @@ final class SliceEditor extends PanelView {
 
     @Override public boolean onTouchEvent(MotionEvent event) {
         if (!event.isFromSource(InputDevice.SOURCE_CLASS_POINTER) || scale <= 0f) return false;
+        if (touchInlineNumber(event, this::inlineNumberAt)) return true;
         int action = event.getActionMasked();
         float x = (event.getX() - x0) / scale, y = (event.getY() - y0) / scale;
         if (action == MotionEvent.ACTION_POINTER_DOWN && (gesture == PAN || gesture == MARKER || gesture == PINCH))
@@ -398,9 +399,8 @@ final class SliceEditor extends PanelView {
     private void tap(float x, float y) {
         if (!insidePlot(x)) return;
         if (y >= SOURCE_Y && y < SOURCE_Y + CONTROL_H) {
-            if (x >= DETECT_X && x < DETECT_X + DETECT_W) chooseSensitivity();
+            if (x >= DETECT_X && x < DETECT_X + DETECT_W) detectTransients();
             else if (x >= EQUAL_X && x < EQUAL_X + EQUAL_W) chooseEqual();
-            else if (x >= PRE_ROLL_X && x < PRE_ROLL_X + PRE_ROLL_W) choosePreRoll();
             else if (x >= CUES_X) chooseSource();
         } else if (y >= CONTROLS_Y && y < CONTROLS_Y + CONTROL_H) {
             if (x < LEFT + EDGE_BUTTON_W) selectRelative(-1);
@@ -518,31 +518,28 @@ final class SliceEditor extends PanelView {
         return Math.max(0, cues.get(selected).frame - frames);
     }
 
-    private void choosePreRoll() {
-        int field = SamplePatch.SLICE_PREROLL;
-        owner.chooseNumber("Slice pre-roll", VoicePatch.min(field), VoicePatch.max(field), preRoll(),
-            value -> value + " ms", value -> {
+    private InlineNumber inlineNumberAt(float x, float y) {
+        if (y < SOURCE_Y || y >= SOURCE_Y + CONTROL_H) return null;
+        if (x >= SENS_X && x < SENS_X + SENS_W && !analysing)
+            return new InlineNumber(SENS_X, SOURCE_Y, SENS_W, 0, 100, sensitivity, value -> sensitivity = value);
+        if (x >= PRE_ROLL_X && x < PRE_ROLL_X + PRE_ROLL_W) {
+            return new InlineNumber(PRE_ROLL_X, SOURCE_Y, PRE_ROLL_W, 0, VoicePatch.max(SamplePatch.SLICE_PREROLL), preRoll(), value -> {
                 if (owner.updateSlicePreRoll(this, original, value)) {
                     stopAudition();
                     invalidate();
                 }
             });
+        }
+        return null;
     }
 
-    private void chooseSensitivity() {
+    private void detectTransients() {
         if (analysing) return;
-        SeekBar slider = DeckStyle.slider(owner);
-        slider.setMax(100);
-        slider.setProgress(sensitivity);
-        slider.setContentDescription("Onset sensitivity");
-        String analysis = TrkrAudio.usesFluCoMa() ? "Detect transients · FluCoMa" : "Detect transients";
-        owner.dialog().setTitle(analysis).setView(slider).setPositiveButton("Analyse", (d, w) -> {
-                sensitivity = slider.getProgress();
-                analysisRevision = revision;
-                analysing = true;
-                stopAudition();
-                owner.analyseSliceDraft(this, sensitivity);
-            }).setNegativeButton("Cancel", null).show();
+        analysisRevision = revision;
+        analysing = true;
+        stopAudition();
+        owner.analyseSliceDraft(this, sensitivity);
+        invalidate();
     }
 
     void showAnalysis(int[] cuts) {

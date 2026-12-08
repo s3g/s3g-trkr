@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>LOWFORM · s3g TRKR manual</title>
+    <meta name="description" content="LOWFORM settings, examples and parameter reference for s3g TRKR.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g TRKR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="sequence.html">Sequencing</a>
+        <a href="sound.html" aria-current="location">Sound</a>
+        <a href="mix.html">Mix</a>
+        <a href="midi.html">MIDI</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-trkr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <p class="reference-parent"><a href="sound.html#engine-guides">Engine guides</a></p>
+        <h1>LOWFORM</h1>
+        <p class="lead">Lowform combines a centered Foundation oscillator, a harmonic Body and a Texture layer. It works well with pitched paths, and its short pitch and filter sweeps can turn a bass voice into percussion.</p>
+        <h2 id="starting-sound">Starting sound</h2>
+        <p>Try <strong>ACID</strong> in a Note pattern with <strong>FOUNDATION LEVEL</strong> raised, a short common amp decay and a little <strong>FILTER ENV</strong>. Increase <strong>BODY B</strong> for ladder resonance. The Lowform filter and its decay change the oscillator’s internal color. Use the common Filter ADSR to shape the head’s final cutoff sweep or add <a href="sequence.html#trig-locks">trig locks</a>.</p>
+        <h2 id="parameter-pages">Parameter pages</h2>
+        <h3 id="voice">VOICE</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>BODY</td><td>PRESS / SWARM / ACID / RAVE / THROAT / SYNC</td><td>Chooses the harmonic body. Body A–E take on a different role for each type.</td></tr>
+            <tr><td>TRANSPOSE</td><td>−48–48 st</td><td>Pitch offset for the complete Lowform sound.</td></tr>
+            <tr><td>WIDTH</td><td>0–100%</td><td>Stereo width of the complete sound.</td></tr>
+            <tr><td>LEVEL</td><td>0–100%</td><td>Patch output level before the mixer.</td></tr>
+            <tr><td>FOUNDATION WAVE</td><td>SINE / TRI / ROUND</td><td>Waveform for the centered Foundation oscillator.</td></tr>
+            <tr><td>FOUNDATION OCTAVE</td><td>−1 – 0</td><td>Places the Foundation at the played pitch or one octave below.</td></tr>
+            <tr><td>FOUNDATION LEVEL</td><td>0–100%</td><td>Level of the Foundation oscillator.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="body">BODY</h3>
+        <p>The meaning of Body A–E follows the Body chosen on Voice. Raise Body Level to use the macros.</p>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Lowform body control matrix"><table class="parameter-table body-matrix">
+          <thead><tr><th scope="col">Body</th><th scope="col">A</th><th scope="col">B</th><th scope="col">C</th><th scope="col">D</th><th scope="col">E</th></tr></thead>
+          <tbody>
+            <tr><td>PRESS</td><td>Waveform</td><td>Pulse pressure</td><td>Pulse width</td><td>Cross-product</td><td>Body drive</td></tr>
+            <tr><td>SWARM</td><td>Oscillator drive</td><td>Detune</td><td>Oscillator count</td><td>Slow detuning</td><td>Brightness</td></tr>
+            <tr><td>ACID</td><td>Saw / pulse</td><td>Ladder resonance</td><td>Pulse width</td><td>Ladder drive</td><td>Cutoff offset</td></tr>
+            <tr><td>RAVE</td><td>Waveform</td><td>Octave divider</td><td>Stereo smear</td><td>Noise</td><td>Parallel drive</td></tr>
+            <tr><td>THROAT</td><td>Vowel</td><td>Formant shift</td><td>Resonance</td><td>Source character</td><td>Body drive</td></tr>
+            <tr><td>SYNC</td><td>Secondary waveform</td><td>Oscillator ratio</td><td>Pitch sweep</td><td>Sweep decay</td><td>Ring blend</td></tr>
+          </tbody>
+        </table></div>
+
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>BODY LEVEL</td><td>0–100%</td><td>Mix level for the harmonic body. At zero its detail controls are hidden.</td></tr>
+            <tr><td>BODY A</td><td>0–100%</td><td>First body-specific macro. See the matrix below.</td></tr>
+            <tr><td>BODY B</td><td>0–100%</td><td>Second body-specific macro.</td></tr>
+            <tr><td>BODY C</td><td>0–100%</td><td>Third body-specific macro.</td></tr>
+            <tr><td>BODY D</td><td>0–100%</td><td>Fourth body-specific macro.</td></tr>
+            <tr><td>BODY E</td><td>0–100%</td><td>Fifth body-specific macro.</td></tr>
+            <tr><td>BODY DECAY</td><td>20 ms – 12,000 ms</td><td>Decay of the harmonic body after the onset.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="texture">TEXTURE</h3>
+        <p>Choose a Texture Type and raise Texture Level to reveal its shaping controls. Texture Track applies to Corr and Wire.</p>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>TEXTURE TYPE</td><td>OFF / NOISE / CORR / RING / WIRE</td><td>Adds Noise, correlated noise, Ring or Wire above the Foundation and Body.</td></tr>
+            <tr><td>TEXTURE LEVEL</td><td>0–100%</td><td>Level of the selected texture.</td></tr>
+            <tr><td>TEXTURE COLOR</td><td>0–100%</td><td>Changes the spectrum of the texture.</td></tr>
+            <tr><td>TEXTURE TRACK</td><td>0–100%</td><td>Amount the Correlated or Wire texture follows the played note.</td></tr>
+            <tr><td>TEXTURE WIDTH</td><td>0–100%</td><td>Stereo spread of the texture layer.</td></tr>
+            <tr><td>TEXTURE DECAY</td><td>20 ms – 12,000 ms</td><td>Time for the texture to decay.</td></tr>
+            <tr><td>TEXTURE ATTACK</td><td>0 ms – 2,000 ms</td><td>Fade-in time of the texture layer.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="filter">FILTER</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>FILTER TYPE</td><td>OFF / LP12 / LP24 / BP / HP / NOTCH</td><td>Chooses the internal filter response. Acid also uses these settings in its own ladder model.</td></tr>
+            <tr><td>LOWFORM CUTOFF</td><td>20 Hz – 18,000 Hz</td><td>Filter cutoff before the common TRKR voice filter.</td></tr>
+            <tr><td>LOWFORM RESONANCE</td><td>0–95%</td><td>Resonant emphasis near the Lowform cutoff.</td></tr>
+            <tr><td>FILTER DRIVE</td><td>0–100%</td><td>Drives the internal filter circuit.</td></tr>
+            <tr><td>KEY TRACK</td><td>−100–100%</td><td>Changes cutoff in response to played pitch.</td></tr>
+            <tr><td>FILTER ENV</td><td>−8–8 oct</td><td>Initial filter sweep in octaves. Positive opens the filter and negative closes it.</td></tr>
+            <tr><td>FILTER DECAY</td><td>5 ms – 4,000 ms</td><td>Time for the Lowform filter sweep to decay.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="transient">TRANSIENT</h3>
+        <p>Raise or lower Punch from zero to reveal Punch Time. Low Return is available when Foundation Level is above zero.</p>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>PUNCH</td><td>−24–48 st</td><td>Initial pitch offset for the strike.</td></tr>
+            <tr><td>PUNCH TIME</td><td>1 ms – 1,000 ms</td><td>Time for the punch to settle.</td></tr>
+            <tr><td>OUTPUT DRIVE</td><td>0–100%</td><td>Saturates the combined Lowform output.</td></tr>
+            <tr><td>LOW RETURN</td><td>0–100%</td><td>Blends the Foundation back into the low end of the mixed body.</td></tr>
+          </tbody>
+        </table></div>
+        <nav class="chapter-nav" aria-label="More references">
+          <a href="sound.html#engine-guides">← Engine guides</a>
+          <a href="engine-noise.html">Noise →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul><li><a href="#starting-sound">Starting sound</a></li><li><a href="#parameter-pages">Parameter pages</a><ul><li><a class="toc-sub" href="#voice">VOICE</a></li><li><a class="toc-sub" href="#body">BODY</a></li><li><a class="toc-sub" href="#texture">TEXTURE</a></li><li><a class="toc-sub" href="#filter">FILTER</a></li><li><a class="toc-sub" href="#transient">TRANSIENT</a></li></ul></li></ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

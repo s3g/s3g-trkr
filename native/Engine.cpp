@@ -74,6 +74,7 @@ void Engine::reopen(int rate) {
     rate_ = rate;
     mixFx_.prepare(rate_);
     fxZones_.prepare(rate_);
+    chops_.prepare(rate_);
     outputHighPass_.prepare(rate_);
     priorityDuck_.prepare(rate_);
     for (auto& density : resonDensity_) density.prepare(rate_);
@@ -732,7 +733,24 @@ void Engine::restoreLoopStart(int64_t boundary) {
     const auto& start = song_->loopStarts[songRow_];
     loopAt_ = boundary + row.loopTicks;
     warpStart_ = boundary - row.loopIn;
-    const int64_t shift = warpStart_ * clockOne;
+    restorePositions(start, warpStart_ * clockOne);
+}
+
+Song::LoopStart Engine::capturePositions() const {
+    Song::LoopStart start;
+    start.contacts = contacts_;
+    for (int g = 0; g < groups; ++g) {
+        const auto& clock = headClocks_[g];
+        start.clocks[g] = {clock.tick, clock.origin, clock.due};
+        for (int p = 0; p < planes; ++p) {
+            const auto& head = heads_[p][g];
+            start.heads[p][g] = {head.index, head.direction, head.remaining, head.fresh};
+        }
+    }
+    return start;
+}
+
+void Engine::restorePositions(const Song::LoopStart& start, int64_t shift) {
     for (int g = 0; g < groups; ++g) {
         auto& clock = headClocks_[g];
         clock.tick = start.clocks[g].tick;
@@ -765,16 +783,7 @@ void Engine::prepareSongLoops(Song& song, int rate) {
         seeker.setRowWarps(song, row);
         seeker.resetHeads();
         seeker.seekHeads(row.loopIn);
-        auto& start = song.loopStarts[i];
-        start.contacts = seeker.contacts_;
-        for (int g = 0; g < groups; ++g) {
-            const auto& clock = seeker.headClocks_[g];
-            start.clocks[g] = {clock.tick, clock.origin, clock.due};
-            for (int p = 0; p < planes; ++p) {
-                const auto& head = seeker.heads_[p][g];
-                start.heads[p][g] = {head.index, head.direction, head.remaining, head.fresh};
-            }
-        }
+        song.loopStarts[i] = seeker.capturePositions();
     }
 }
 
@@ -1005,7 +1014,7 @@ void Engine::hit(int g, int offset, MidiBlock& midi, bool manual, int previewCel
             child.transpose = std::clamp(event[1], -48, 48);
             int64_t shift = framesAfterTicks(g, dwell * std::clamp(event[0], 0, 999), 1000);
             if (shift == 0) fire(g, child, offset, midi);
-            else repeat_[g][i] = {child, frame_ + shift};
+            else repeat_[g][i] = {child, repeatFrame_ + shift};
         }
         return;
     }
@@ -1015,7 +1024,7 @@ void Engine::hit(int g, int offset, MidiBlock& midi, bool manual, int previewCel
     int count = strike.fx == 2 ? 1 : (strike.fx == 3 ? 2 : 0);
     for (int i = 0; i < count; ++i) {
         strike.velocity = std::max(1, strike.velocity * 3 / 4);
-        repeat_[g][i] = {strike, frame_ + framesAfterTicks(g, (i + 1) * ppqn, 12)};
+        repeat_[g][i] = {strike, repeatFrame_ + framesAfterTicks(g, (i + 1) * ppqn, 12)};
     }
 }
 
@@ -1534,7 +1543,7 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
         queueAt_ = tick_ < 0 ? 0 : (tick_ / (4 * ppqn) + 1) * (4 * ppqn);
     }
     playing = playing && !songFinished_;
-    glidesPlaying_ = playing;
+    glidesPlaying_ = playing && !chops_.freezesTransport();
     if (!playing && preview > 0 && preview <= groups * cells)
         hit((preview - 1) / cells, 0, midi, true, (preview - 1) % cells);
     if (preview > groups * cells && preview <= groups * (cells + 1))
@@ -1549,7 +1558,9 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
     mixFx_.beginBlock();
     if (playing) checkFrames_ = 0;
     for (int i = 0; i < frames; ++i, ++frame_) {
-        if (playing && (tick_ < 0 || phase_ >= tickThreshold_)) {
+        const bool frozen = chops_.freezesTransport();
+        glidesPlaying_ = playing && !frozen;
+        if (glidesPlaying_ && (tick_ < 0 || phase_ >= tickThreshold_)) {
             do {
                 if (tick_ >= 0) phase_ -= tickThreshold_;
                 if (song_ && !advanceSong()) { glidesPlaying_ = playing = false; break; }
@@ -1559,7 +1570,7 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
                 scheduleHeads(true, pads, i, midi);
                 pads = 0;
             } while (phase_ >= tickThreshold_);
-        } else if (playing && (localHeadMask_ || bypassHeads_)) scheduleHeads(false, pads, i, midi);
+        } else if (glidesPlaying_ && (localHeadMask_ || bypassHeads_)) scheduleHeads(false, pads, i, midi);
         else if (pads) {
             for (int g = 0; g < groups; ++g)
                 if (pads & (1 << g)) hit(g, i, midi, true);
@@ -1573,15 +1584,16 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
                 if (remainingHits & (1 << g)) hit(g, i, midi, (manualHits_ & (1 << g)) != 0);
             scheduledHits_ = manualHits_ = 0;
         }
-        if (playing) phase_ += int64_t(bpm_) * ppqn * clockOne;
+        if (glidesPlaying_) phase_ += int64_t(bpm_) * ppqn * clockOne;
         float left = 0, right = 0;
         MixFx::Sends sends {};
-        std::array<MixFx::Stereo, groups> strips {};
+        static_assert(groups == BufferedChops::lanes);
+        BufferedChops::Frame heads {};
         const bool ducking = priorityDuck_.running();
         fxZones_.advance();
         for (int g = 0; g < groups; ++g) {
             for (auto& repeat : repeat_[g]) {
-                if (repeat.frame && repeat.frame <= frame_) {
+                if (!frozen && repeat.frame && repeat.frame <= repeatFrame_) {
                     fire(g, repeat.strike, i, midi);
                     repeat.frame = 0;
                 }
@@ -1592,8 +1604,6 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
                 mix.left = mix.mixFrames ? mix.left + mix.deltaLeft : mix.targetLeft;
                 mix.right = mix.mixFrames ? mix.right + mix.deltaRight : mix.targetRight;
             }
-            auto& lane = strips[g];
-            const bool zoneSend = fxZones_.active(g);
             auto& a = voices_[g][0];
             auto& b = voices_[g][1];
             auto& collision = collisionVoices_[g];
@@ -1607,36 +1617,9 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
                 voiceA[ch] += retiring[ch];
                 collisionSound[ch] += retiringCollision[ch];
             }
-            if (zoneSend) {
-                MixFx::Stereo input {voiceA[0] + voiceB[0], voiceA[1] + voiceB[1]};
-                if (glitches_[g].remaining || glitches_[g].transition) input = glitches_[g].process(input);
-                input[0] += collisionSound[0];
-                input[1] += collisionSound[1];
-                const auto processed = fxZones_.process(g, input, bpm_);
-                lane = {processed[0] * mix.left, processed[1] * mix.right};
-                left += lane[0];
-                right += lane[1];
-            } else if (glitches_[g].remaining || glitches_[g].transition) {
-                const auto signal = glitches_[g].process({voiceA[0] + voiceB[0], voiceA[1] + voiceB[1]});
-                lane = {signal[0] * mix.left, signal[1] * mix.right};
-                left += lane[0];
-                right += lane[1];
-            } else {
-                float aLeft = voiceA[0] * mix.left, aRight = voiceA[1] * mix.right;
-                float bLeft = voiceB[0] * mix.left, bRight = voiceB[1] * mix.right;
-                left += aLeft;
-                left += bLeft;
-                right += aRight;
-                right += bRight;
-                if (mixSends_ || ducking || meters) lane = {aLeft + bLeft, aRight + bRight};
-            }
-            if (!zoneSend && (collisionActive || retiringCollision[0] != 0.f || retiringCollision[1] != 0.f)) {
-                const float l = collisionSound[0] * mix.left, r = collisionSound[1] * mix.right;
-                left += l;
-                right += r;
-                lane[0] += l;
-                lane[1] += r;
-            }
+            MixFx::Stereo input {voiceA[0] + voiceB[0], voiceA[1] + voiceB[1]};
+            if (glitches_[g].remaining || glitches_[g].transition) input = glitches_[g].process(input);
+            heads[g] = {input[0] + collisionSound[0], input[1] + collisionSound[1]};
             if (mixSends_) {
                 if (mix.sendFrames > 0) {
                     --mix.sendFrames;
@@ -1644,6 +1627,15 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
                         mix.sends[bus] = mix.sendFrames ? mix.sends[bus] + mix.sendDeltas[bus] : mix.sendTargets[bus];
                 }
             }
+        }
+        auto strips = chops_.process(heads);
+        for (int g = 0; g < groups; ++g) {
+            auto& lane = strips[g];
+            if (fxZones_.active(g)) lane = fxZones_.process(g, lane, bpm_);
+            lane[0] *= group_[g].left;
+            lane[1] *= group_[g].right;
+            left += lane[0];
+            right += lane[1];
         }
         if (ducking) {
             priorityDuck_.process(strips);
@@ -1699,7 +1691,8 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
         energy += left * left + right * right;
         stereo[i * 2] = int16_t(left * 32767.f);
         stereo[i * 2 + 1] = int16_t(right * 32767.f);
-        glideFrame_ += playing;
+        glideFrame_ += glidesPlaying_;
+        repeatFrame_ += !frozen;
     }
     float decay = std::exp(-4.f * frames / rate_);
     outputPeak_ = std::max(peak, outputPeak_ * decay);

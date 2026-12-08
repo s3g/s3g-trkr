@@ -56,22 +56,41 @@ the stored pitch and **SPEED** displays its playback ratio. All three show
   **SLICE** mode, each unlocked hit also gets a slice from the selected head's
   active map.
 - **EUCLID** spreads the chosen **PULSES** through the scope. **FILL SCOPE**
-  applies to both rhythm fills. **TABLE** reads left to right, top to bottom.
+  applies to rhythm and pitch fills. **TABLE** reads left to right, top to bottom.
   **PATH** follows the selected trigger head's recorded
-  order and counts a revisited cell once. Both fills preserve locked cells and
-  stored pitches. **PITCH FILL** edits pitches while keeping the mask.
+  order and counts a revisited cell once. Rhythm fills preserve locked cells and
+  stored pitches.
+
+In **NOTE** mode, open **TABLE → PITCH SCALE** to set the pattern's root and scale.
+Use the D-pad to select a cell. The left stick moves by one scale degree left
+or right and five degrees up or down. Existing pitches keep their values when you
+apply a new scale. Select **CHROMATIC** for semitone steps.
+
+**PITCH FILL** shares the root and scale with stick editing. Choose an **ORDER**,
+**START OCTAVE**, and span in **OCTAVES**, then tap **FILL**. It preserves
+locked cells, paths, and the hit mask. Tap **CLOSE** to discard the selections
+without applying them.
+
+Drag **DENSITY**, **BIAS**, **PULSES**, or a numeric **CELL VALUE** directly
+on the lower panel. Lift your finger to set the value.
 
 ## Play and edit
 
 - **Start** plays or pauses. **Select** cycles planes, or hold **Select** and
   press **A/B/X/Y** to choose a plane directly. **ABXY** alone selects the head
-  group. **R1 + ABXY** plays a hit using that group's current values.
+  group. Use **AUDITION** to play a hit using that head's current values.
 - On Pitch, Velocity, Chance, and FX, the **D-pad** selects a grid cell
   and the **left stick** edits its value. Hold a direction to repeat.
   Press the left stick to toggle the selected cell between a hit and a rest.
   Left and right adjust by one. Up and down adjust by five. In DRUM mode,
-  right or up sets a hit, and left or down sets a rest. Press **L2** to replace
-  the current path with a one-cell pin at the cursor.
+  right or up sets a hit, and left or down sets a rest.
+- Tap **L1** or **R1** to mark the recent head audio for cue 1 or 2.
+  Tap **L2** or **R2** to play that cue. Customize each slot under
+  **MIX → EFFECTS → CUES** with **LENGTH**, **REPEATS**, **SPEED**,
+  and **RE-ENTRY**. **HOLD** toggles playback with each tap. A numbered
+  cue plays the full repeat count per tap. **RUNNING** keeps the sequence
+  advancing, while **RESUME** holds its position until the chop ends.
+  Chops continue as you switch pages and feed each head's XY FX and mixer strip.
 - Drag directly on the upper value table to record up to 256 cell visits in
   order. To record a jump, keep the drawing finger down, put another finger
   on the destination cell, then lift the first finger. Continue drawing from
@@ -385,7 +404,7 @@ selected cut, and **UNDO** reverses the last marker edit.
 
 Use **−** and **+** or pinch to zoom. Drag the waveform to pan, or tap the
 overview strip to jump around the WAV. **FIT** shows the whole file.
-**DETECT TRANSIENTS** sets sensitivity and analyses the WAV. The detector
+Set **SENS.** on the toolbar and tap **DETECT** to analyse the WAV. The detector
 uses FluCoMa MelBands in builds that include FluCoMa. **EQUAL SLICES** divides
 the WAV into the chosen number of regions, up to 128. Both populate the draft
 for further manual edits. The editor opens with the embedded cues when present.
@@ -570,6 +589,31 @@ Each **RETURN** controls the wet level. At zero the dry signal still plays.
 The returns sum into the master limiter. Send amounts and return settings
 are stored with the kit, including in saved patterns and song rows. Older
 kits load with their sends at zero.
+
+### MIDI learn and resampling
+
+Connect a MIDI controller and open **MIX → MIDI INPUT**. Choose a head,
+shared effect, or XY FX parameter, then move the controller to learn its
+channel and CC. **EDIT → MIDI LEARN** learns the focused engine field.
+**Mappings** lists assignments and lets you relearn or clear one. Each CC
+controls one target, and mappings persist across launches. Engine mappings
+follow the head's selected model. Incoming CCs edit the working pattern.
+
+Use **RESAMPLE** in **MIX** or the **SONG** transport to capture the stereo
+TRKR output with its effects. Tap **STOP REC** to save the take. Captures
+use the current output sample rate and can run for up to 30 seconds. TRKR
+saves the WAV in **s3g TRKR → Resamples**, ready for **LOAD WAV**. Choose
+the shared TRKR folder first if prompted. **SAVE TAKE** retries a copy
+that could not finish.
+
+### Performance capture
+
+Open **CAPTURE** in the **MIX** or **PROJECT → SONG** footer for stereo WAV,
+upper-screen MP4, or a 1080 × 1080 MP4 of both Thor screens and animated
+controls. Approve Android’s screen capture prompt for video. Use
+**STOP TAKE** to finish in either footer. TRKR saves takes in
+**s3g TRKR → Recordings** when the shared folder is set. Use
+**CAPTURE → SAVE A TAKE** to export a take kept in the app.
 
 ## Patterns and songs
 

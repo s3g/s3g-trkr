@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Engines and samples · s3g TRKR manual</title>
+    <meta name="description" content="Browse synths, load WAV files, edit envelopes and build slice maps in s3g TRKR.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g TRKR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="sequence.html">Sequencing</a>
+        <a href="sound.html" aria-current="page">Sound</a>
+        <a href="mix.html">Mix</a>
+        <a href="midi.html">MIDI</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-trkr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <h1>Engines and samples</h1>
+        <p class="lead">Each head can play an onboard synth or its own WAV. Choose and audition sounds in <strong>ENGINE</strong>, then adjust the selected patch on <strong>EDIT</strong>.</p>
+        <h2 id="engine-guides">Engine guides</h2>
+        <h3>Synth engines</h3>
+        <dl class="section-links">
+          <div><dt><a href="engine-fm.html">FM LITE / FM FULL</a></dt><dd>FM drums, bells and pitched voices.</dd></div>
+          <div><dt><a href="engine-lowform.html">LOWFORM</a></dt><dd>Bass, lead and percussion with Foundation, Body and Texture.</dd></div>
+          <div><dt><a href="engine-noise.html">NOISE LITE / NOISE FULL</a></dt><dd>Tuned noise, event noise and programmable resonant bands.</dd></div>
+          <div><dt><a href="engine-reson.html">RESON LITE / RESON FULL</a></dt><dd>Excited modal bodies for drums and metal.</dd></div>
+          <div><dt><a href="engine-wt.html">WT LITE / WT FULL</a></dt><dd>Wavetable drums, basic waves and evolving splines.</dd></div>
+        </dl>
+        <h3>Sample engines</h3>
+        <dl class="section-links">
+          <div><dt><a href="engine-cutups.html">CUT-UPS</a></dt><dd>Reordered slices and clocked phrases.</dd></div>
+          <div><dt><a href="engine-grains.html">GRAINS</a></dt><dd>Clouds of overlapping short fragments.</dd></div>
+          <div><dt><a href="engine-motion.html">MOTION</a></dt><dd>Moving WAV windows and articulated scans.</dd></div>
+          <div><dt><a href="engine-sample.html">SAMPLE / SLICE</a></dt><dd>Windowed playback and individually addressed regions.</dd></div>
+          <div><dt><a href="engine-texture.html">TEXTURE</a></dt><dd>Sample-event sprays, groups and motifs.</dd></div>
+          <div><dt><a href="engine-wavesets.html">WAVESETS</a></dt><dd>Cycle extraction, repeating groups and waveform transformations.</dd></div>
+          <div><dt><a href="engine-weave.html">WEAVE</a></dt><dd>Overlapping layers from one WAV.</dd></div>
+        </dl>
+        <h2 id="choose-a-sound">Choose a sound</h2>
+        <p>In <strong>Engine</strong>, tap <strong>Browse sounds</strong> and open the engine picker. The left column
+        lists synth engines alphabetically, including <strong>FM LITE</strong>, <strong>NOISE LITE</strong>,
+        <strong>RESON LITE</strong>, and <strong>WT LITE</strong> alongside their <strong>FULL</strong> versions. The right column lists the
+        sample engines alphabetically. The synth presets are filed under <strong>KICK</strong>, <strong>SNARE</strong>, <strong>HAT</strong>, <strong>METAL</strong>, <strong>TOM</strong>,
+        <strong>CLAP</strong>, <strong>PERC</strong>, and <strong>MISC</strong>. The next filter shows one-shot, pitched or speed
+        playback for SAMPLE, and equal divisions or WAV cue markers for the
+        region-based engines. Choose <strong>Default</strong> or a named preset and tap
+        <strong>LOAD</strong>. Swipe the list or use its arrows to see more presets.
+        <strong>Keep settings</strong> recalls the selected engine and type with its stored
+        parameter values. On the controller, <strong>Select</strong> opens the engine picker.
+        Use the D-pad to highlight an engine and <strong>A</strong> to choose it, or <strong>B</strong> to
+        return to the browser. With the picker closed, <strong>L1/R1</strong> cycles engines,
+        left/right selects the filter, up/down selects the preset, and <strong>A/B</strong>
+        applies or cancels. Press <strong>X</strong> or tap <strong>AUDITION</strong> to hear the selected
+        preset. <strong>Y</strong> toggles <strong>AUTO</strong>, which auditions as you browse.
+        The browser previews through the internal audio output without applying the
+        preset or sending MIDI. WAV-based presets use the WAV loaded on the head.
+        SLICE previews the first slice of the selected map.</p>
+        <p>Loaded sounds are editable in <strong>EDIT</strong>. Synth families retain their HIT
+        controls independently for each drum type. The amp and filter envelopes
+        and tuning are shared across families for the same drum type. Presets leave
+        the head's MIDI note override, output routing, levels, paths and locks in place.</p>
+        <h2 id="edit-the-sound">Edit the sound</h2>
+        <figure class="screen-narrow">
+          <a class="figure-link" href="images/envelope.webp">
+            <img src="images/envelope.webp" width="1240" height="1080" alt="LOWFORM AMP ADSR with the envelope graph and six parameter fields." loading="lazy" decoding="async">
+          </a>
+          <figcaption>The AMP ADSR page shows the envelope above its editable values.</figcaption>
+        </figure>
+
+        <p><strong>EDIT</strong> has amp and filter ADSR, plus gate length, tuning, cutoff, resonance,
+        and bipolar filter envelope amount. In <strong>Filter ADSR</strong>, set <strong>Peak Cutoff</strong>
+        to the frequency the filter reaches at full envelope level. For example,
+        set <strong>Cutoff</strong> to 100 Hz and <strong>Peak Cutoff</strong> to 12,000 Hz for a wide sweep.
+        Set <strong>Peak Cutoff</strong> to <strong>Off</strong> to use <strong>Env amount</strong>. Each group remembers these controls and
+        its MIDI note override separately for each engine. <strong>AUDITION</strong> plays the
+        current engine through its configured output, even when the selected cell
+        is a rest.</p>
+        <p>Open <strong>EDIT</strong> for the selected head's sound parameters. For SLICE, open
+        <strong>ENGINE → SLICE EDIT</strong> for the waveform and cue markers.
+        Edits apply to the next hit. In <strong>EDIT</strong>, drag numeric boxes sideways or
+        up and down. Tap a box with a down arrow to open its choices. The D-pad
+        moves focus between boxes. Press <strong>Select</strong> to adjust the focused box with the D-pad. Left/right
+        move one step and up/down move ten. Press Select again to return to navigation.
+        <strong>RESET</strong> restores the focused value's factory setting. Tap <strong>SAVE</strong>
+        to name the base sound. The <strong>Category</strong> picker files a synth preset anywhere
+        within its engine and keeps the original voicing, including its General MIDI
+        default. SAMPLE and SLICE presets stay in their playback or slice-map filter.
+        Their presets save parameter settings, and equal SLICE presets also save the
+        slice count. The preset library is local to TRKR. For per-hit overrides, use <a href="sequence.html#trig-locks">trig locks</a>.</p>
+        <p>In <strong>EDIT</strong>, touch a slider track to set the value or grab its upright handle
+        to move it. Drag the label or value for relative adjustment. Tap a choice
+        field to open its menu. With the controller, use the D-pad to focus a field
+        and <strong>Select</strong> to enter or leave adjustment.</p>
+        <h2 id="envelope-controls">Envelope controls</h2>
+        <p>These two tabs apply to all onboard engines. <a href="sequence.html#trig-locks">Trig locks</a> can override them at individual cells.</p>
+        <h3 id="amp-adsr">Amp ADSR</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>ATTACK</td><td>1–500 ms</td><td>Time to reach the note’s peak level. Raise it to soften the leading edge.</td></tr>
+            <tr><td>DECAY</td><td>0 ms – 4,000 ms</td><td>Time to fall from the peak to the sustain level.</td></tr>
+            <tr><td>SUSTAIN</td><td>0–100%</td><td>Level held between decay and the end of the gate.</td></tr>
+            <tr><td>RELEASE</td><td>1 ms – 4,000 ms</td><td>Time to fade after the gate ends. Long releases can overlap later hits.</td></tr>
+            <tr><td>GATE</td><td>1 ms – 30,000 ms</td><td>How long the note stays gated before release.</td></tr>
+            <tr><td>TUNE</td><td>−24–24 st</td><td>Pitch offset applied to the selected head’s sound, in semitones.</td></tr>
+          </tbody>
+        </table></div>
+        <h3 id="filter-adsr">Filter ADSR</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>ATTACK</td><td>0 ms – 1,000 ms</td><td>Time for the filter to sweep from its base cutoff to the envelope peak.</td></tr>
+            <tr><td>DECAY</td><td>0 ms – 4,000 ms</td><td>Time for cutoff to move from the peak to the sustain point.</td></tr>
+            <tr><td>SUSTAIN</td><td>0–100%</td><td>Amount of the filter envelope held until the gate ends.</td></tr>
+            <tr><td>RELEASE</td><td>0 ms – 4,000 ms</td><td>Time for the filter to return toward its base cutoff after the gate ends.</td></tr>
+            <tr><td>CUTOFF</td><td>40 Hz – 18,000 Hz</td><td>Base low-pass frequency. Set this low to darken the sound before the envelope opens it.</td></tr>
+            <tr><td>RESONANCE</td><td>0–100%</td><td>Emphasizes the area near the cutoff. This changes the peak around that frequency.</td></tr>
+            <tr><td>PEAK CUTOFF</td><td>Off / 40–20,000 Hz</td><td>Sets the cutoff reached at full envelope level. Off hands sweep depth back to Env Amount.</td></tr>
+            <tr><td>ENV AMOUNT</td><td>−100–100%</td><td>Bipolar depth when Peak Cutoff is Off. Positive values open the filter and negative values pull the cutoff down.</td></tr>
+          </tbody>
+        </table></div>
+        <h2 id="synth-engines">Synth engines</h2>
+        <div class="table-scroll"><table>
+        <thead>
+        <tr>
+        <th scope="col">Synthesis</th>
+        <th scope="col">HIT controls</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr>
+        <td>FM LITE</td>
+        <td>Pitch bend and sweep, FM ratio, index and decay, impact and noise.</td>
+        </tr>
+        <tr>
+        <td>FM FULL</td>
+        <td>Thru's stereo FM engine with four algorithms, feedback, two operator envelopes, and separate Tone and Drum articulations.</td>
+        </tr>
+        <tr>
+        <td>RESON LITE</td>
+        <td>Eight Thru modal bodies, with ring time, damping, brightness, strike, position, noise and modal stretch.</td>
+        </tr>
+        <tr>
+        <td>RESON FULL</td>
+        <td>Thru's stereo modal resonator with eight bodies, Tone and Hit articulations, exciter and noise controls, coupling, and overload drive.</td>
+        </tr>
+        <tr>
+        <td>WT LITE</td>
+        <td>Eight Thru WT Drum wave families, with shape, sweep through shapes, scan decay, pitch bend and time, impact and noise.</td>
+        </tr>
+        <tr>
+        <td>WT FULL</td>
+        <td>Thru's Wave, Spline, and WT Drum generators with stereo width, dual banks, and oversampled phase modulation.</td>
+        </tr>
+        </tbody>
+        </table></div>
+        <p>For <strong>FM FULL</strong>, <strong>EDIT → FM FULL</strong> opens Main, Color, Hit, and Operator
+        Envelopes. Use the arrows beside the page name or move past the left or
+        right edge with the D-pad. Each head remembers its page while the app is
+        open. Select <strong>PAR</strong>, <strong>SER</strong>, or <strong>RING</strong> to use the second operator.
+        Use <strong>DRUM</strong> for the FM pitch sweep, impact, and noise body controls.
+        <strong>FM FULL</strong> starts in TRKR's Note playback mode so the Pitch plane
+        plays it chromatically. The head's playback mode and FM articulation are
+        separate controls. With Note playback and DRUM articulation you can
+        sequence kicks, bells, or other hits at different pitches.</p>
+        <p>For <strong>RESON FULL</strong>, open <strong>EDIT → RESON FULL</strong> for Main, Body, Hit, Drive,
+        and Output. Tone rings while its gate is held. Hit shapes the attack and
+        lets the body decay. <strong>Density</strong> on Output compresses overlapping RESON
+        FULL voices from the same head. Regular and Collision patches can each
+        set Density. During an overlap, the largest active setting controls that
+        head's compression.</p>
+        <p>For <strong>WT FULL</strong>, choose Wave, Spline, or WT Drum under Type on Main.
+        Wave and Spline each show their own parameter page. WT Drum shows Drum Osc,
+        Drum Hit, and Drum Color. Each page shows the controls that apply to the
+        current patch or cell lock. Switching type keeps the values on hidden pages.
+        Changing Type sets the articulation to Tone for Wave and Spline or Hit for
+        WT Drum. Change Articulation on Main to choose it yourself. <strong>Drum Start</strong>
+        on Drum Osc loads one of Thru's six drum recipes. You can lock a Drum Start
+        on a cell and override individual oscillator or hit values on that same cell.</p>
+        <p><strong>NOISE LITE</strong> synthesizes tuned bands, dust, crackle, static, clicks, and data-like
+        pulses. Its browser has Hat, Snare, Clap, and Perc presets. On <strong>EDIT → NOISE LITE</strong>,
+        the head can lock type, color, bandwidth, density, edge, and stereo width.
+        Noise's default MIDI note is 42. <strong>GM NOTE</strong> on <strong>ENGINE</strong> can assign another
+        note to the head.</p>
+        <p><strong>NOISE FULL</strong> uses Thru's pitched stereo bank and six event processes.
+        Open <strong>EDIT → NOISE FULL</strong> for Main and the pages for the selected Type.
+        Bank shows the Bank page and eight band pages. Event types show Events.
+        Choose <strong>Bank</strong> to set up to 32 band ratios and signed levels. Editing a
+        band switches the grid to <strong>Custom</strong> and retains the current spacing.
+        Dust, Crackle, Static, Click, Cuts, and Data have independent event
+        streams per voice. The same pages are available for trig locks and
+        Collision sounds. NOISE FULL runs without a WAV.</p>
+        <p><strong>LOWFORM</strong> is Thru's six-body synth with a sub foundation, stereo texture,
+        and its own filter and drive. <strong>EDIT → LOWFORM</strong> shows Voice, Body, Texture,
+        Filter and Transient pages. It also works as a Collision sound.</p>
+        <h2 id="samples-and-slice-maps">Samples and slice maps</h2>
+        <p>Open <strong>ENGINE → LOAD WAV</strong>, select a file and tap <strong>AUDITION</strong> to preview it. Press <strong>LOAD</strong> to assign the WAV to the head. Use the <a href="projects.html#trkr-folder">TRKR folder</a> to keep an organized library.</p>
+        <p><strong>ENGINE → MODE</strong> determines how the first plane drives this head. <strong>DRUM</strong> reads the hit mask and uses the engine’s tuning. <strong>NOTE</strong> reads the cell’s pitch. <strong>SPEED</strong> reads its playback ratio. <strong>SLICE</strong> picks a numbered region for the hit.</p>
+        <p><strong>SAMPLE</strong> plays a WAV forward, in reverse, in a loop, or back and forth.
+        Use the Source page to select a window and enable pitch-preserving stretch.
+        <strong>SLICE</strong> plays a region with the same direction choices and optional pre-roll.
+        Equal regions, detected transients, and WAV cues can supply those regions.
+        <strong>HEAD MAP</strong> follows <strong>ENGINE → SLICE MAP</strong> for the current head.
+        <strong>EQUAL</strong> there uses even divisions and <strong>FILE</strong> uses the WAV's embedded cues.
+        On the <strong>EDIT</strong> map page, <strong>TRANSIENTS</strong> shows a read-only <strong>REGIONS</strong> count.
+        Raise <strong>SENSITIVITY</strong> to pick up weaker attacks or lower it to reduce extra cuts. The setting is
+        remembered on this device for the WAV and head. <strong>AUTO</strong> tries WAV cues,
+        then detected transients, then equal regions. <strong>REGIONS</strong> in <strong>SLICE</strong> and
+        <strong>SOURCE</strong> in</p>
+        <h3 id="sample-engines">Sample engines</h3>
+        <p><strong>CUT-UPS</strong> and <strong>TEXTURE</strong> show the active region count for the
+        current window. In <strong>WAV CUES</strong>, <strong>CUE MARKERS</strong> shows the read-only count of
+        usable embedded cues in the file. <strong>EQUAL</strong> provides the editable <strong>REGIONS</strong>
+        control. The same map controls are available when editing a Collision sound.
+        Saving a marked copy in <strong>SLICE EDIT</strong> makes its edited cues available to the
+        same readers.</p>
+        <p>With <strong>SLICE</strong> mode selected in <strong>ENGINE</strong>, hold a cell on the first plane,
+        or choose <strong>TABLE → SET SLICE</strong>, and assign a region. Pitch mode keeps
+        the original slice rate. Speed mode applies the cell's speed ratio.
+        Assignments are per head and stay stored under rests. FX, chance, and
+        velocity still follow their heads. An assignment outside a replacement
+        WAV's map stays stored and plays again when the region becomes available.
+        MIDI uses note 48 for S01, advancing one note per region and wrapping after
+        127. <strong>LOAD WAV</strong> accepts mono or stereo 16-bit PCM WAV, 8–96 kHz, up to
+        30 seconds.</p>
+        <p><strong>CUT-UPS</strong> can advance once per hit or launch a phrase on a free or tempo
+        clock. Choose the interval, timing variation, gate and join, then shape the
+        region order, repeats, pitch variation, reverse and level. Poly Path offsets
+        overlapping voices within the same WAV.</p>
+        <p><strong>TEXTURE</strong> turns each hit into scattered events, groups, motifs, or ornaments.
+        Choose a sub-Hertz or regular event rate, quantize the generated pitch
+        intervals, and select the region source. <strong>GRAINS</strong> overlaps short sample grains with six windows and
+        a per-voice limit of 4, 8, or 16 grains. Its Edit pages control scan, freeze,
+        cloud and slice origins, pitch, position spray, reverse probability, size and
+        level variation, and a regular or scattered launch clock. On the Source page,
+        Position moves the active window and Field sets its width. The Process page adds
+        Stutter, Shrink, Doublets, and Sorter. Sorter plays regions of the head's WAV in
+        order of increasing energy. <strong>WEAVE</strong> overlaps up to four long layers per note
+        from the head's WAV. Choose Bell, Hann, Triangle, or Plateau and set each
+        layer's pitch range, reversal probability, duration and level variation.
+        Edge controls the short fades at either end of Plateau layers. Motion sets
+        the source spread and advance, while Source sets the active window and scan
+        rate.</p>
+        <p>These engines use the head's WAV and either equal regions or its cue map.
+        <strong>SLICE</strong> mode can address a specific region on each cell. On <strong>EDIT</strong>, select
+        the engine's tab to adjust its parameters or lock them to a cell. Two note
+        voices per head allow releases to overlap. A third note reuses the quieter
+        voice and fades its sound out over 4 ms. Texture, Grains, and Weave can overlap
+        events inside each note voice.</p>
+        <p><strong>MOTION</strong> scans a WAV within a <strong>LOCUS</strong> and <strong>FIELD</strong>. <strong>PATH</strong> chooses how
+        the reader travels. <strong>SOUND</strong> adds packet, motor or triggered articulation
+        to that path. <strong>EDIT → MOTION</strong> shows the relevant rate, timing, overlap and
+        variation controls for the selected modes. In Slice mode, the window follows
+        the selected equal region or WAV cue.</p>
+        <p><strong>WAVESETS</strong> builds cycle maps at five analysis settings when the WAV loads.
+        In <strong>NOTE</strong>, the cell pitches the cycles. In <strong>SLICE</strong>, the cell chooses the
+        region that supplies them. Set the group size, repeats, stride, order and
+        advance in <strong>EDIT → WAVESETS</strong>. The Process page covers Omit, Replace,
+        Envelope, Multiply, Interpolate, Fractal, Harmonic, and both reverse modes.
+        Source sets the window, speed, and crossing detail.</p>
+        <h2 id="slice-editor">Slice Editor</h2>
+        <figure class="screen">
+          <a class="figure-link" href="images/slice-editor.webp">
+            <img src="images/slice-editor.webp" width="1920" height="1080" alt="Slice editor waveform with four transient regions and marker tools." loading="lazy" decoding="async">
+          </a>
+          <figcaption>Detected cuts become a draft map. Adjust the cuts and audition a slice before saving a WAV copy.</figcaption>
+        </figure>
+
+        <p>Open <strong>ENGINE → SLICE EDIT</strong> with a WAV loaded. Tap the large waveform to
+        select the slice at that point and place the amber cursor. Tap <strong>+ CUT</strong> to
+        add a marker there. Drag a handle above the waveform to move a cut. The
+        <strong>−1 FRAME</strong> and <strong>+1 FRAME</strong> buttons move the selected cut by one sample frame.
+        <strong>MARKER</strong> sets an exact time or names the slice. <strong>DELETE</strong> removes the
+        selected cut, and <strong>UNDO</strong> reverses the last marker edit.</p>
+        <p>Use <strong>−</strong> and <strong>+</strong> or pinch to zoom. Drag the waveform to pan, or tap the
+        overview strip to jump around the WAV. <strong>FIT</strong> shows the whole file.
+        Set <strong>SENS.</strong> on the toolbar and tap <strong>DETECT TRANSIENTS</strong> to analyse the WAV. The detector
+        uses FluCoMa MelBands in builds that include FluCoMa. <strong>EQUAL SLICES</strong> divides
+        the WAV into the chosen number of regions, up to 128. Both populate the draft
+        for further manual edits. The editor opens with the embedded cues when present.
+        <strong>WAV CUES</strong> reloads them into the draft or lets you clear the cuts.</p>
+        <p><strong>PRE-ROLL</strong> adds up to 30 ms before the selected start for <strong>AUDITION</strong> and
+        sets the head's Slice playback parameter. The cue stays at its original
+        position. On the Thor, D-pad left and right select slices, up and down zoom,
+        and L1 and R1 nudge the marker. A auditions, X adds a cut, and Y undoes
+        the last marker edit.</p>
+        <p><strong>SAVE COPY</strong> writes standard RIFF cues and labels, then loads the copy.
+        It keeps the original PCM and non-marker chunks byte for byte.</p>
+        <nav class="chapter-nav" aria-label="Adjacent chapters">
+          <a href="sequence.html" rel="prev">← Sequencing</a>
+          <a href="mix.html" rel="next">Mix →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul><li><a href="#engine-guides">Engine guides</a></li><li><a href="#choose-a-sound">Choose a sound</a></li><li><a href="#edit-the-sound">Edit the sound</a></li><li><a href="#envelope-controls">Envelope controls</a></li><li><a href="#synth-engines">Synth engines</a></li><li><a href="#samples-and-slice-maps">Samples and slice maps</a><ul><li><a class="toc-sub" href="#sample-engines">Sample engines</a></li></ul></li><li><a href="#slice-editor">Slice Editor</a></li></ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

@@ -2005,6 +2005,195 @@ void tempoExtremes() {
     }
 }
 
+static constexpr std::array<trkr::BufferedChops::Settings, 2> cueDefaults {{
+    {24, 0, 100, false}, {48, 0, 50, false}
+}};
+
+static void bufferedChopAudio() {
+    using Chop = trkr::BufferedChops;
+    using Action = Chop::Action;
+    constexpr int bpm = 120;
+    const Chop::Frame live {{{-.2f, .2f}, {.3f, -.4f}, {}, {}}};
+    auto near = [](const Chop::Frame& a, const Chop::Frame& b) {
+        for (int g = 0; g < Chop::lanes; ++g)
+            for (int ch = 0; ch < 2; ++ch)
+                if (std::abs(a[g][ch] - b[g][ch]) >= 1.e-6f) return false;
+        return true;
+    };
+    for (int rate : {48000, 96000}) {
+        Chop chops;
+        chops.prepare(rate);
+        check(!chops.cue(0, Action::Trigger, bpm, cueDefaults[0]), "playing an empty cue leaves the mix live");
+        check(!chops.cue(1, Action::Mark, bpm, cueDefaults[1]), "a cue cannot capture before history is available");
+        const int end = 3 * rate + rate / 3, fade = rate / 250;
+        auto source = [rate](double frame) {
+            float f = float(frame / rate);
+            return Chop::Frame {{{.25f * f, -.125f * f}, {-.0625f * f, 0.f}, {}, {}}};
+        };
+        for (int i = 0; i < end; ++i) chops.process(source(i));
+        check(chops.cue(0, Action::Mark, bpm, cueDefaults[0]) && chops.cue(1, Action::Mark, bpm, cueDefaults[1]),
+            "both cues capture a bounded section even after the history wraps");
+        for (int i = 0; i <= 2 * rate; ++i) chops.process(live);
+        for (int slot : {0, 1}) {
+            const int step = slot + 1, length = rate * step / 8, period = length * step;
+            check(chops.cue(slot, Action::Trigger, bpm, cueDefaults[slot]), "latch a prepared chop");
+            Chop::Frame previous = live;
+            for (int i = 0; i < 3 * period + fade; ++i) {
+                const auto frame = chops.process(live);
+                const int phase = i % period;
+                if (i == 0) check(near(frame, live), "press starts at live gain");
+                if (i >= fade && phase < period - fade)
+                    check(near(frame, source(end - length + double(phase) / step)),
+                        "the cue loops its original stereo history until toggled off");
+                if (phase == 0 && i != 0)
+                    check(std::abs(frame[0][0] - previous[0][0]) < .001f, "crossfade keeps the loop wrap continuous");
+                previous = frame;
+            }
+            check(chops.cue(slot, Action::Mark, bpm, cueDefaults[slot]), "re-mark from the live signal while a chop is latched");
+            check(!near(chops.process(live), live), "re-marking leaves the currently playing clip intact");
+            check(chops.cue(slot, Action::Trigger, bpm, cueDefaults[slot]), "a second trigger toggles the same Hold cue off");
+            auto frame = chops.process(live);
+            check(!near(frame, live), "the toggle-off starts with the chop still audible");
+            for (int i = 0; i < fade; ++i) frame = chops.process(live);
+            check(near(frame, live), "the toggle-off fade reaches the current live audio");
+            check(chops.cue(slot, Action::Trigger, bpm, cueDefaults[slot]), "retrigger uses the updated cue");
+            for (int i = 0; i < 2 * fade; ++i) frame = chops.process(live);
+            check(near(frame, live), "history captures live audio instead of the previous chop");
+            check(chops.cue(slot, Action::Trigger, bpm, cueDefaults[slot]), "toggle off the retriggered cue");
+            for (int i = 0; i < fade; ++i) chops.process(live);
+        }
+        const Chop::Settings edited {32, 3, 150, true};
+        check(chops.cue(0, Action::Mark, bpm, edited), "mark a clip for editable playback");
+        check(chops.cue(0, Action::Trigger, 999, edited), "start a finite chop at the tempo of its mark");
+        const int length = rate / 6;
+        const int period = (length * 100 + 75) / 150;
+        for (int i = 0; i < 3 * period; ++i) {
+            check(chops.freezesTransport(), "Resume holds for the configured number of passes");
+            chops.process(live);
+        }
+        check(!chops.freezesTransport(), "finite chops resume automatically at their repeat limit");
+        check(chops.cue(1, Action::Mark, 1, cueDefaults[1]) && chops.cue(1, Action::Trigger, 1, cueDefaults[1]),
+            "slow tempo uses the bounded buffer");
+        chops.prepare(rate);
+        check(!chops.cue(1, Action::Trigger, bpm, cueDefaults[1]) && near(chops.process(live), live),
+            "audio reopen resets captured buffers and latched playback");
+    }
+}
+
+static void bufferedChopsKeepTime() {
+    using namespace trkr;
+    using Action = BufferedChops::Action;
+    Fixture live, reference;
+    for (Fixture* f : {&live, &reference}) {
+        f->settings[0] = 120;
+        for (int p = 0; p < planes; ++p) {
+            for (int g = 0; g < groups; ++g) {
+                f->path(p, g, stepTicks, {g, g + 1, g + 2, g + 3});
+                f->cell(2, g + 3) = 100;
+            }
+        }
+        f->group(0, 2) = 3; // Audio and MIDI.
+        f->engine.swapSong(new Song{{f->settings}, {{0, 2 * ppqn, 120}, {0, 2 * ppqn, 140}}, 51, true});
+    }
+    auto compareTransport = [&] {
+        check(live.display[0] == reference.display[0] && live.display[displaySong] == reference.display[displaySong],
+            "latched Running chops preserve song timing and row transitions");
+        for (int p = 0; p < planes; ++p) {
+            check(live.display[displayHeads + p] == reference.display[displayHeads + p],
+                "all four planes keep moving during a Running chop");
+            for (int g = 0; g < groups; ++g)
+                check(live.position(p, g) == reference.position(p, g) && live.direction(p, g) == reference.direction(p, g),
+                    "playhead position and direction match the live sequence");
+        }
+        check(live.midi.count == reference.midi.count, "chops never add or drop MIDI hits");
+        for (int i = 0; i < live.midi.count; ++i) {
+            const auto a = live.midi.hits[i], b = reference.midi.hits[i];
+            check(a.offset == b.offset && a.note == b.note && a.channel == b.channel && a.velocity == b.velocity,
+                "chops leave MIDI hit timing and values intact");
+        }
+    };
+    auto renderBoth = [&](int frames) {
+        live.render(frames);
+        reference.render(frames);
+        compareTransport();
+    };
+    for (int i = 0; i < 19; ++i) renderBoth(192);
+    check(live.engine.bufferedCue(0, Action::Mark, cueDefaults[0]), "mark cue one in a running song");
+    check(live.engine.bufferedCue(1, Action::Mark, cueDefaults[1]), "mark cue two independently");
+    check(live.engine.bufferedCue(0, Action::Trigger, cueDefaults[0]), "press the forward repeat");
+    bool changedAudio = false;
+    for (int i = 0; i < 41; ++i) {
+        renderBoth(192);
+        changedAudio |= live.pcm != reference.pcm;
+    }
+    check(changedAudio, "the chop replaces audio while latched");
+    check(live.engine.bufferedCue(1, Action::Trigger, cueDefaults[1]), "both cue clips survive a song row change");
+    renderBoth(192);
+    check(live.engine.bufferedCue(1, Action::Trigger, cueDefaults[1]), "toggle off the slowed chop");
+    renderBoth(192);
+    renderBoth(192);
+    check(live.pcm == reference.pcm, "after the fade, audio resumes at the current song position");
+}
+
+static void bufferedChopsResumeAndRoute() {
+    using namespace trkr;
+    using Action = BufferedChops::Action;
+    Fixture held, uninterrupted;
+    const BufferedChops::Settings resume {24, 0, 100, true};
+    for (Fixture* fixture : {&held, &uninterrupted}) {
+        fixture->settings[0] = 120;
+        fixture->group(0, 2) = 3;
+        fixture->path(0, 0, stepTicks, {0, 1});
+        for (int g = 1; g < groups; ++g) fixture->path(0, g, stepTicks, {});
+        fixture->cell(3, 0) = 2; // RPT2, with a retrigger already scheduled when the cue begins.
+        fixture->apply();
+        fixture->render(1800, false);
+        fixture->render(33);
+    }
+    check(held.engine.bufferedCue(0, Action::Mark, resume), "capture separate heads for a Resume cue");
+    check(held.engine.bufferedCue(0, Action::Trigger, resume), "start a Resume cue in the middle of a visit");
+    const auto interrupted = held.display;
+    held.render(2 * Fixture::rate);
+    check(held.display[0] == interrupted[0] && held.position(0, 0) == uninterrupted.position(0, 0)
+            && held.midi.count == 0,
+        "Resume holds transport position and pending MIDI retriggers across a long chop");
+    check(held.engine.bufferedCue(0, Action::Trigger, resume), "toggle off and resume from the same phase");
+    for (int i = 0; i < 12; ++i) {
+        held.render(64);
+        uninterrupted.render(64);
+        check(held.display[0] == uninterrupted.display[0] && held.midi.count == uninterrupted.midi.count,
+            "the interrupted sequence resumes without a jump or skipped repeat");
+        for (int n = 0; n < held.midi.count; ++n)
+            check(held.midi.hits[n].offset == uninterrupted.midi.hits[n].offset,
+                "a pending retrigger keeps its exact remaining delay");
+    }
+
+    Fixture wet, dry;
+    for (Fixture* f : {&wet, &dry}) {
+        f->settings[0] = 120;
+        f->path(0, 0, stepTicks, {0});
+        for (int g = 1; g < groups; ++g) f->path(0, g, stepTicks, {});
+        f->apply();
+        f->render(1500, true);
+        check(f->engine.bufferedCue(0, Action::Mark, cueDefaults[0]), "capture a head before enabling XY");
+        f->render(6000, false);
+    }
+    wet.settings[fxZoneOffset] = 100;
+    wet.apply();
+    wet.engine.setFxZonePosition(500, 100);
+    for (Fixture* f : {&wet, &dry}) {
+        check(f->engine.bufferedCue(0, Action::Trigger, cueDefaults[0]), "replay the captured head");
+        f->render(4800, false);
+        check(f->audible(), "the cue is audible while paused");
+    }
+    check(wet.pcm != dry.pcm, "changing XY after marking can process the held chop");
+    dry.group(0, 1) = 0;
+    dry.apply();
+    dry.render(192, false);
+    dry.render(4800, false);
+    check(!dry.audible(), "the head fader can mute a latched chop");
+}
+
 static void newEnginesAndFxZones() {
     using namespace trkr;
     Fixture lowform(48000), acid(48000), forward(48000), events(48000);
@@ -2100,6 +2289,9 @@ static void newEnginesAndFxZones() {
 
 int main() {
     newEnginesAndFxZones();
+    bufferedChopAudio();
+    bufferedChopsKeepTime();
+    bufferedChopsResumeAndRoute();
     headMeters();
     filterLockGlides();
     patternWideLockGlides();

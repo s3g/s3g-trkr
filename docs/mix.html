@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Mix and effects · s3g TRKR manual</title>
+    <meta name="description" content="Set levels and sends, perform with XY effects and monitor the stereo output in s3g TRKR.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g TRKR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="sequence.html">Sequencing</a>
+        <a href="sound.html">Sound</a>
+        <a href="mix.html" aria-current="page">Mix</a>
+        <a href="midi.html">MIDI</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-trkr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <h1>Mix and effects</h1>
+        <p class="lead">The <strong>MIX</strong> page controls what each head sends to the stereo output. Touch a fader, work from the D-pad, or <a href="midi.html#midi-input-and-learn">map an external MIDI controller</a>.</p>
+        <h2 id="effect-guides">Effect guides</h2>
+        <dl class="section-links">
+          <div><dt><a href="effects.html">Shared effects</a></dt><dd>Parameter ranges and workflows for Cues, Duck, Drum Bus, Delay, Reverb and High Pass.</dd></div>
+          <div><dt><a href="xy-effects.html">XY FX</a></dt><dd>The touch field, gesture directions and the four buffer processors.</dd></div>
+          <div><dt><a href="cell-effects.html">Cell FX, Burst and Glitch</a></dt><dd>Per-hit instructions, Burst slots and Glitch locks.</dd></div>
+        </dl>
+        <p>Use <strong>CAPTURE</strong> in the footer to <a href="projects.html#recording">record the performance</a> as stereo audio or video.</p>
+        <h2 id="signal-flow">Signal flow</h2>
+        <figure class="diagram">
+          <a class="figure-link" href="assets/diagrams/signal-flow.svg">
+            <img src="assets/diagrams/signal-flow.svg" width="800" height="621" alt="Head audio passes through XY FX and the shared mixer. MIDI notes branch off before the audio engine." loading="lazy" decoding="async">
+          </a>
+          <figcaption><a href="effects.html#cues">Buffered chops</a> feed each head’s XY FX before its fader and shared sends. Delay, Reverb and Drum Bus return to the stereo sum. Resampling captures the result.</figcaption>
+        </figure>
+
+        <p>The <strong>MIX</strong> tabs follow the signal path from left to right.
+        <strong>XY FX → LEVELS → SENDS → EFFECTS → METERS</strong>.
+        Use the <strong>D-pad</strong> left and right to select a MIX tab. Move down through
+        <strong>MASTER</strong> to the faders, sends, or effect tabs and their controls. <strong>Select</strong>
+        opens the focused action or enters adjustment for the focused control.
+        While adjusting, left and right change a value by one step and up and down
+        change it by ten. Controls with named choices move by one choice. Press
+        <strong>Select</strong> again to resume navigation. <strong>Start</strong> always plays or pauses.
+        <strong>LEVELS</strong> keeps the four head faders, pan, mute and solo.
+        <strong>SENDS</strong> has XY, Delay, Reverb and Drum Bus amounts for each head.
+        The shared returns follow the head's level, pan, mute and solo. Echoes
+        and reverb tails can continue after the head is muted.</p>
+        <p><strong>MIX</strong> gives A, B, X, and Y their own live level fader and stereo pan.
+        Drag the fader vertically and the pan control horizontally. The pan control
+        snaps to center. <strong>MUTE</strong> silences a group's onboard sound. <strong>SOLO</strong> lets you
+        hear only the soloed groups, and several solos can be active together. A
+        muted group stays silent even if soloed. Mutes save with the kit, and solos
+        clear when you reopen the app. The mixer leaves MIDI playback running.</p>
+        <h2 id="xy-fx">XY FX</h2>
+        <div class="screen-pair">
+        <figure class="screen">
+          <a class="figure-link" href="images/xy-field.webp">
+            <img src="images/xy-field.webp" width="1920" height="1080" alt="Five colored regions of the XY field with edit, grid and performance controls." loading="lazy" decoding="async">
+          </a>
+          <figcaption>Touch the field to blend effects. Gesture recording and playback sit to its right.</figcaption>
+        </figure>
+        <figure class="screen">
+          <a class="figure-link" href="images/xy-stutter.webp">
+            <img src="images/xy-stutter.webp" width="1240" height="1080" alt="Lower MIX shows the XY FX tab with the color-coded Stutter page active." loading="lazy" decoding="async">
+          </a>
+          <figcaption>Choose a lower processor page to edit while the field stays open.</figcaption>
+        </figure>
+        </div>
+
+        <p>Raise the <strong>XY</strong> send for at least one head under <strong>MIX → SENDS</strong>.
+        Open <strong>MIX → XY FX</strong> to put the five weighted regions on the upper screen
+        and the <strong>RETURN</strong>, <strong>STUTTER</strong>, <strong>SPOOL</strong>, <strong>RERUN</strong>, and <strong>OVERRIDE</strong> pages
+        on the lower screen. Switching the lower page keeps the pad available.
+        Touch or drag the pointer to mix the regions. It stays where you leave it,
+        including when you switch back to <strong>GRID</strong>. Tap <strong>DRY</strong> to return the pointer
+        to the dry point.
+        The affected signal goes on to the head fader and the regular effect sends.</p>
+        <p>Use the controls to the right of the pad. Tap <strong>REC</strong> to start a gesture at
+        the current pointer, then drag through
+        the field. Lift your finger or tap <strong>STOP REC</strong> to start looping the take.
+        <strong>PAUSE</strong> holds the pointer in place, and <strong>LOOP</strong> resumes. Touch the field
+        to take over by hand, or tap <strong>DRY</strong> to pause and reset the pointer. The loop
+        continues when you return to <strong>GRID</strong>. TRKR remembers one take across app
+        launches, ready to play. <strong>CLEAR</strong> removes it.
+        Tap the direction button to cycle <strong>FWD</strong>, <strong>REV</strong>, and <strong>PALINDROME</strong>.
+        Palindrome retraces the gesture from end to start after the forward pass,
+        so one round trip takes twice the recorded duration. TRKR remembers the direction.</p>
+        <ul>
+        <li><strong>STUTTER</strong> gates a short window and refreshes it after the selected
+          number of repeats.</li>
+        <li><strong>SPOOL</strong> slows past a stop into reverse, then accelerates back into the
+          live signal.</li>
+        <li><strong>RERUN</strong> repeats a longer captured phrase and crossfades into the next
+          capture.</li>
+        <li><strong>OVERRIDE</strong> uses Thru's buffer processor for variable-speed repeats,
+          skips, reverse, stereo spread, crush and errors.</li>
+        </ul>
+        <p>Tap <strong>EDIT</strong> and drag any zone point, including DRY, to reshape its region.
+        Select a point on the field or tap its name to adjust its <strong>WEIGHT</strong> slider.
+        The lower processor pages apply changes as you adjust them. The field and
+        send amounts save with the kit. TRKR remembers the last pointer separately.</p>
+        <p><strong>XY FX → RETURN</strong> sets the wet amount for all four heads.
+        It scales each head's XY send from dry at 0% to the full send amount at 100%,
+        before the head fader and the Delay, Reverb and Drum Bus sends. The kit saves
+        the return level. Existing kits open at 100%.</p>
+        <h2 id="shared-effects">Shared effects</h2>
+        <p><strong>EFFECTS</strong> edits the shared stereo returns and the output high-pass filter.</p>
+        <p><strong>HIGH PASS</strong> rolls off the final stereo mix below the selected cutoff.
+        The slope is 12 dB per octave, and the cutoff ranges from 20 to 250 Hz.
+        Drag fully left for <strong>OFF</strong>. The filter sits after the shared returns
+        and before the limiter. TRKR remembers the setting for the current
+        output profile across patterns and kits.</p>
+        <ul>
+        <li><strong>Delay</strong> follows the current BPM and the selected note division, with
+          a maximum repeat interval of three seconds. Feedback controls the repeats,
+          and Tone filters the repeats in the feedback loop.</li>
+        <li><strong>Reverb</strong> has Plate and Room algorithms, with decay, pre-delay and tone.
+          It uses the reverb from s3g Thru.</li>
+        <li><strong>Drum Bus</strong> blends a parallel processed copy of the selected heads
+          with the dry mix. Drive adds saturation. Glue applies linked dynamics.
+          Negative Room contracts the body of a hit, and positive Room lifts it.
+          Weight preserves low end, and Tone shifts the balance from dark to bright.
+          Circuit selects <strong>SOFT</strong> saturation, asymmetric <strong>CLIP</strong> or <strong>FOLD</strong>.
+          <strong>SHAPE</strong> adjusts bias and clipping in Clip and folding and stereo
+          interaction in Fold. The <strong>Scrap Metal</strong> factory kit uses Fold.</li>
+        </ul>
+        <h3 id="duck">Duck</h3>
+        <p><strong>DUCK</strong> uses one head's audio to briefly lower the other three
+        heads. Choose <strong>KEY A</strong>, <strong>B</strong>, <strong>X</strong>, or <strong>Y</strong>. The stereo-linked detector
+        listens after the key head's level, pan, mute and solo. <strong>DEPTH</strong> caps the
+        reduction. <strong>THRESHOLD</strong>, <strong>ATTACK</strong>, <strong>HOLD</strong>, <strong>RELEASE</strong>, <strong>DETECTOR HPF</strong>,
+        and <strong>KNEE</strong> shape the response. For kick-led ducking, start with <strong>KEY A</strong>,
+        <strong>6 dB</strong> depth and <strong>−24 dBFS</strong> threshold.</p>
+        <p><strong>ROUTE</strong> controls whether the reduction applies to the dry heads alone or
+        also to new Delay, Reverb, and Drum Bus sends. Existing effect tails keep
+        decaying. <strong>GAIN REDUCTION</strong> shows the strongest current attenuation.
+        <strong>KEY OFF</strong> and zero depth bypass ducking. Duck settings are saved with the
+        kit and open disabled in older kits.</p>
+        <h3 id="return-levels">Return levels</h3>
+        <p>Each <strong>RETURN</strong> controls the wet level. At zero the dry signal still plays.
+        The returns sum into the master limiter. Send amounts and return settings
+        are stored with the kit, including in saved patterns and song rows. Older
+        kits load with their sends at zero.</p>
+        <h2 id="meters">Meters</h2>
+        <figure class="screen">
+          <a class="figure-link" href="images/mix-meter.webp">
+            <img src="images/mix-meter.webp" width="1920" height="1080" alt="The final mix meter shows a stereo vectorscope, spectrum and scrolling spectrogram." loading="lazy" decoding="async">
+          </a>
+          <figcaption>The final mix meter shows output after the stereo effects, gain and limiter.</figcaption>
+        </figure>
+
+        <p>Open <strong>MIX → METERS</strong> to put the A, B, X and Y meters on the upper display.
+        Choose <strong>ENGINE</strong> on the upper display, then open <strong>EDIT</strong> on the lower
+        display to watch the engine while changing its controls. Tap a quadrant or
+        press A, B, X or Y to select that head. <strong>GRID</strong> returns to the table.</p>
+        <ul>
+        <li><strong>ENGINE</strong> shows a scope for synths and the source waveform for sample
+          engines. On sample engines, the colored marks follow active read
+          positions and regions. In Grains and Weave, the marks move down the
+          waveform area as the grains and layers age.</li>
+        <li><strong>SCOPE</strong> shows each head's left and right signals on a shared,
+          automatically scaled time plot.</li>
+        <li><strong>STEREO</strong> shows an automatically scaled vectorscope. Mono draws
+          vertically along the mid axis. A wider trace shows more difference between left and right.</li>
+        </ul>
+        <p>The head views show left and right RMS bars and peak markers after head
+        level, pan and ducking.</p>
+        <p>Choose <strong>MIX</strong> on the top display to see the stereo output after shared
+        effects, master gain and the output limiter. <strong>FINAL STEREO</strong> pairs a
+        vectorscope with left and right levels. <strong>SPECTRUM</strong> overlays both channels
+        on a logarithmic frequency scale. <strong>SPECTROGRAM</strong> shows about four seconds
+        of frequency history, with the newest audio at the right. Its colors
+        track the stronger channel at each frequency.</p>
+        <h2 id="master-and-audio-outputs">Master and audio outputs</h2>
+        <p>Open <strong>MIX → MASTER</strong> to adjust the current output's gain in dB. Gain is
+        saved separately for headphones, line out, the Audiohub, and other outputs.
+        <strong>PEAK</strong> reads the level after the stereo limiter in dBFS. The limiter holds
+        the outgoing PCM peaks near −1 dBFS.</p>
+        <p>For powered speakers connected to the Thor's jack, choose <strong>Line Out</strong> in
+        <strong>Jack mode</strong>. Line Out and the Audiohub start at +12 dB.
+        If Android reports a dedicated line output, TRKR selects Line Out
+        automatically. The manual Jack setting resets when you unplug the cable.</p>
+        <p>With a compatible Novation Audiohub 2x4, TRKR can request a 96 kHz fast
+        AudioTrack stream, with stereo on outputs 1 and 2. <strong>MIX → MASTER</strong> can
+        switch the Audiohub preference to 48 kHz. TRKR uses stereo at 48 kHz if
+        Android declines the fast stream.</p>
+        <p>The Audiohub rate picker offers both choices. The mixer displays the confirmed output rate. <strong>Output check</strong> plays a one-second reference
+        at −18 dBFS peak on the selected channels. <strong>PEAK</strong> and <strong>RMS</strong> show the
+        signal TRKR sends to Android.</p>
+        <nav class="chapter-nav" aria-label="Adjacent chapters">
+          <a href="sound.html" rel="prev">← Sound</a>
+          <a href="midi.html" rel="next">MIDI →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul><li><a href="#effect-guides">Effect guides</a></li><li><a href="#signal-flow">Signal flow</a></li><li><a href="#xy-fx">XY FX</a></li><li><a href="#shared-effects">Shared effects</a><ul><li><a class="toc-sub" href="#duck">Duck</a></li><li><a class="toc-sub" href="#return-levels">Return levels</a></li></ul></li><li><a href="#meters">Meters</a></li><li><a href="#master-and-audio-outputs">Master and audio outputs</a></li></ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

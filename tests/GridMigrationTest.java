@@ -6,6 +6,7 @@ import java.nio.ByteBuffer;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Random;
 
 public final class GridMigrationTest {
     static SharedPreferences store(Map<String, Object> data) {
@@ -31,6 +32,49 @@ public final class GridMigrationTest {
 
     private static void check(boolean condition, String description) {
         if (!condition) throw new AssertionError(description);
+    }
+
+    private static void pitchScaleAndFill() {
+        Pattern pattern = new Pattern();
+        check(pattern.stepPitch(67, 1) == 68, "C minor includes Ab");
+        pattern.scale = 1;
+        check(pattern.stepPitch(69, 1) == 71 && pattern.stepPitch(71, 1) == 72,
+            "C major steps through B to C");
+        check(pattern.stepPitch(61, 1) == 62 && pattern.stepPitch(61, -1) == 60
+            && pattern.stepPitch(61, 5) == 69, "off-scale notes enter in the editing direction");
+        pattern.scale = 3;
+        check(pattern.stepPitch(0, -1) == 0 && pattern.stepPitch(126, 5) == 127
+            && pattern.stepPitch(67, 1) == 68, "chromatic keeps semitone editing and MIDI limits");
+
+        pattern.scale = 5;
+        pattern.root = 2;
+        check(pattern.stepPitch(70, 1) == 71 && pattern.stepPitch(70, -1) == 69,
+            "D Dorian includes B natural");
+        Pattern recalled = Pattern.fromSnapshot(new Pattern(), pattern.snapshot());
+        check(recalled.scale == 5 && recalled.root == 2, "new scale and root survive recall");
+
+        int[] path = {6, 4, 6, 2, 1};
+        pattern.record(0, 0, path, new long[]{0, 100, 200, 300, 400}, path.length, 500);
+        pattern.pathScope = true;
+        pattern.setGate(6, false);
+        pattern.set(0, 4, 97);
+        pattern.toggleLock(0, 4);
+        int other = pattern.value(0, 3);
+        pattern.fillPitches(0, 4, 1, Pattern.PitchOrder.ASCENDING, new Random(3));
+        check(pattern.value(0, 6) == 62 && pattern.value(0, 2) == 64 && pattern.value(0, 1) == 65,
+            "ascending fill follows unique editable path visits");
+        check(!pattern.gate(6) && pattern.value(0, 4) == 97 && pattern.value(0, 3) == other,
+            "pitch fill preserves rests, locks and other cells");
+        pattern.fillPitches(0, 4, 2, Pattern.PitchOrder.DESCENDING, new Random(3));
+        check(pattern.value(0, 6) == 84 && pattern.value(0, 2) == 83, "descending fill starts at the top of the span");
+        pattern.pathScope = false;
+        pattern.toggleLock(0, 4);
+        pattern.fillPitches(0, 4, 1, Pattern.PitchOrder.SHUFFLE, new Random(3));
+        int found = 0;
+        for (int cell = 0; cell < 7; ++cell) found |= 1 << (pattern.value(0, cell) - 62);
+        int dorian = 0;
+        for (int interval : new int[]{0, 2, 3, 5, 7, 9, 10}) dorian |= 1 << interval;
+        check(found == dorian, "shuffle covers each pitch in the octave before repeating");
     }
 
     private static void collisionRecall() {
@@ -626,6 +670,7 @@ public final class GridMigrationTest {
     }
 
     public static void main(String[] args) {
+        pitchScaleAndFill();
         motionLowformAndZones();
         Pattern extremes = new Pattern();
         for (int bpm : new int[]{1, 999}) {

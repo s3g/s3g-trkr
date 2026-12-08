@@ -46,7 +46,11 @@ final class TrkrView extends PanelView {
     private static final int MIX_STRIP_TOP = 180, MIX_STRIP_HEIGHT = 56, MIX_BUTTON_TOP = 413;
     private static final int XY_TAB = 0, LEVELS_TAB = 1, SENDS_TAB = 2, EFFECTS_TAB = 3, METERS_TAB = 4;
     private static final String[] MIX_VIEWS = {"XY FX", "LEVELS", "SENDS", "EFFECTS", "METERS"};
-    private static final int MIX_LEVEL = 0, MIX_PAN = 1, MIX_SEND = 2, MIX_EFFECT = 3, MIX_HIGH_PASS = 4, MIX_ZONE = 5;
+    private static final int[] EFFECT_PAGES = {
+        MixEffects.CUES, MixEffects.PRIORITY, MixEffects.DRUM_BUS,
+        MixEffects.DELAY, MixEffects.REVERB, MixEffects.HIGH_PASS
+    };
+    private static final int MIX_LEVEL = 0, MIX_PAN = 1, MIX_SEND = 2, MIX_EFFECT = 3, MIX_HIGH_PASS = 4, MIX_ZONE = 5, MIX_CUE = 6;
     private static final int MIX_TABS_FOCUS = 0, MIX_MASTER_FOCUS = 1, MIX_PAGES_FOCUS = 2, MIX_FIELDS_FOCUS = 3;
     private static final int LEVEL_FOCUS = 0, PAN_FOCUS = 1, MUTE_SOLO_FOCUS = 2;
     private static final int HIGH_PASS_CONTROL_Y = 404, HIGH_PASS_TRACK_X = DECK_LEFT + 12;
@@ -107,7 +111,7 @@ final class TrkrView extends PanelView {
     private final boolean[] lockLabels = new boolean[Pattern.CELLS];
     private int capturePlane, captureGroup, count, capturePointer = -1, clipboardPointer = -1;
     private int mixPointer = -1, mixGroup, mixControl, mixTarget;
-    private int mixView = LEVELS_TAB, effectBus, xyPage;
+    private int mixView = LEVELS_TAB, effectPage, xyPage, cueSlot;
     private int mixFocusRow = MIX_TABS_FOCUS, mixTabFocus = LEVELS_TAB, mixFieldFocus;
     private boolean mixFocusVisible, mixAdjusting, mixSoloFocus;
     private boolean mixDirty;
@@ -470,6 +474,11 @@ final class TrkrView extends PanelView {
         }
         drawPatternTransport(c, true);
         if (owner.page == TrkrActivity.ENGINE) footer(c, FOOT_AUDITION, "Audition", false);
+        if (owner.page == TrkrActivity.MIXER) {
+            footer(c, FOOT_LEFT, owner.recording.label(), owner.recording.recording());
+            footer(c, FOOT_MIDDLE, owner.song.resampleLabel(), owner.song.resampling());
+            footer(c, FOOT_RIGHT, "MIDI input", false);
+        }
     }
 
     private void drawPatternTransport(Canvas c, boolean primary) {
@@ -501,8 +510,15 @@ final class TrkrView extends PanelView {
         boolean pitch = plane == 0;
         String value = pitch && !p.gate(cell) && p.group(g, 4) != 2
             ? p.valueLabel(0, cell, g) + "  Rest" : p.label(plane, cell, g);
-        deckField(c, "Cell value", caps(value), DECK_LEFT, FIRST_ROW, columnX(2, 3) - DECK_LEFT - 6, ROW_HEIGHT,
-            !pitch || p.gate(cell) ? COLORS[g] : DIM);
+        int valueWidth = columnX(2, 3) - DECK_LEFT - 6;
+        if (numericTableCell(p, plane, g)) {
+            inlineField(c, "Cell value", DECK_LEFT, FIRST_ROW, valueWidth, ROW_HEIGHT, 0,
+                plane == 2 ? 100 : 127, p.value(plane, cell),
+                n -> p.valueLabel(plane, cell, g, n) + (pitch && !p.gate(cell) ? " Rest" : ""));
+        } else {
+            deckField(c, "Cell value", caps(value), DECK_LEFT, FIRST_ROW, valueWidth, ROW_HEIGHT,
+                !pitch || p.gate(cell) ? COLORS[g] : DIM);
+        }
         boolean locked = p.locked(plane, cell);
         rowAction(c, locked ? "Cell locked" : "Lock cell", 2, 3, FIRST_ROW, locked);
 
@@ -511,12 +527,15 @@ final class TrkrView extends PanelView {
         rowAction(c, "Euclid", TABLE_EUCLID, 3, TABLE_FILL_Y, false);
         int size = pitch ? p.rhythmSize(g) : 0;
         int pulses = pitch ? Math.min(p.rhythmPulses, size) : p.pulses;
-        rowField(c, "Pulses", Integer.toString(pulses), TABLE_EUCLID, 3, TABLE_PARAM_Y);
+        inlineField(c, "Pulses", columnX(TABLE_EUCLID, 3), TABLE_PARAM_Y, columnWidth(3), ROW_HEIGHT,
+            0, pitch ? size : Pattern.CELLS, pulses, String::valueOf);
         if (pitch) {
             boolean slices = p.slices(g);
             int valuesX = columnX(TABLE_VALUES, 3);
-            rowField(c, "Density", p.density + "%", TABLE_RANDOM, 3, TABLE_PARAM_Y);
-            rowField(c, "Bias", p.bias + "%", TABLE_RANDOM, 3, TABLE_BIAS_Y);
+            inlineField(c, "Density", columnX(TABLE_RANDOM, 3), TABLE_PARAM_Y, columnWidth(3), ROW_HEIGHT,
+                0, 100, p.density, n -> n + "%");
+            inlineField(c, "Bias", columnX(TABLE_RANDOM, 3), TABLE_BIAS_Y, columnWidth(3), ROW_HEIGHT,
+                0, 100, p.bias, n -> n + "%");
             deckField(c, "Fill scope", p.pathScope ? "PATH" : "TABLE", DECK_LEFT, TABLE_SCOPE_Y,
                 valuesX - DECK_LEFT - 6, ROW_HEIGHT, TEXT);
             text(c, p.rhythmHits(g) + " / " + size + " HITS", columnX(TABLE_EUCLID, 3), TABLE_SCOPE_Y + 44, 16, DIM);
@@ -526,6 +545,13 @@ final class TrkrView extends PanelView {
                 int slice = p.slice(g, cell);
                 fittedText(c, Pattern.sliceLabel(slice) + (slice >= owner.sliceCount(g) ? " · Out of map" : ""),
                     valuesX, TABLE_PARAM_Y + 30, 15, columnWidth(3), slice >= owner.sliceCount(g) ? DIM : COLORS[g]);
+            } else {
+                int width = columnWidth(3);
+                controlSurface(c, valuesX, TABLE_PARAM_Y, width, ROW_HEIGHT, false, false);
+                text(c, "PITCH SCALE", valuesX + 8, TABLE_PARAM_Y + 17, 13, DIM);
+                fittedText(c, Pattern.NOTES[p.root] + " " + Pattern.SCALES[p.scale],
+                    valuesX + 8, TABLE_PARAM_Y + ROW_HEIGHT - 12, 14, width - 16, TEXT);
+                text(c, "▾", valuesX + width - 18, TABLE_PARAM_Y + 17, 13, HIT);
             }
         } else {
             rowAction(c, "Default values", TABLE_VALUES, 3, TABLE_FILL_Y, false);
@@ -553,12 +579,13 @@ final class TrkrView extends PanelView {
         rowAction(c, "Load WAV", 0, columns, THIRD_ROW, false);
         rowAction(c, "MIDI port", 1, columns, THIRD_ROW, false);
         if (regions) rowAction(c, "Slice edit", 2, columns, THIRD_ROW, false);
-        String note = p.slices(g) ? "S01 → 48" : Integer.toString(p.drumNote(g));
-        rowField(c, p.slices(g) ? "MIDI slice" : p.voice(g, model, VoicePatch.NOTE) < 0 ? "GM note" : "MIDI note",
-            note, 0, columns, FOURTH_ROW);
+        if (p.slices(g)) rowField(c, "MIDI slice", "S01 → 48", 0, columns, FOURTH_ROW);
+        else inlineField(c, "MIDI note", DECK_LEFT, FOURTH_ROW, columnWidth(columns), ROW_HEIGHT,
+            -1, 127, p.voice(g, model, VoicePatch.NOTE), n -> n < 0 ? "GM " + VoicePatch.GM[model] : Integer.toString(n));
         if (owner.usesHeadMap(g)) {
             rowField(c, "Slice map", owner.fileSlices(g) ? "File" : "Equal", 2, 3, FOURTH_ROW);
-            if (!owner.fileSlices(g)) rowField(c, "Slice count", Integer.toString(p.group(g, 5)), 2, 3, ENGINE_COUNT_Y);
+            if (!owner.fileSlices(g)) inlineField(c, "Slice count", columnX(2, 3), ENGINE_COUNT_Y, columnWidth(3),
+                ROW_HEIGHT, 2, 16, p.group(g, 5), String::valueOf);
         }
         String category = SoundPresets.ENGINES[engine] + " · " + SoundPresets.types(engine)[sound.type];
         text(c, category, DECK_LEFT, 411, 13, DIM);
@@ -865,6 +892,8 @@ final class TrkrView extends PanelView {
 
     private void drawSongTransport(Canvas c, SongDesk desk) {
         footer(c, FOOT_PLAY, playbackLabel(desk.active() && owner.audio.playing) + " song", true);
+        footer(c, FOOT_LEFT, owner.recording.label(), owner.recording.recording());
+        footer(c, FOOT_MIDDLE, desk.resampleLabel(), desk.resampling());
         if (desk.active()) footer(c, FOOT_RIGHT, "Exit song", false);
     }
 
@@ -932,8 +961,14 @@ final class TrkrView extends PanelView {
     }
 
     private void drawWarpField(Canvas c, SongWarps shape, int pass, int field, int column, int y, boolean playing) {
-        String value = SongWarps.format(field, shape.value(pass, field));
-        deckField(c, SongWarps.FIELDS[field], caps(value), columnX(column, 4), y, columnWidth(4), ROW_HEIGHT, playing ? DIM : TEXT);
+        int value = shape.value(pass, field);
+        if (playing || field == SongWarps.TYPE) {
+            deckField(c, SongWarps.FIELDS[field], caps(SongWarps.format(field, value)), columnX(column, 4),
+                y, columnWidth(4), ROW_HEIGHT, playing ? DIM : TEXT);
+        } else {
+            inlineField(c, SongWarps.FIELDS[field], columnX(column, 4), y, columnWidth(4), ROW_HEIGHT,
+                shape.min(pass, field), shape.max(pass, field), value, v -> SongWarps.format(field, v));
+        }
     }
 
     private void drawWarpGraph(Canvas c, SongWarps shape, int pass, int period, boolean playing) {
@@ -1118,15 +1153,7 @@ final class TrkrView extends PanelView {
                 if (action == 0) desk.openWarpLibrary();
                 else if (action == 1) desk.saveWarp();
                 else desk.chooseWarpCycle();
-            } else if (rowAt(y, WARP_FIELD_Y)) {
-                desk.chooseWarpField(WARP_FIELDS[column]);
-            } else if (rowAt(y, WARP_DETAIL_Y)) {
-                int type = desk.library.warpDraft.value(desk.warpPass, SongWarps.TYPE);
-                if (type == SongWarps.BYPASS) return;
-                if (column == 0) desk.chooseWarpField(SongWarps.REPEAT);
-                else if (column == 1) desk.chooseWarpField(type == SongWarps.CURVE ? SongWarps.SHAPE : SongWarps.GRID);
-                else if (column == 2 && type == SongWarps.EUCLID) desk.chooseWarpField(SongWarps.PULSES);
-            }
+            } else if (rowAt(y, WARP_FIELD_Y) && column == 0) desk.chooseWarpType();
         }
     }
 
@@ -1268,10 +1295,10 @@ final class TrkrView extends PanelView {
 
     private void drawEffects(Canvas c, Pattern pattern, TrkrAudio.Output profile) {
         boolean xy = mixView == XY_TAB;
-        int tabs = xy ? FxZones.COUNT : MixEffects.NAMES.length;
+        int tabs = xy ? FxZones.COUNT : EFFECT_PAGES.length;
         for (int i = 0; i < tabs; ++i) {
-            String name = xy ? (i == 0 ? "RETURN" : FxZones.NAMES[i]) : MixEffects.NAMES[i];
-            boolean selected = (xy ? xyPage : effectBus) == i;
+            String name = xy ? (i == 0 ? "RETURN" : FxZones.NAMES[i]) : MixEffects.NAMES[EFFECT_PAGES[i]];
+            boolean selected = (xy ? xyPage : effectPage) == i;
             int ink = xy ? FxZoneField.zoneInk(i) : selected ? TEXT : DIM;
             if (selected && mixerFocused(MIX_PAGES_FOCUS))
                 controlSurface(c, columnX(i, tabs), MIX_STRIP_TOP + 2, columnWidth(tabs), MIX_STRIP_HEIGHT - 5, true, false);
@@ -1282,26 +1309,27 @@ final class TrkrView extends PanelView {
             drawHighPass(c, owner.audio.outputHighPass(profile));
             return;
         }
-        boolean zone = xyProcessorPage();
+        boolean zone = xyProcessorPage(), cue = cuePage();
         for (int i = 0; i < mixFieldCount(); ++i) {
             int field = mixField(i);
-            TonePages.Parameter parameter = zone ? FxZones.PARAMS[field] : null;
-            int value = zone ? pattern.fxZoneParam(field) : pattern.effect(field);
+            TonePages.Parameter parameter = mixParameter(field);
+            int value = cue ? cueFieldValue(field) : zone ? pattern.fxZoneParam(field) : pattern.effect(field);
             int x = DECK_LEFT + (i % EFFECT_COLUMNS) * EFFECT_COLUMN_STRIDE;
             int y = EFFECT_TOP + (i / EFFECT_COLUMNS) * effectRowStride();
-            boolean enabled = zone || effectEnabled(pattern, field);
+            boolean enabled = zone || cue || effectEnabled(pattern, field);
             boolean focused = enabled && i == mixFieldFocus && mixerFocused(MIX_FIELDS_FOCUS);
             int accent = mixerAccent(focused);
             controlSurface(c, x, y, EFFECT_WIDTH, zone ? XY_EFFECT_HEIGHT : EFFECT_HEIGHT, focused, mixAdjusting);
-            text(c, zone ? parameter.label : MixEffects.LABELS[field], x + EFFECT_TRACK_INSET, y + 17, 14, DIM);
-            int ink = !zone && field == MixEffects.DUCK_KEY && value > 0 ? COLORS[value - 1] : TEXT;
-            String readout = zone ? parameter.display(value) : enabled ? MixEffects.label(field, value) : "—";
+            text(c, parameter != null ? parameter.label : MixEffects.LABELS[field], x + EFFECT_TRACK_INSET, y + 17, 14, DIM);
+            int ink = parameter == null && field == MixEffects.DUCK_KEY && value > 0 ? COLORS[value - 1] : TEXT;
+            String readout = cue ? CueEffects.display(field, value)
+                : zone ? parameter.display(value) : enabled ? MixEffects.label(field, value) : "—";
             text(c, readout, x + EFFECT_TRACK_INSET, y + (zone ? 37 : 40), 20, enabled ? ink : DIM);
             if (mixFieldCycles(field)) text(c, "›", x + 146, y + (zone ? 37 : 40), 20, accent);
             else if (enabled) mixBar(c, x + EFFECT_TRACK_INSET, y + (zone ? 48 : 54), EFFECT_TRACK_WIDTH,
-                zone ? (float) parameter.sliderPosition(value) : MixEffects.sliderPosition(field, value), accent);
+                parameter != null ? (float) parameter.sliderPosition(value) : MixEffects.sliderPosition(field, value), accent);
         }
-        if (!xy && effectBus == MixEffects.PRIORITY) {
+        if (!xy && currentEffect() == MixEffects.PRIORITY) {
             int reduction = (int) owner.readout[Pattern.DISPLAY_DUCK];
             String amount = reduction / 10 + "." + reduction % 10 + " dB";
             text(c, "GAIN REDUCTION  " + amount, 24, 467, 12, reduction > 0 ? HIT : DIM);
@@ -1364,22 +1392,42 @@ final class TrkrView extends PanelView {
     }
 
     private boolean mixerEffectsPage() { return mixView == XY_TAB || mixView == EFFECTS_TAB; }
-    private boolean highPassPage() { return mixView == EFFECTS_TAB && effectBus == MixEffects.HIGH_PASS; }
+    private int currentEffect() { return EFFECT_PAGES[effectPage]; }
+    private boolean highPassPage() { return mixView == EFFECTS_TAB && currentEffect() == MixEffects.HIGH_PASS; }
+    private boolean cuePage() { return mixView == EFFECTS_TAB && currentEffect() == MixEffects.CUES; }
     private boolean xyProcessorPage() { return mixView == XY_TAB && xyPage != 0; }
     private int effectRowStride() { return xyProcessorPage() ? XY_EFFECT_STRIDE : EFFECT_STRIDE; }
 
     private int mixFieldCount() {
-        if (mixView != XY_TAB) return MixEffects.CONTROLS[effectBus].length;
+        if (cuePage()) return CueEffects.FIELDS.length;
+        if (mixView != XY_TAB) return MixEffects.CONTROLS[currentEffect()].length;
         return xyPage == 0 ? 1 : FxZones.FIRST_PARAM[xyPage + 1] - FxZones.FIRST_PARAM[xyPage];
     }
 
     private int mixField(int index) {
-        if (mixView != XY_TAB) return MixEffects.CONTROLS[effectBus][index];
+        if (cuePage()) return index;
+        if (mixView != XY_TAB) return MixEffects.CONTROLS[currentEffect()][index];
         return xyPage == 0 ? MixEffects.XY_RETURN : FxZones.FIRST_PARAM[xyPage] + index;
     }
 
+    private TonePages.Parameter mixParameter(int field) {
+        if (cuePage()) return CueEffects.FIELDS[field];
+        return xyProcessorPage() ? FxZones.PARAMS[field] : null;
+    }
+
     private boolean mixFieldCycles(int field) {
-        return xyProcessorPage() ? FxZones.PARAMS[field].choices.length != 0 : MixEffects.cycles(field);
+        TonePages.Parameter parameter = mixParameter(field);
+        return parameter != null ? parameter.choices.length != 0 : MixEffects.cycles(field);
+    }
+
+    private int cueFieldValue(int field) {
+        return field == CueEffects.SLOT ? cueSlot : owner.cueValue(cueSlot, field);
+    }
+
+    private void setCueField(int field, int value) {
+        if (field == CueEffects.SLOT) cueSlot = CueEffects.clamp(field, value);
+        else if (owner.setCueValue(cueSlot, field, value)) owner.saveCue(cueSlot);
+        invalidate();
     }
 
     private void mixBar(Canvas c, int x, int y, int width, float amount, int color) {
@@ -1429,7 +1477,7 @@ final class TrkrView extends PanelView {
             if (dy < 0) mixFocusRow = MIX_MASTER_FOCUS;
             else if (dy > 0) enterMixerFields();
             else if (mixView == XY_TAB) xyPage = Math.max(0, Math.min(FxZones.COUNT - 1, xyPage + dx));
-            else effectBus = Math.max(0, Math.min(MixEffects.NAMES.length - 1, effectBus + dx));
+            else effectPage = Math.max(0, Math.min(EFFECT_PAGES.length - 1, effectPage + dx));
         } else {
             int row = mixerEffectsPage() ? mixFieldFocus / EFFECT_COLUMNS : mixFieldFocus;
             if (dy < 0 && row == 0) mixFocusRow = mixerEffectsPage() ? MIX_PAGES_FOCUS : MIX_MASTER_FOCUS;
@@ -1473,7 +1521,7 @@ final class TrkrView extends PanelView {
     }
 
     private boolean mixerFieldEnabled(int index) {
-        return highPassPage() || xyProcessorPage() || effectEnabled(owner.pattern, mixField(index));
+        return highPassPage() || cuePage() || xyProcessorPage() || effectEnabled(owner.pattern, mixField(index));
     }
 
     private void moveEffectFocus(int dx, int dy) {
@@ -1532,6 +1580,10 @@ final class TrkrView extends PanelView {
             if (!mixerFieldEnabled(mixFieldFocus)) return;
             int field = mixField(mixFieldFocus);
             if (mixFieldCycles(field)) amount = dx - dy;
+            if (cuePage()) {
+                setCueField(field, cueFieldValue(field) + amount);
+                return;
+            }
             if (xyProcessorPage()) {
                 int value = pattern.fxZoneParam(field);
                 pattern.setFxZoneParam(field, value + amount * FxZones.PARAMS[field].step);
@@ -1595,7 +1647,7 @@ final class TrkrView extends PanelView {
                 if (x >= DECK_LEFT && x < DECK_RIGHT) {
                     touchMixerFocus(MIX_PAGES_FOCUS, 0);
                     if (mixView == XY_TAB) xyPage = columnAt(x, FxZones.COUNT);
-                    else effectBus = columnAt(x, MixEffects.NAMES.length);
+                    else effectPage = columnAt(x, EFFECT_PAGES.length);
                     invalidate();
                 }
             } else if (!highPassPage()) {
@@ -1604,6 +1656,15 @@ final class TrkrView extends PanelView {
                 int field = mixField(index);
                 if (!mixFieldCycles(field)) return;
                 touchMixerFocus(MIX_FIELDS_FOCUS, index);
+                if (cuePage()) {
+                    TonePages.Parameter parameter = CueEffects.FIELDS[field];
+                    owner.dialog().setTitle(parameter.label)
+                        .setSingleChoiceItems(parameter.choices, cueFieldValue(field), (dialog, choice) -> {
+                            setCueField(field, choice);
+                            dialog.dismiss();
+                        }).show();
+                    return;
+                }
                 Pattern pattern = owner.pattern;
                 if (xyProcessorPage()) {
                     TonePages.Parameter parameter = FxZones.PARAMS[field];
@@ -1648,9 +1709,9 @@ final class TrkrView extends PanelView {
                     if (index < 0) return false;
                     int field = mixField(index);
                     boolean zone = xyProcessorPage();
-                    if (mixFieldCycles(field) || (!zone && !effectEnabled(owner.pattern, field))) return false;
+                    if (mixFieldCycles(field) || (!zone && !cuePage() && !effectEnabled(owner.pattern, field))) return false;
                     touchMixerFocus(MIX_FIELDS_FOCUS, index);
-                    mixControl = zone ? MIX_ZONE : MIX_EFFECT;
+                    mixControl = cuePage() ? MIX_CUE : zone ? MIX_ZONE : MIX_EFFECT;
                     mixTarget = field;
                     mixGroup = index % EFFECT_COLUMNS;
                 } else {
@@ -1716,6 +1777,15 @@ final class TrkrView extends PanelView {
             }
             return;
         }
+        if (mixControl == MIX_CUE) {
+            float fraction = (x - (DECK_LEFT + EFFECT_TRACK_INSET + mixGroup * EFFECT_COLUMN_STRIDE)) / EFFECT_TRACK_WIDTH;
+            int value = CueEffects.FIELDS[mixTarget].sliderValue(fraction);
+            if (owner.setCueValue(cueSlot, mixTarget, value)) {
+                mixDirty = true;
+                invalidate();
+            }
+            return;
+        }
         if (mixControl == MIX_SEND) {
             int value = Math.round(x - (40 + mixGroup * MIX_STRIDE));
             value = Math.max(0, Math.min(100, value));
@@ -1754,6 +1824,7 @@ final class TrkrView extends PanelView {
         mixPointer = -1;
         if (mixDirty) {
             if (mixControl == MIX_HIGH_PASS) owner.saveOutputHighPass(highPassProfile);
+            else if (mixControl == MIX_CUE) owner.saveCue(cueSlot);
             else owner.saveWorkspace();
         }
         mixDirty = false;
@@ -1863,8 +1934,8 @@ final class TrkrView extends PanelView {
                 editFieldX(fields.length), editFieldY(fields.length), EDIT_FIELD_WIDTH, 54, COLORS[g]);
             if (!owner.editingLocks()) {
                 int index = fields.length + 1;
-                deckAction(c, "Sensitivity " + owner.transientSensitivity(g) + "%", editFieldX(index),
-                    editFieldY(index), EDIT_FIELD_WIDTH, 54, false, TEXT);
+                inlineField(c, "Sensitivity", editFieldX(index), editFieldY(index), EDIT_FIELD_WIDTH, 54,
+                    0, 100, owner.transientSensitivity(g), n -> n + "%");
             }
         }
     }
@@ -1974,6 +2045,7 @@ final class TrkrView extends PanelView {
             footer(c, FOOT_RIGHT, "Clear", false);
         } else {
             footer(c, FOOT_LEFT, "Reset", false);
+            footer(c, FOOT_MIDDLE, "MIDI learn", false);
             if (owner.envelopeMode() != 3) footer(c, FOOT_RIGHT, "Save", false);
         }
     }
@@ -2215,7 +2287,7 @@ final class TrkrView extends PanelView {
         capturePointer = -1;
         count = 0;
         if (capturePlane == 3 && !editOnTap) owner.openBurst(path[0]);
-        else owner.chooseCellValue(capturePlane, path[0], captureGroup);
+        else owner.editCellValue(capturePlane, path[0], captureGroup);
         invalidate();
     }
 
@@ -2279,7 +2351,8 @@ final class TrkrView extends PanelView {
             holdConsumed = true;
             invalidate();
         }
-        if (!upper && (touchTempo(event) || touchSoundBrowser(event) || touchEnvelope(event) || touchMixer(event))) return true;
+        if (!upper && (touchInlineNumber(event, this::inlineNumberAt) || touchTempo(event) || touchSoundBrowser(event)
+                || touchEnvelope(event) || touchMixer(event))) return true;
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) holdConsumed = false;
         if (holdConsumed) return true;
@@ -2433,7 +2506,17 @@ final class TrkrView extends PanelView {
         } else if (owner.soundBrowser != null) {
             tapBrowserFooter(slot, owner.soundBrowser);
         } else if (owner.page == TrkrActivity.EDIT) {
-            tapEditAction(slot);
+            if (slot == FOOT_MIDDLE && !owner.editingLocks()) owner.midiMap.learnFocused();
+            else tapEditAction(slot);
+        } else if (owner.page == TrkrActivity.MIXER) {
+            if (slot == FOOT_LEFT) owner.recording.open();
+            else if (slot == FOOT_MIDDLE) owner.song.toggleResample();
+            else if (slot == FOOT_RIGHT) owner.midiMap.open();
+        } else if ((slot == FOOT_LEFT || slot == FOOT_MIDDLE)
+                && (owner.page == TrkrActivity.PROJECT && owner.song.arrangement()
+                    || owner.page == TrkrActivity.TIMING && owner.song.active())) {
+            if (slot == FOOT_LEFT) owner.recording.open();
+            else owner.song.toggleResample();
         } else if (owner.page == TrkrActivity.HEAD) {
             if (slot == FOOT_AUDITION) owner.audio.playPad(owner.group);
             else if (slot == FOOT_LEFT) owner.audio.rewind();
@@ -2482,6 +2565,103 @@ final class TrkrView extends PanelView {
         owner.edited();
     }
 
+    private static boolean numericTableCell(Pattern pattern, int plane, int head) {
+        return plane == 1 || plane == 2 || (plane == 0 && !pattern.slices(head) && pattern.group(head, 4) != 2);
+    }
+
+    private static boolean numberAt(float x, float y, int left, int top, int width, int height) {
+        return x >= left && x < left + width && y >= top && y < top + height;
+    }
+
+    private InlineNumber inlineNumberAt(float x, float y) {
+        if (owner.song.active() || owner.soundBrowser != null) return null;
+        Pattern pattern = owner.pattern;
+        int page = owner.page, head = owner.group, plane = owner.plane;
+        if (page == TrkrActivity.TABLE) {
+            int width = columnWidth(3), valueWidth = columnX(2, 3) - DECK_LEFT - 6;
+            int euclid = columnX(TABLE_EUCLID, 3);
+            int cell = owner.cell;
+            if (numericTableCell(pattern, plane, head) && numberAt(x, y, DECK_LEFT, FIRST_ROW, valueWidth, ROW_HEIGHT))
+                return new InlineNumber(DECK_LEFT, FIRST_ROW, valueWidth, 0, plane == 2 ? 100 : 127,
+                    pattern.value(plane, cell), next -> {
+                        if (owner.pattern != pattern || owner.page != page || owner.plane != plane || owner.cell != cell) return;
+                        pattern.set(plane, cell, next);
+                        owner.edited();
+                    });
+            if (numberAt(x, y, euclid, TABLE_PARAM_Y, width, ROW_HEIGHT)) {
+                int limit = plane == 0 ? pattern.rhythmSize(head) : Pattern.CELLS;
+                int start = plane == 0 ? Math.min(limit, pattern.rhythmPulses) : pattern.pulses;
+                return new InlineNumber(euclid, TABLE_PARAM_Y, width, 0, limit, start, next -> {
+                    if (owner.pattern != pattern || owner.page != page || owner.plane != plane || owner.group != head) return;
+                    if (plane == 0) pattern.rhythmPulses = Math.min(next, pattern.rhythmSize(head));
+                    else pattern.pulses = next;
+                    owner.edited();
+                });
+            }
+            boolean density = numberAt(x, y, DECK_LEFT, TABLE_PARAM_Y, width, ROW_HEIGHT);
+            if (plane == 0 && (density || numberAt(x, y, DECK_LEFT, TABLE_BIAS_Y, width, ROW_HEIGHT))) {
+                return new InlineNumber(DECK_LEFT, density ? TABLE_PARAM_Y : TABLE_BIAS_Y, width, 0, 100,
+                    density ? pattern.density : pattern.bias, next -> {
+                        if (owner.pattern != pattern || owner.page != page || owner.plane != plane) return;
+                        if (density) pattern.density = next;
+                        else pattern.bias = next;
+                        owner.edited();
+                    });
+            }
+        } else if (page == TrkrActivity.ENGINE) {
+            int model = pattern.group(head, 0), width = columnWidth(Pattern.usesRegions(model) ? 3 : 2);
+            if (!pattern.slices(head) && numberAt(x, y, DECK_LEFT, FOURTH_ROW, width, ROW_HEIGHT))
+                return new InlineNumber(DECK_LEFT, FOURTH_ROW, width, -1, 127, pattern.voice(head, model, VoicePatch.NOTE), next -> {
+                    if (owner.pattern != pattern || owner.group != head || owner.page != page || pattern.group(head, 0) != model) return;
+                    pattern.setVoice(head, model, VoicePatch.NOTE, next);
+                    owner.edited();
+                });
+            int left = columnX(2, 3);
+            if (owner.usesHeadMap(head) && !owner.fileSlices(head) && numberAt(x, y, left, ENGINE_COUNT_Y, columnWidth(3), ROW_HEIGHT))
+                return new InlineNumber(left, ENGINE_COUNT_Y, columnWidth(3), 2, 16, pattern.group(head, 5), next -> {
+                    if (owner.pattern != pattern || owner.group != head || owner.page != page || !owner.usesHeadMap(head)
+                            || owner.fileSlices(head)) return;
+                    pattern.setGroup(head, 5, next);
+                    owner.edited();
+                });
+        } else if (page == TrkrActivity.EDIT && owner.envelopeMode() == 2) {
+            int[] fields = owner.envelopeFields();
+            int i = fields.length + 1, left = editFieldX(i), top = editFieldY(i);
+            if (canTuneTransients(fields) && numberAt(x, y, left, top, EDIT_FIELD_WIDTH, 54))
+                return new InlineNumber(left, top, EDIT_FIELD_WIDTH, 0, 100, owner.transientSensitivity(head), next -> {
+                    if (owner.pattern == pattern && owner.group == head && owner.page == page
+                            && owner.envelopeMode() == 2 && canTuneTransients(owner.envelopeFields()))
+                        owner.setTransientSensitivity(head, next);
+                });
+        } else if (page == TrkrActivity.TIMING && owner.timingWarps) {
+            return warpNumberAt(x, y);
+        }
+        return null;
+    }
+
+    private InlineNumber warpNumberAt(float x, float y) {
+        SongDesk desk = owner.song;
+        SongWarps shape = desk.library.warpDraft;
+        int pass = desk.warpPass, type = shape.value(pass, SongWarps.TYPE);
+        int column = columnAt(x, 4), left = columnX(column, 4), width = columnWidth(4), top, field;
+        if (x < DECK_LEFT || x >= DECK_RIGHT) return null;
+        if (column > 0 && numberAt(x, y, left, WARP_FIELD_Y, width, ROW_HEIGHT)) {
+            field = WARP_FIELDS[column];
+            top = WARP_FIELD_Y;
+        } else if (type != SongWarps.BYPASS && numberAt(x, y, left, WARP_DETAIL_Y, width, ROW_HEIGHT)) {
+            if (column == 0) field = SongWarps.REPEAT;
+            else if (column == 1) field = type == SongWarps.CURVE ? SongWarps.SHAPE : SongWarps.GRID;
+            else if (column == 2 && type == SongWarps.EUCLID) field = SongWarps.PULSES;
+            else return null;
+            top = WARP_DETAIL_Y;
+        } else return null;
+        return new InlineNumber(left, top, width, shape.min(pass, field), shape.max(pass, field),
+            shape.value(pass, field), next -> {
+                if (owner.page == TrkrActivity.TIMING && owner.timingWarps && desk.warpPass == pass)
+                    desk.updateWarpField(shape, pass, field, next);
+            });
+    }
+
     private void tapTable(float x, float y) {
         Pattern p = owner.pattern;
         int plane = owner.plane, column = columnAt(x, 3);
@@ -2494,14 +2674,9 @@ final class TrkrView extends PanelView {
             if (!pitch) owner.fill(column == TABLE_EUCLID, column == TABLE_RANDOM);
             else if (column != TABLE_VALUES) owner.rhythmFill(column == TABLE_EUCLID);
             else if (p.slices(owner.group)) owner.chooseCellSlice(owner.cell, owner.group);
-            else owner.choosePitchTable();
-        } else if (rowAt(y, TABLE_PARAM_Y)) {
-            if (column == TABLE_EUCLID) {
-                if (pitch) owner.chooseRhythmPulses();
-                else owner.choosePulses();
-            } else if (pitch && column == TABLE_RANDOM) owner.chooseDensity();
-        } else if (pitch && column == TABLE_RANDOM && rowAt(y, TABLE_BIAS_Y)) {
-            owner.chooseBias();
+            else owner.choosePitchTable(true);
+        } else if (pitch && column == TABLE_VALUES && rowAt(y, TABLE_PARAM_Y) && !p.slices(owner.group)) {
+            owner.choosePitchTable(false);
         } else if (pitch && x < columnX(TABLE_VALUES, 3) - 6 && rowAt(y, TABLE_SCOPE_Y)) {
             p.pathScope = !p.pathScope;
             owner.edited();
@@ -2529,11 +2704,7 @@ final class TrkrView extends PanelView {
             else owner.editSlices();
             return;
         } else if (rowAt(y, FOURTH_ROW)) {
-            if (column == 0 && !p.slices(g)) owner.chooseVoiceField(VoicePatch.NOTE);
-            else if (column == 2 && owner.usesHeadMap(g)) owner.toggleFileSlices();
-            return;
-        } else if (rowAt(y, ENGINE_COUNT_Y) && column == 2 && owner.usesHeadMap(g) && !owner.fileSlices(g)) {
-            owner.chooseEqualSliceCount();
+            if (column == 2 && owner.usesHeadMap(g)) owner.toggleFileSlices();
             return;
         } else return;
         owner.edited();
@@ -2632,12 +2803,6 @@ final class TrkrView extends PanelView {
         } else if (y >= EDIT_PAGE_TOP && y < EDIT_PAGE_BOTTOM && owner.activeTonePages() != null) {
             if (x < DECK_LEFT + EDIT_PAGE_ARROW) owner.changeEnginePage(-1);
             else if (x >= DECK_RIGHT - EDIT_PAGE_ARROW) owner.changeEnginePage(1);
-        } else if (owner.envelopeMode() == 2) {
-            int[] fields = owner.envelopeFields();
-            int index = fields.length + 1;
-            int left = editFieldX(index), top = editFieldY(index);
-            if (x >= left && x < left + EDIT_FIELD_WIDTH && y >= top && y < top + 54 && canTuneTransients(fields))
-                owner.chooseTransientSensitivity();
         }
     }
 

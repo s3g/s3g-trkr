@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>WAVESETS · s3g TRKR manual</title>
+    <meta name="description" content="WAVESETS settings, examples and parameter reference for s3g TRKR.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g TRKR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="sequence.html">Sequencing</a>
+        <a href="sound.html" aria-current="location">Sound</a>
+        <a href="mix.html">Mix</a>
+        <a href="midi.html">MIDI</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-trkr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <p class="reference-parent"><a href="sound.html#engine-guides">Engine guides</a></p>
+        <h1>WAVESETS</h1>
+        <p class="lead">Wavesets finds waveform cycles and plays them as repeating groups. Use a nearly periodic source for stable pitching, or a complex recording for changing timbres. In Note mode the grid pitches the extracted cycles. In Slice mode each hit picks the source region.</p>
+        <h2 id="starting-sound">Starting sound</h2>
+        <p>Load a voiced or pitched WAV and begin with <strong>GROUP → 2</strong>, <strong>REPEATS → 4</strong>, <strong>ORDER → FORWARD</strong> and <strong>PROCESS → REPEAT</strong>. Switch <strong>ADVANCE</strong> to <strong>HOLD</strong> to isolate one group. Set <strong>DETAIL</strong> to a lower cutoff if a bright recording gives too many crossings, then try <strong>HARMONIC</strong> with modest <strong>DEPTH</strong>.</p>
+        <h2 id="parameter-pages">Parameter pages</h2>
+        <h3 id="cycles">CYCLES</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>GROUP</td><td>1 – 32</td><td>Number of detected cycles in each group.</td></tr>
+            <tr><td>REPEATS</td><td>1 – 16</td><td>How many times a group is repeated.</td></tr>
+            <tr><td>STRIDE</td><td>1 – 16</td><td>Step multiplier in units of group size. Hold keeps the group and hides Stride.</td></tr>
+            <tr><td>ORDER</td><td>FORWARD / REVERSE / PALINDROME / SHUFFLE</td><td>Order of cycles through the group.</td></tr>
+            <tr><td>ADVANCE</td><td>STRETCH / PRESERVE / HOLD</td><td>Stretch advances one stride after a group’s repeats. Preserve multiplies the advance by Repeats. Hold stays on the current group.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="process">PROCESS</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Process</th><th scope="col">Operation</th></tr></thead>
+          <tbody>
+            <tr><td>REPEAT</td><td>Keep the original detected cycles.</td></tr>
+            <tr><td>OMIT</td><td>Drop or attenuate some cycles. Depth sets both probability and severity.</td></tr>
+            <tr><td>REPLACE</td><td>Blend each cycle toward the strongest cycle in the active field.</td></tr>
+            <tr><td>ENVELOPE</td><td>Apply a Hann contour inside each cycle.</td></tr>
+            <tr><td>MULTIPLY</td><td>Read additional copies within a cycle to strengthen upper harmonics.</td></tr>
+            <tr><td>INTERPOLATE</td><td>Blend toward the next source cycle on successive repeats.</td></tr>
+            <tr><td>FRACTAL</td><td>Layer copies at octave spacings.</td></tr>
+            <tr><td>HARMONIC</td><td>Layer copies at consecutive integer frequency multiples.</td></tr>
+            <tr><td>GROUP REVERSE</td><td>Reverse cycle order and the direction of each cycle in the group.</td></tr>
+            <tr><td>CYCLE REVERSE</td><td>Reverse the waveform within each cycle while keeping group order.</td></tr>
+          </tbody>
+        </table></div>
+
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>PROCESS</td><td>REPEAT / OMIT / REPLACE / ENVELOPE / MULTIPLY / INTERPOLATE / FRACTAL / HARMONIC / GROUP REVERSE / CYCLE REVERSE</td><td>Selects the transformation applied to the detected cycles or group. Repeat plays the source cycles.</td></tr>
+            <tr><td>DEPTH</td><td>0–100%</td><td>Sets the extent of the selected transformation. Hidden for Repeat.</td></tr>
+            <tr><td>SEAM</td><td>0–100%</td><td>Softens cycle junctions.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="source">SOURCE</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>POSITION</td><td>0–100%</td><td>Moves the starting point within the source.</td></tr>
+            <tr><td>FIELD</td><td>2–100%</td><td>Sets the width of the active region.</td></tr>
+            <tr><td>SPEED</td><td>0.05–4×</td><td>Playback ratio for the extracted cycles.</td></tr>
+            <tr><td>DETAIL</td><td>RAW / 8 KHZ / 4 KHZ / 1 KHZ / 250 HZ</td><td>Selects the filtering used to find crossings. Raw uses the original waveform, lower settings favor broader cycles.</td></tr>
+          </tbody>
+        </table></div>
+        <nav class="chapter-nav" aria-label="More references">
+          <a href="sound.html#engine-guides">← Engine guides</a>
+          <a href="engine-weave.html">Weave →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul><li><a href="#starting-sound">Starting sound</a></li><li><a href="#parameter-pages">Parameter pages</a><ul><li><a class="toc-sub" href="#cycles">CYCLES</a></li><li><a class="toc-sub" href="#process">PROCESS</a></li><li><a class="toc-sub" href="#source">SOURCE</a></li></ul></li></ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

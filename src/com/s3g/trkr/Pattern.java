@@ -89,10 +89,21 @@ final class Pattern {
         "B05", "B06", "B07", "B08", "GLT"};
     static final int GLITCH_FX = Burst.FIRST_FX + Burst.SLOTS;
     static final String[] NOTES = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
-    static final String[] SCALES = {"MINOR", "MAJOR", "PENTA"};
-    private static final int[][] SCALE = {
-        {0, 2, 3, 5, 7, 10}, {0, 2, 4, 5, 7, 9}, {0, 3, 5, 7, 10}
+    static final String[] SCALES = {
+        "MINOR", "MAJOR", "MINOR PENTATONIC", "CHROMATIC", "MAJOR PENTATONIC",
+        "DORIAN", "PHRYGIAN", "LYDIAN", "MIXOLYDIAN", "LOCRIAN",
+        "HARMONIC MINOR", "MELODIC MINOR", "WHOLE TONE", "BLUES"
     };
+    private static final int[][] SCALE_INTERVALS = {
+        {0, 2, 3, 5, 7, 8, 10}, {0, 2, 4, 5, 7, 9, 11}, {0, 3, 5, 7, 10},
+        {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}, {0, 2, 4, 7, 9},
+        {0, 2, 3, 5, 7, 9, 10}, {0, 1, 3, 5, 7, 8, 10}, {0, 2, 4, 6, 7, 9, 11},
+        {0, 2, 4, 5, 7, 9, 10}, {0, 1, 3, 5, 6, 8, 10},
+        {0, 2, 3, 5, 7, 8, 11}, {0, 2, 3, 5, 7, 9, 11}, {0, 2, 4, 6, 8, 10},
+        {0, 3, 5, 6, 7, 10}
+    };
+    private static final int[][][] SCALE_PITCHES = scalePitches();
+    enum PitchOrder { ASCENDING, DESCENDING, SHUFFLE }
     private static final int[] MAX = {127, 127, 100, FX.length - 1};
     private static final int[] DEFAULT_PAN = {0, 8, 26, -24};
     private static final int[] KIT_RANGES = {GROUP_BASE, HEAD_BASE, VOICE_BASE, STRAIGHT,
@@ -935,6 +946,55 @@ final class Pattern {
         return mode == SLICE_MODE ? "SLICE" : mode == 1 ? "SPEED" : mode == 2 ? "RHYTHM" : "PITCH";
     }
 
+    private static int[][][] scalePitches() {
+        int[][][] pitches = new int[SCALE_INTERVALS.length][NOTES.length][];
+        for (int scale = 0; scale < pitches.length; ++scale) {
+            for (int root = 0; root < NOTES.length; ++root) {
+                int[] notes = new int[128];
+                int count = 0;
+                for (int note = 0; note < notes.length; ++note) {
+                    if (Arrays.binarySearch(SCALE_INTERVALS[scale], Math.floorMod(note - root, 12)) >= 0)
+                        notes[count++] = note;
+                }
+                pitches[scale][root] = Arrays.copyOf(notes, count);
+            }
+        }
+        return pitches;
+    }
+
+    int stepPitch(int note, int degrees) {
+        if (degrees == 0) return note;
+        int[] pitches = SCALE_PITCHES[scale][root];
+        int index = Arrays.binarySearch(pitches, note);
+        if (index < 0) {
+            index = -index - 1;
+            if (degrees > 0) --index;
+        }
+        return pitches[Math.max(0, Math.min(pitches.length - 1, index + degrees))];
+    }
+
+    void fillPitches(int group, int octave, int octaves, PitchOrder order, Random random) {
+        int start = 12 * (octave + 1) + root;
+        int[] scale = SCALE_PITCHES[this.scale][root];
+        int first = Arrays.binarySearch(scale, start);
+        int end = Arrays.binarySearch(scale, start + 12 * octaves);
+        if (end < 0) end = -end - 1;
+        int[] notes = Arrays.copyOfRange(scale, first, end);
+        int position = 0;
+        for (int cell : rhythmOrder(group)) {
+            if (locked(0, cell)) continue;
+            if (order == PitchOrder.SHUFFLE) {
+                int pick = position + random.nextInt(notes.length - position);
+                int note = notes[pick];
+                notes[pick] = notes[position];
+                notes[position] = note;
+            }
+            int index = order == PitchOrder.DESCENDING ? notes.length - 1 - position : position;
+            set(0, cell, notes[index]);
+            position = (position + 1) % notes.length;
+        }
+    }
+
     private int[] rhythmOrder(int group) {
         int[] order = new int[CELLS];
         if (!pathScope) {
@@ -1066,14 +1126,11 @@ final class Pattern {
         for (int i = 0; i < count; i++) {
             int c = order[i];
             if (locked(p, c)) continue;
-            int degree = random == null ? (c % COLS) + (c / COLS) * SCALE[scale].length : random.nextInt(18);
+            // Keep existing non-pitch default accents, including the original pentatonic stride.
+            int degree = random == null ? (c % COLS) + (c / COLS) * (scale == 2 ? 5 : 6) : random.nextInt(18);
             boolean accent = euclid ? (i * n) % count < n : degree % 3 == 0;
             switch (p) {
-                case 0:
-                    int[] notes = SCALE[scale];
-                    set(p, c, 36 + root + notes[(degree % notes.length)]
-                        + 12 * ((degree / notes.length) % 3) + (euclid && accent ? 12 : 0));
-                    break;
+                case 0: break;
                 case 1: set(p, c, accent ? 116 : 66); break;
                 case 2: set(p, c, accent ? 100 : euclid ? 0 : 60); break;
                 default: set(p, c, accent ? 2 : random != null && degree % 5 == 0 ? 1 : 0);
@@ -1090,7 +1147,10 @@ final class Pattern {
     }
 
     String valueLabel(int p, int c, int g) {
-        int v = value(p, c);
+        return valueLabel(p, c, g, value(p, c));
+    }
+
+    String valueLabel(int p, int c, int g, int v) {
         switch (p) {
             case 0:
                 if (slices(g)) return sliceLabel(slice(g, c));

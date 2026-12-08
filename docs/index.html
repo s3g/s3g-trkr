@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>s3g TRKR manual</title>
+    <meta name="description" content="Illustrated s3g TRKR manual for AYN Thor. Install the APK and draw a first pattern.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g TRKR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html" aria-current="page">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="sequence.html">Sequencing</a>
+        <a href="sound.html">Sound</a>
+        <a href="mix.html">Mix</a>
+        <a href="midi.html">MIDI</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-trkr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <h1 class="home-title">s3g TRKR</h1>
+        <hr class="home-title-rule">
+        <p class="lead">s3g TRKR is a percussion sequencer for the AYN Thor. Draw paths through a grid of values and run four groups of playheads at independent rates. Play onboard synths and samples, sequence MIDI gear, and record the stereo mix.</p>
+        <figure class="screen">
+          <a class="figure-link" href="images/cover.webp">
+            <img src="images/cover.webp" width="1580" height="540" alt="TRKR on AYN Thor with four paths in the upper Pitch grid and four mixer strips below." decoding="async">
+          </a>
+          <figcaption>The Pitch grid and four head strips on the AYN Thor.</figcaption>
+        </figure>
+
+        <h2 id="install">Install</h2>
+        <ol>
+        <li>Download an APK from the repository’s <a href="https://github.com/s3g/s3g-trkr/releases">GitHub releases</a>.</li>
+        <li>Open the file on the device and follow Android’s install prompts.</li>
+        <li>Launch <strong>s3g TRKR</strong>. The Thor uses its upper display for the grid and its lower display for controls. Single-screen devices show the two views side by side.</li>
+        </ol>
+        <p>TRKR targets 64-bit ARM and requires Android 8.0 or later. Some pages in this manual show features from the development build. Check the notes for the APK you install.</p>
+        <p>For a USB install, enable USB debugging and approve the computer on the device. From the folder with the download, replace <code>downloaded-file.apk</code> with the actual filename.</p>
+        <pre><code class="language-sh">adb install -r downloaded-file.apk
+        </code></pre>
+        <p><a href="https://developer.android.com/tools/releases/platform-tools">Android SDK Platform-Tools</a></p>
+        <p>If Android reports a signing mismatch, save a <a href="projects.html#song-files-and-pattern-packs">project backup</a> from the existing installation before replacing it.</p>
+        <h2 id="first-pattern">First pattern</h2>
+        <ol>
+        <li>Open <strong>HEAD</strong>, choose <strong>RHYTHM</strong> on the upper screen and press <strong>A</strong>. Drag a short path through the grid and lift your finger.</li>
+        <li>Press <strong>Start</strong> or tap <strong>PLAY</strong>. Press <strong>B</strong> and draw a second path. Try a different path length or <strong>RATE</strong>.</li>
+        <li>Choose <strong>VELOCITY</strong>, <strong>CHANCE</strong> or <strong>FX</strong> on the upper screen and draw a path for the same letter. At every rhythm hit the corresponding heads supply their current values.</li>
+        <li>Tap <strong>PROJECT → PATTERNS → SAVE PATTERN</strong> to store the grid and sound setup. Use <strong>PROJECT → SONG</strong> to arrange saved patterns.</li>
+        </ol>
+        <h2 id="manual">Manual</h2>
+        <dl class="section-links">
+          <div><dt><a href="interface.html">Interface</a></dt><dd>Displays, controller map, and buffered chop controls.</dd></div>
+          <div><dt><a href="sequence.html">Sequencing</a></dt><dd>Paths, table edits, collision sounds, locks and timing.</dd></div>
+          <div><dt><a href="sound.html">Sound</a></dt><dd>Engine presets, envelopes, WAV loading and slices.</dd></div>
+          <div><dt><a href="mix.html">Mix</a></dt><dd>Signal flow, XY FX, returns, meters and audio output.</dd></div>
+          <div><dt><a href="midi.html">MIDI</a></dt><dd>External note output and CC mapping.</dd></div>
+          <div><dt><a href="projects.html">Projects</a></dt><dd>Patterns, kits, song rows, WAV recording and file sharing.</dd></div>
+        </dl>
+        <nav class="chapter-nav" aria-label="Adjacent chapters">
+          <span></span>
+          <a href="interface.html" rel="next">Interface →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul><li><a href="#install">Install</a></li><li><a href="#first-pattern">First pattern</a></li><li><a href="#manual">Manual</a></li></ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

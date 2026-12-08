@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CUT-UPS · s3g TRKR manual</title>
+    <meta name="description" content="CUT-UPS settings, examples and parameter reference for s3g TRKR.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g TRKR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="sequence.html">Sequencing</a>
+        <a href="sound.html" aria-current="location">Sound</a>
+        <a href="mix.html">Mix</a>
+        <a href="midi.html">MIDI</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-trkr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <p class="reference-parent"><a href="sound.html#engine-guides">Engine guides</a></p>
+        <h1>CUT-UPS</h1>
+        <p class="lead">Cut-ups reorders short regions of a WAV. Each hit can advance the region path, or a single note can launch a timed phrase. This makes a break’s internal order independent of the steps that trigger it.</p>
+        <h2 id="starting-pattern">Starting pattern</h2>
+        <p>Load a break, choose <strong>WAV CUES</strong> or <strong>TRANSIENTS</strong> in Source, and try <strong>TEMPO</strong> with <strong>DIVISION</strong> at <strong>1/16</strong>. Start with <strong>ORDER → FORWARD</strong>, then use <strong>SHUFFLE</strong> to move through disjoint hits. Shorten <strong>CUT GATE</strong> for space between cuts, or lift <strong>JOIN</strong> to soften the seams. Leave the note’s amp gate long enough to hear the phrase.</p>
+        <figure class="screen-narrow">
+          <a class="figure-link" href="images/reference/cutups-source.webp">
+            <img src="images/reference/cutups-source.webp" width="1240" height="1080" alt="Cut-ups Source page showing a WAV-cue map and read-only markers." loading="lazy" decoding="async">
+          </a>
+          <figcaption>Source shows the active region count alongside the source window and playback speed.</figcaption>
+        </figure>
+
+        <h2 id="parameter-pages">Parameter pages</h2>
+        <h3 id="clock">CLOCK</h3>
+        <p>Division appears with Tempo. Rate appears with Free. Time Variation, Cut Gate and Poly Path are available with the two phrase clocks.</p>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>CLOCK</td><td>HIT / FREE / TEMPO</td><td>Hit advances on incoming strikes. Free and Tempo start an internal phrase clock.</td></tr>
+            <tr><td>DIVISION</td><td>1/4 / 1/8 / 1/8T / 1/16 / 1/16T / 1/32</td><td>Note division for the Tempo clock.</td></tr>
+            <tr><td>RATE</td><td>0.25–64 Hz</td><td>Event rate of the Free clock.</td></tr>
+            <tr><td>TIME VARIATION</td><td>0–100%</td><td>Varies the time between phrase cuts.</td></tr>
+            <tr><td>CUT GATE</td><td>5–100%</td><td>Sets the sounding fraction of each internal event interval.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="path">PATH</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>ORDER</td><td>FORWARD / REVERSE / PALINDROME / RANDOM / WALK / SHUFFLE</td><td>Chooses a region traversal: forward, reverse, palindrome, random draw, random walk or shuffled order.</td></tr>
+            <tr><td>REPEAT</td><td>1 – 16</td><td>Plays a region more than once before advancing.</td></tr>
+            <tr><td>POLY PATH</td><td>TOGETHER / STAGGER / ROTATE / RANDOM</td><td>Offsets overlapping phrase voices within the head’s WAV. Together starts them from the same path position.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="reader">READER</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>REVERSE</td><td>0–100%</td><td>Chance of playing an individual region backwards.</td></tr>
+            <tr><td>PITCH VAR</td><td>0–24 st</td><td>Range of random pitch deviations per region.</td></tr>
+            <tr><td>LEVEL VAR</td><td>0–100%</td><td>Variation in the level of individual cuts.</td></tr>
+            <tr><td>JOIN</td><td>0–100 ms</td><td>Crossfade time at region joins.</td></tr>
+          </tbody>
+        </table></div>
+
+        <h3 id="source">SOURCE</h3>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">Values</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td>MAP</td><td>HEAD MAP / EQUAL / TRANSIENTS / WAV CUES / AUTO</td><td>Chooses the region source. The same Head Map, Equal, Transients, WAV Cues and Auto choices are available as in Slice.</td></tr>
+            <tr><td>REGIONS</td><td>1 – 64</td><td>Number of equal regions, or the count shown by the active map.</td></tr>
+            <tr><td>POSITION</td><td>0–100%</td><td>Places the source window.</td></tr>
+            <tr><td>FIELD</td><td>2–100%</td><td>Sets the window width.</td></tr>
+            <tr><td>SPEED</td><td>0.05–4×</td><td>Base playback speed for each region.</td></tr>
+          </tbody>
+        </table></div>
+        <nav class="chapter-nav" aria-label="More references">
+          <a href="sound.html#engine-guides">← Engine guides</a>
+          <a href="engine-grains.html">Grains →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul><li><a href="#starting-pattern">Starting pattern</a></li><li><a href="#parameter-pages">Parameter pages</a><ul><li><a class="toc-sub" href="#clock">CLOCK</a></li><li><a class="toc-sub" href="#path">PATH</a></li><li><a class="toc-sub" href="#reader">READER</a></li><li><a class="toc-sub" href="#source">SOURCE</a></li></ul></li></ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

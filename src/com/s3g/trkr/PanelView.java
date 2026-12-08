@@ -7,11 +7,13 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Typeface;
 import android.text.TextUtils;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.ListPopupWindow;
 import android.widget.ListView;
 import android.widget.PopupWindow;
 import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
 
 /** The drawing and input geometry shared by the deck and the Collision popup. */
 class PanelView extends View {
@@ -34,6 +36,22 @@ class PanelView extends View {
     float scale, x0, y0;
     private ListPopupWindow choicesPopup;
     private Typeface deckMedium;
+    private static final int NUMBER_INSET = 10;
+    private InlineNumber inlineNumber;
+    private int numberPointer = -1, numberValue;
+
+    interface NumberAt { InlineNumber find(float x, float y); }
+
+    static final class InlineNumber {
+        final int x, y, width, min, max, initial;
+        final IntConsumer apply;
+
+        InlineNumber(int x, int y, int width, int min, int max, int initial, IntConsumer apply) {
+            this.x = x; this.y = y; this.width = width;
+            this.min = min; this.max = max; this.initial = initial;
+            this.apply = apply;
+        }
+    }
 
     PanelView(Context context) {
         super(context);
@@ -136,6 +154,56 @@ class PanelView extends View {
         if (focused) fill(c, x, y, width, height, PANEL);
         fill(c, x, y, width, focused ? 2 : 1, focused ? HIT : LINE);
         if (focused && adjusting) fill(c, x, y, 3, height, HIT);
+    }
+
+    final void inlineField(Canvas c, String label, int x, int y, int width, int height,
+                           int min, int max, int value, IntFunction<String> display) {
+        boolean adjusting = inlineNumber != null && inlineNumber.x == x && inlineNumber.y == y;
+        if (adjusting) value = numberValue;
+        controlSurface(c, x, y, width, height, adjusting, adjusting);
+        int track = width - NUMBER_INSET * 2;
+        boolean compact = height < 50;
+        String readout = caps(display.apply(value));
+        if (compact) {
+            text(c, caps(label), x + NUMBER_INSET, y + 16, 12, DIM);
+            paint.setTextSize(13);
+            text(c, readout, x + width - NUMBER_INSET - paint.measureText(readout), y + 16, 13, TEXT);
+        } else {
+            text(c, caps(label), x + NUMBER_INSET, y + 15, 13, DIM);
+            fittedText(c, readout, x + NUMBER_INSET, y + 35, 18, track, TEXT);
+        }
+        slider(c, x + NUMBER_INSET, y + height - 9, track, max > min ? (value - min) / (float) (max - min) : 0f, 0, HIT);
+    }
+
+    final boolean touchInlineNumber(MotionEvent event, NumberAt hit) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            inlineNumber = hit.find((event.getX() - x0) / scale, (event.getY() - y0) / scale);
+            if (inlineNumber == null) return false;
+            numberPointer = event.getPointerId(0);
+        }
+        InlineNumber number = inlineNumber;
+        if (number == null) return false;
+        int pointer = event.findPointerIndex(numberPointer);
+        if (action == MotionEvent.ACTION_CANCEL || pointer < 0) {
+            inlineNumber = null;
+            invalidate();
+            return true;
+        }
+        boolean released = action == MotionEvent.ACTION_UP
+            || action == MotionEvent.ACTION_POINTER_UP && pointer == event.getActionIndex();
+        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE || released) {
+            float x = (event.getX(pointer) - x0) / scale;
+            float t = (x - number.x - NUMBER_INSET) / (number.width - 2 * NUMBER_INSET);
+            numberValue = number.min + Math.round((number.max - number.min) * Math.max(0, Math.min(1, t)));
+            if (released) {
+                inlineNumber = null;
+                if (numberValue != number.initial) number.apply.accept(numberValue);
+                performClick();
+            }
+            invalidate();
+        }
+        return true;
     }
 
     final void fittedText(Canvas c, String label, int x, int y, int size, int available, int ink) {

@@ -5,7 +5,9 @@ of values to make a rhythm, then draw another route for velocity, chance, or
 effects. Four independent head groups can run different path lengths and rates.
 Play with the onboard drum engines, trigger external gear over MIDI, or do both.
 
-![s3g TRKR on the AYN Thor. The upper Rhythm grid shows four overlapping colored paths. The lower screen shows the MIX page with four level and pan strips.](docs/images/thor.png)
+[Read the illustrated manual](docs/index.html)
+
+![s3g TRKR on the AYN Thor. Four colored paths overlap in the Pitch grid, beside the four mixer strips.](docs/images/cover.webp)
 
 ## Install
 
@@ -14,16 +16,17 @@ On the Thor the value grid fills the upper screen and controls sit on the lower
 screen. A single-screen layout puts them side by side.
 
 1. Open **Releases** on this GitHub repository and download the `.apk` under the
-   release's **Assets**. The 0.15.2 APK is named `s3g-trkr-0.15.2.apk`.
+   release's **Assets**.
 2. Open the downloaded APK on the Thor and follow Android's install prompts.
 3. Launch **s3g TRKR**.
 
 For a USB install, enable USB debugging, connect the Thor, and approve the
-computer on the device. Run this from the directory containing the APK.
+computer on the device. From the directory containing the APK, substitute
+its filename in this command.
 [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools)
 
 ```sh
-adb install -r s3g-trkr-0.15.2.apk
+adb install -r downloaded-file.apk
 ```
 
 If Android reports a signing mismatch with an earlier build, export a song
@@ -70,8 +73,8 @@ more than once in the same take.
 
 ## Documentation
 
-- [User guide](docs/guide.md)
-- [USB sharing](docs/guide.md#web-sharing-over-usb)
+- [Manual in Markdown](docs/guide.md)
+- [Wi-Fi and USB sharing](docs/projects.html#web-sharing-over-wi-fi-or-usb)
 - [Build from source and run tests](docs/building.md)
 
 Grid values and titles use IBM Plex Mono.

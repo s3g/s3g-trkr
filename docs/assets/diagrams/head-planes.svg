@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="302" viewBox="0 0 800 302" role="img" aria-labelledby="title desc">
+  <title id="title">Four planes supply a Head A strike</title>
+  <desc id="desc">Rhythm cell B2 supplies a hit at C2. At the same moment Velocity reads D3 at 96, Chance reads A4 at 75 percent and FX reads C1 at B02. The four values combine at the Head A strike.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
+      <path d="M0 0L10 5L0 10z" fill="#222"/>
+    </marker>
+  </defs>
+  <rect width="800" height="302" fill="#fff"/>
+  <g fill="#f4f4f2" stroke="#222" stroke-width="1.5">
+    <rect x="21" y="28" width="171" height="100"/>
+    <rect x="217" y="28" width="171" height="100"/>
+    <rect x="413" y="28" width="171" height="100"/>
+    <rect x="609" y="28" width="170" height="100"/>
+    <rect x="256" y="222" width="288" height="54" fill="#fff"/>
+  </g>
+  <path d="M106 128V175H400M302 128V175M498 128V175M694 128V175H400" fill="none" stroke="#222" stroke-width="1.5"/>
+  <path d="M400 175V222" fill="none" stroke="#222" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <g fill="#222" font-family="Arial, sans-serif" font-size="18" font-weight="700" text-anchor="middle">
+    <text x="106" y="65">RHYTHM</text><text x="302" y="65">VELOCITY</text>
+    <text x="498" y="65">CHANCE</text><text x="694" y="65">FX</text>
+    <text x="400" y="255">HEAD A STRIKE</text>
+  </g>
+  <g fill="#222" font-family="monospace" font-size="16" text-anchor="middle">
+    <text x="106" y="100">B2 · C2 HIT</text><text x="302" y="100">D3 · 96</text>
+    <text x="498" y="100">A4 · 75%</text><text x="694" y="100">C1 · B02</text>
+  </g>
+</svg>
