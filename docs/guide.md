@@ -50,12 +50,14 @@ the stored pitch and **SPEED** displays its playback ratio. All three show
   edit its value. In DRUM mode, holding a cell opens ENGINE. Drag to record a
   path on any page. On other pages, a single tap
   pins the head.
-- **RANDOMIZE** fills to **DENSITY** where locks permit. **BIAS** raises the weight
+- **RANDOMIZE** uses the **DENSITY** and **BIAS** controls beneath it. It fills
+  to **DENSITY** where locks permit. **BIAS** raises the weight
   of every fourth cell above its neighbors without raising the hit count. In
   **SLICE** mode, each unlocked hit also gets a slice from the selected head's
   active map.
-- **EUCLID** spreads **PULSES** through the scope. **TABLE** reads left to
-  right, top to bottom. **PATH** follows the selected trigger head's recorded
+- **EUCLID** spreads the chosen **PULSES** through the scope. **FILL SCOPE**
+  applies to both rhythm fills. **TABLE** reads left to right, top to bottom.
+  **PATH** follows the selected trigger head's recorded
   order and counts a revisited cell once. Both fills preserve locked cells and
   stored pitches. **PITCH FILL** edits pitches while keeping the mask.
 
@@ -98,7 +100,7 @@ the stored pitch and **SPEED** displays its playback ratio. All three show
   96-tick-per-quarter-note grid.
   **REWIND** restores the saved path starts.
 - On **VELOCITY**, **CHANCE**, and **FX**, **RANDOMIZE** generates values and
-  **DEFAULT VALUES** writes the plane's regular fill. **EUCLID** distributes
+  **DEFAULT VALUES** writes the plane's regular fill. **EUCLID** uses **PULSES** to distribute
   accents on Velocity, gates on Chance, or repeats on FX. **LOCK CELL** keeps
   the selected cell from being changed by fills.
 
@@ -223,6 +225,16 @@ band switches the grid to **Custom** and retains the current spacing.
 Dust, Crackle, Static, Click, Cuts, and Data have independent event
 streams per voice. The same pages are available for trig locks and
 Collision sounds. NOISE FULL runs without a WAV.
+
+**LOWFORM** is Thru's six-body synth with a sub foundation, stereo texture,
+and its own filter and drive. **EDIT → LOWFORM** shows Voice, Body, Texture,
+Filter and Transient pages. It also works as a Collision sound.
+
+**MOTION** scans a WAV within a **LOCUS** and **FIELD**. **PATH** chooses how
+the reader travels. **SOUND** adds packet, motor or triggered articulation
+to that path. **EDIT → MOTION** shows the relevant rate, timing, overlap and
+variation controls for the selected modes. In Slice mode, the window follows
+the selected equal region or WAV cue.
 
 **WAVESETS** builds cycle maps at five analysis settings when the WAV loads.
 In **NOTE**, the cell pitches the cycles. In **SLICE**, the cell chooses the
@@ -468,10 +480,57 @@ track the stronger channel at each frequency.
 
 ### Sends and effects
 
-On **MIX**, **LEVELS** keeps the four head faders, pan, mute and solo.
-Drag the three sliders per head on **SENDS** to feed Delay, Reverb and Drum
-Bus. Each send follows the head's level, pan, mute and solo. Echoes and
-reverb tails can continue after the head is muted.
+The **MIX** tabs follow the signal path from left to right.
+**XY FX → LEVELS → SENDS → EFFECTS → METERS**.
+Use the **D-pad** left and right to select a MIX tab. Move down through
+**MASTER** to the faders, sends, or effect tabs and their controls. **Select**
+opens the focused action or enters adjustment for the focused control.
+While adjusting, left and right change a value by one step and up and down
+change it by ten. Controls with named choices move by one choice. Press
+**Select** again to resume navigation. **Start** always plays or pauses.
+**LEVELS** keeps the four head faders, pan, mute and solo.
+**SENDS** has XY, Delay, Reverb and Drum Bus amounts for each head.
+The shared returns follow the head's level, pan, mute and solo. Echoes
+and reverb tails can continue after the head is muted.
+
+Raise the **XY** send for at least one head under **MIX → SENDS**.
+Open **MIX → XY FX** to put the five weighted regions on the upper screen
+and the **RETURN**, **STUTTER**, **SPOOL**, **RERUN**, and **OVERRIDE** pages
+on the lower screen. Switching the lower page keeps the pad available.
+Touch or drag the pointer to mix the regions. It stays where you leave it,
+including when you switch back to **GRID**. Tap **DRY** to return the pointer
+to the dry point.
+The affected signal goes on to the head fader and the regular effect sends.
+
+Use the controls to the right of the pad. Tap **REC** to start a gesture at
+the current pointer, then drag through
+the field. Lift your finger or tap **STOP REC** to start looping the take.
+**PAUSE** holds the pointer in place, and **LOOP** resumes. Touch the field
+to take over by hand, or tap **DRY** to pause and reset the pointer. The loop
+continues when you return to **GRID**. TRKR remembers one take across app
+launches, ready to play. **CLEAR** removes it.
+Tap the direction button to cycle **FWD**, **REV**, and **PALINDROME**.
+Palindrome retraces the gesture from end to start after the forward pass,
+so one round trip takes twice the recorded duration. TRKR remembers the direction.
+
+- **STUTTER** gates a short window and refreshes it after the selected
+  number of repeats.
+- **SPOOL** slows past a stop into reverse, then accelerates back into the
+  live signal.
+- **RERUN** repeats a longer captured phrase and crossfades into the next
+  capture.
+- **OVERRIDE** uses Thru's buffer processor for variable-speed repeats,
+  skips, reverse, stereo spread, crush and errors.
+
+Tap **EDIT** and drag any zone point, including DRY, to reshape its region.
+Select a point on the field or tap its name to adjust its **WEIGHT** slider.
+The lower processor pages apply changes as you adjust them. The field and
+send amounts save with the kit. TRKR remembers the last pointer separately.
+
+**XY FX → RETURN** sets the wet amount for all four heads.
+It scales each head's XY send from dry at 0% to the full send amount at 100%,
+before the head fader and the Delay, Reverb and Drum Bus sends. The kit saves
+the return level. Existing kits open at 100%.
 
 **EFFECTS** edits the shared stereo returns and the output high-pass filter.
 
@@ -695,12 +754,14 @@ On the FX plane, **TABLE** groups **CELL FX**, **BURST**, and **GLITCH**.
 Choose **CELL FX → GLITCH** to assign **GLT** to the selected cell. Each
 successful hit on that FX cell captures the first few milliseconds of
 the head's sound, then repeats the capture as audio. Tap **GLITCH** beside
-**BURST** to open the capture length, repeats, and Repeat, Reverse, or Divide mode. Divide shortens the fragment on each pass.
+**BURST** to open the head's amount, capture length, repeats, and mode in
+one window. Divide shortens the fragment on each pass.
 Glitch starts only when that head's FX path is on **GLT** at the hit.
 The next hit without GLT plays dry. A GLT cell uses full Amount when
 the base is zero. An Amount lock overrides that setting, and a zero
 lock bypasses the effect for the selected pitch-plane cell. The kit
-saves the head's Glitch settings. Pattern locks save per-hit overrides.
+saves the head's Glitch settings. Use **GLITCH LOCKS** in **LOCKS** to set
+per-hit overrides.
 
 Select a cell and tap **TABLE → BURST** on the FX plane to open its Burst editor.
 A steady hold on the upper FX grid opens the editor from HEAD or the FX choices

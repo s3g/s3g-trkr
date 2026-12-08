@@ -6,9 +6,10 @@ import static com.s3g.trkr.VoicePatch.*;
 final class SoundPresets {
     static final int SAMPLE = 3, SLICE = 4, CUT_UPS = 5, TEXTURE = 6, GRAINS = 7, WEAVE = 8, NOISE_ENGINE = 9, WAVESETS = 10, SAMPLE_MODEL = 6;
     static final int FM_FULL_ENGINE = 11, RESON_FULL_ENGINE = 12, TABLE_FULL_ENGINE = 13, NOISE_FULL_ENGINE = 14;
+    static final int LOWFORM_ENGINE = 15, MOTION_ENGINE = 16;
     static final String[] ENGINES = {SYNTH_NAMES[FM], SYNTH_NAMES[RESON], SYNTH_NAMES[TABLE], "SAMPLE", "SLICE",
         "CUT-UPS", "TEXTURE", "GRAINS", "WEAVE", Pattern.MODELS[NOISE_MODEL], "WAVESETS",
-        SYNTH_NAMES[FULL_FM], SYNTH_NAMES[FULL_RESON], SYNTH_NAMES[FULL_TABLE], Pattern.MODELS[FULL_NOISE_MODEL]};
+        SYNTH_NAMES[FULL_FM], SYNTH_NAMES[FULL_RESON], SYNTH_NAMES[FULL_TABLE], Pattern.MODELS[FULL_NOISE_MODEL], "LOWFORM", "MOTION"};
     private static final String[] DRUM_TYPES = {"KICK", "SNARE", "HAT", "METAL", "TOM", "CLAP", "PERC", "MISC"};
     private static final int[] DRUM_MODELS = {0, 1, 2, 3, 4, 5, 3, 5};
     private static final String[] SAMPLE_TYPES = {"ONE-SHOT", "PITCHED", "SPEED"};
@@ -393,6 +394,26 @@ final class SoundPresets {
         preset("Cue Rotor", "Advance in stepped groups", CYCLE_GROUP, 2, CYCLE_STRIDE, 5, CYCLE_POS, 38),
         preset("Cue Fold", "Alternate direction inside a cue", CYCLE_GROUP, 5, CYCLE_ORDER, 2, CYCLE_STRIDE, 4),
         preset("Cue Shards", "Very short groups and a sharp seam", CYCLE_REPEAT, 2, CYCLE_STRIDE, 12, CYCLE_EDGE, 4));
+    private static final Preset[] LOWFORM_PRESETS = {
+        DEFAULT,
+        preset("Swarm", "Seven-voice body over a clean foundation", LowformPatch.BODY, 1, LowformPatch.FIRST + 20, 2600),
+        preset("Acid", "Resonant ladder body with a short filter sweep", LowformPatch.BODY, 2,
+            LowformPatch.FIRST + 20, 900, LowformPatch.FILTER_ENV, 30, LowformPatch.FIRST + 25, 220),
+        preset("Rave", "Folded body with a clean low return", LowformPatch.BODY, 3, LowformPatch.FIRST + 20, 1600),
+        preset("Throat", "Formant body and low foundation", LowformPatch.BODY, 4, LowformPatch.FIRST + 20, 6000),
+        preset("Sync", "Hard sync and a downward transient", LowformPatch.BODY, 5, LowformPatch.FIRST + 20, 3500)
+    };
+    private static final Preset[] MOTION_PRESETS = withDefault(
+        preset("Motor scan", "Round trip with packet and motor envelopes", MotionPatch.PATH, 3, MotionPatch.SOUND, 2),
+        preset("Travel loop", "A loop that walks across the source", MotionPatch.PATH, 4, MotionPatch.FIRST + 1, 24),
+        preset("Walking doublets", "Pairs of events with a moving start", MotionPatch.SOUND, 7, MotionPatch.FIRST + 1, 26),
+        preset("Drunk packets", "Seeded, irregular travel in a packet envelope", MotionPatch.PATH, 7, MotionPatch.SOUND, 1,
+            MotionPatch.FIRST + 12, 35));
+    private static final Preset[] MARKED_MOTION_PRESETS = withDefault(
+        preset("Cue hover", "Eased out-and-back motion inside each cue region", MotionPatch.PATH, 2),
+        preset("Cue bounce", "Repeated events narrow around the center of each region", MotionPatch.SOUND, 3),
+        preset("Cue mirror", "A mirrored path flips polarity at each turn", MotionPatch.PATH, 5, MotionPatch.FIRST + 1, 80),
+        preset("Cue pulser", "Short layered events drawn from the cue region", MotionPatch.SOUND, 6, MotionPatch.OVERLAP, 1));
     private static final int[] NO_FIELDS = {};
 
     private static int[] engineFields(int engine) {
@@ -459,6 +480,8 @@ final class SoundPresets {
     static int engine(Pattern pattern, int head) {
         int model = pattern.group(head, 0);
         if (model == FULL_NOISE_MODEL) return NOISE_FULL_ENGINE;
+        if (model == LowformPatch.MODEL) return LOWFORM_ENGINE;
+        if (model == MotionPatch.MODEL) return MOTION_ENGINE;
         if (model >= SYNTHS) return SAMPLE + model - SAMPLE_MODEL;
         int synth = pattern.synth(head);
         if (synth == FULL_FM) return FM_FULL_ENGINE;
@@ -469,7 +492,7 @@ final class SoundPresets {
 
     static boolean isDrumEngine(int engine) { return engine < SAMPLE || isFullEngine(engine); }
     static boolean isFullEngine(int engine) { return engine >= FM_FULL_ENGINE && engine <= TABLE_FULL_ENGINE; }
-    static boolean usesSample(int engine) { return !isDrumEngine(engine) && engine != NOISE_ENGINE && engine != NOISE_FULL_ENGINE; }
+    static boolean usesSample(int engine) { return !isDrumEngine(engine) && engine != NOISE_ENGINE && engine != NOISE_FULL_ENGINE && engine != LOWFORM_ENGINE; }
     static boolean usesRegions(int engine) { return usesSample(engine) && engine != SAMPLE; }
     static boolean hasDrumCategories(int engine) { return isDrumEngine(engine) || engine == NOISE_ENGINE; }
 
@@ -490,7 +513,7 @@ final class SoundPresets {
 
     static int type(Pattern pattern, int head, int engine, boolean fileCues) {
         if (usesRegions(engine)) return fileCues ? 1 : 0;
-        if (engine == NOISE_ENGINE || engine == NOISE_FULL_ENGINE) return 0;
+        if (engine == NOISE_ENGINE || engine == NOISE_FULL_ENGINE || engine == LOWFORM_ENGINE) return 0;
         if (engine == SAMPLE) {
             int mode = pattern.group(head, 4);
             for (int i = 0; i < SAMPLE_MODES.length; ++i) if (mode == SAMPLE_MODES[i]) return i;
@@ -501,13 +524,15 @@ final class SoundPresets {
     }
 
     static String[] types(int engine) {
-        if (engine == NOISE_FULL_ENGINE) return FULL_NOISE_CATEGORIES;
+        if (engine == NOISE_FULL_ENGINE || engine == LOWFORM_ENGINE) return FULL_NOISE_CATEGORIES;
         if (engine == NOISE_ENGINE) return NOISE_CATEGORIES;
         return usesRegions(engine) ? SLICE_TYPES : engine == SAMPLE ? SAMPLE_TYPES : DRUM_TYPES;
     }
 
     static int model(int engine, int type) {
         if (engine == NOISE_FULL_ENGINE) return FULL_NOISE_MODEL;
+        if (engine == LOWFORM_ENGINE) return LowformPatch.MODEL;
+        if (engine == MOTION_ENGINE) return MotionPatch.MODEL;
         return isDrumEngine(engine) ? DRUM_MODELS[type] : SAMPLE_MODEL + engine - SAMPLE;
     }
 
@@ -528,6 +553,8 @@ final class SoundPresets {
             case TABLE_FULL_ENGINE: return FULL_TABLE_OPTIONS;
             case NOISE_ENGINE: return NOISE_PRESETS[type];
             case NOISE_FULL_ENGINE: return FULL_NOISE_PRESETS;
+            case LOWFORM_ENGINE: return LOWFORM_PRESETS;
+            case MOTION_ENGINE: return type == 0 ? MOTION_PRESETS : MARKED_MOTION_PRESETS;
             case WAVESETS: return type == 0 ? WAVESET_PRESETS : MARKED_WAVESET_PRESETS;
             case WEAVE: return type == 0 ? WEAVE_PRESETS : MARKED_WEAVE_PRESETS;
             case GRAINS: return type == 0 ? GRAIN_PRESETS : MARKED_GRAIN_PRESETS;
@@ -552,7 +579,8 @@ final class SoundPresets {
 
     static int playbackMode(int engine, int type) {
         if (engine == SAMPLE) return SAMPLE_MODES[type];
-        if (isFullEngine(engine) || engine == NOISE_FULL_ENGINE) return 0;
+        if (engine == MOTION_ENGINE) return type == 1 ? Pattern.SLICE_MODE : 0;
+        if (isFullEngine(engine) || engine == NOISE_FULL_ENGINE || engine == LOWFORM_ENGINE) return 0;
         if (engine == SLICE) return Pattern.SLICE_MODE;
         return engine == WAVESETS ? 0 : 2;
     }
@@ -625,8 +653,10 @@ final class SoundPresets {
             pattern.setSynth(head, synth);
         }
         else if (engine == SAMPLE) pattern.setGroup(head, 4, SAMPLE_MODES[type]);
+        else if (engine == MOTION_ENGINE) pattern.setGroup(head, 4, playbackMode(engine, type));
         else if (engine == SLICE && previous != Pattern.SLICE_MODEL) pattern.setGroup(head, 4, Pattern.SLICE_MODE);
-        else if ((engine == WAVESETS || engine == NOISE_FULL_ENGINE) && previous != model) pattern.setGroup(head, 4, 0);
+        else if ((engine == WAVESETS || engine == NOISE_FULL_ENGINE || engine == LOWFORM_ENGINE)
+                && previous != model) pattern.setGroup(head, 4, 0);
         if (preset != null) preset.apply(pattern, head, engine, model);
     }
 

@@ -43,16 +43,24 @@ final class Pattern {
     static final int FULL_NOISE_BASE = COLLISION_TABLE_BASE + GROUPS * FullTablePatch.COUNT;
     static final int COLLISION_NOISE_BASE = FULL_NOISE_BASE + GROUPS * (VoicePatch.WORDS + FullNoisePatch.COUNT);
     static final int FILTER_PEAK_BASE = COLLISION_NOISE_BASE + GROUPS * FullNoisePatch.COUNT;
-    static final int COLLISION_PEAK_BASE = FILTER_PEAK_BASE + GROUPS * VoicePatch.ENGINES;
+    static final int COLLISION_PEAK_BASE = FILTER_PEAK_BASE + GROUPS * VoicePatch.LEGACY_MODEL_COUNT;
     static final int GRAIN_PATCH_BASE = COLLISION_PEAK_BASE + GROUPS;
     private static final int COLLISION_GRAIN_BASE = GRAIN_PATCH_BASE + GROUPS * GrainPatch.COUNT;
     static final int WEAVE_PATCH_BASE = COLLISION_GRAIN_BASE + GROUPS * GrainPatch.COUNT;
     private static final int COLLISION_WEAVE_BASE = WEAVE_PATCH_BASE + GROUPS * WeavePatch.COUNT;
     static final int SAMPLE_ENGINE_BASE = COLLISION_WEAVE_BASE + GROUPS * WeavePatch.COUNT;
     private static final int COLLISION_SAMPLE_ENGINE_BASE = SAMPLE_ENGINE_BASE + GROUPS * SamplePatch.COUNT;
-    static final int WORDS = COLLISION_SAMPLE_ENGINE_BASE + GROUPS * SamplePatch.COUNT;
+    static final int FX_ZONES = COLLISION_SAMPLE_ENGINE_BASE + GROUPS * SamplePatch.COUNT;
+    static final int LOWFORM = FX_ZONES + FxZones.WORDS;
+    static final int LOWFORM_WORDS = VoicePatch.WORDS + 1 + LowformPatch.COUNT;
+    private static final int COLLISION_LOWFORM = LOWFORM + GROUPS * LOWFORM_WORDS;
+    private static final int MOTION = COLLISION_LOWFORM + GROUPS * LowformPatch.COUNT;
+    static final int MOTION_WORDS = VoicePatch.WORDS + 1 + MotionPatch.COUNT;
+    private static final int COLLISION_MOTION = MOTION + GROUPS * MOTION_WORDS;
+    static final int XY_RETURN_WORD = COLLISION_MOTION + GROUPS * MotionPatch.COUNT;
+    static final int WORDS = XY_RETURN_WORD + 1;
     static final int SLICE_MODEL = 7, CUT_MODEL = 8, TEXTURE_MODEL = 9, GRAIN_MODEL = GrainPatch.MODEL, WEAVE_MODEL = WeavePatch.MODEL, SLICE_MODE = 3;
-    static boolean usesSample(int model) { return model >= VoicePatch.SYNTHS && model != VoicePatch.NOISE_MODEL && model != VoicePatch.FULL_NOISE_MODEL; }
+    static boolean usesSample(int model) { return model >= VoicePatch.SYNTHS && model != VoicePatch.NOISE_MODEL && model != VoicePatch.FULL_NOISE_MODEL && model != LowformPatch.MODEL; }
     static boolean usesRegions(int model) { return model >= SLICE_MODEL && usesSample(model); }
     static boolean hasEngineControls(int model) { return model >= 0 && model < VoicePatch.ENGINES; }
     static final int MASK_WORDS = CELLS / Long.SIZE, DISPLAY_STRIDE = MASK_WORDS + 2;
@@ -73,7 +81,7 @@ final class Pattern {
     private static final int OLD_HEAD_BASE = OLD_GROUP_BASE + GROUPS * GROUP_WORDS;
     private static final int OLD_WORDS = OLD_HEAD_BASE + PLANES * GROUPS * OLD_HEAD_WORDS;
     static final String[] PADS = {"A", "B", "X", "Y"};
-    static final String[] MODELS = {"KICK", "SNARE", "HAT", "METAL", "TOM", "CLAP", "SAMPLE", "SLICE", "CUT-UPS", "TEXTURE", "GRAINS", "WEAVE", "NOISE LITE", "WAVESETS", "NOISE FULL"};
+    static final String[] MODELS = {"KICK", "SNARE", "HAT", "METAL", "TOM", "CLAP", "SAMPLE", "SLICE", "CUT-UPS", "TEXTURE", "GRAINS", "WEAVE", "NOISE LITE", "WAVESETS", "NOISE FULL", "LOWFORM", "MOTION"};
     static final String[] ROLES = {"PITCH", "VELOCITY", "CHANCE", "FX"};
     static final String[] OUTPUTS = {"INT", "MIDI", "BOTH"};
     static final String[] MODES = {"NOTE", "SPEED", "DRUM", "SLICE"};
@@ -104,6 +112,8 @@ final class Pattern {
     Pattern() {
         Arrays.fill(warpRefs, SongWarps.OFF);
         MixEffects.defaults(values, MIX_FX);
+        FxZones.defaults(values, FX_ZONES);
+        values[XY_RETURN_WORD] = MixEffects.DEFAULT_XY_RETURN;
         setTempo(124);
         values[1] = 1;
         values[STRAIGHT] = 0xffff;
@@ -258,7 +268,19 @@ final class Pattern {
         }
     }
 
+    private static int extraVoice(int g, int model) {
+        return model == LowformPatch.MODEL ? LOWFORM + g * LOWFORM_WORDS : MOTION + g * MOTION_WORDS;
+    }
+
     private static int extendedVoiceIndex(int g, int model, int field) {
+        if (field >= MotionPatch.FIRST) {
+            int base = model < 0 ? COLLISION_MOTION + g * MotionPatch.COUNT : extraVoice(g, MotionPatch.MODEL) + VoicePatch.WORDS + 1;
+            return base + field - MotionPatch.FIRST;
+        }
+        if (field >= LowformPatch.FIRST) {
+            int base = model < 0 ? COLLISION_LOWFORM + g * LowformPatch.COUNT : extraVoice(g, LowformPatch.MODEL) + VoicePatch.WORDS + 1;
+            return base + field - LowformPatch.FIRST;
+        }
         if (field >= SamplePatch.FIRST) {
             int base = model < 0 ? COLLISION_SAMPLE_ENGINE_BASE : SAMPLE_ENGINE_BASE;
             return base + g * SamplePatch.COUNT + field - SamplePatch.FIRST;
@@ -306,7 +328,23 @@ final class Pattern {
         }
     }
 
+    private static void resetNewEngine(int[] words, int model, TonePages tone) {
+        for (int g = 0; g < GROUPS; ++g) {
+            int base = extraVoice(g, model);
+            for (int field = 0; field < VoicePatch.WORDS; ++field)
+                words[base + field] = VoicePatch.defaultFor(model, field);
+            words[base + VoicePatch.WORDS] = 0;
+        }
+        resetSampleTone(words, model, tone);
+    }
+
+    private static void resetNewEngines(int[] words) {
+        resetNewEngine(words, LowformPatch.MODEL, LowformPatch.PAGES);
+        resetNewEngine(words, MotionPatch.MODEL, MotionPatch.PAGES);
+    }
+
     private void resetExtendedTones() {
+        resetNewEngines(values);
         migrateSampleTones(values, 0);
         for (int g = 0; g < GROUPS; ++g) {
             for (int model = -1; model < VoicePatch.SYNTHS; ++model) {
@@ -337,6 +375,10 @@ final class Pattern {
         System.arraycopy(draft.values, weave, values, weave, WeavePatch.COUNT);
         int sampleEngine = extendedVoiceIndex(g, -1, SamplePatch.FIRST);
         System.arraycopy(draft.values, sampleEngine, values, sampleEngine, SamplePatch.COUNT);
+        int lowform = extendedVoiceIndex(g, -1, LowformPatch.FIRST);
+        System.arraycopy(draft.values, lowform, values, lowform, LowformPatch.COUNT);
+        int motion = extendedVoiceIndex(g, -1, MotionPatch.FIRST);
+        System.arraycopy(draft.values, motion, values, motion, MotionPatch.COUNT);
         int weights = COLLISION_PAIR_BASE + g * GROUPS;
         System.arraycopy(draft.values, weights, values, weights, GROUPS);
     }
@@ -418,13 +460,40 @@ final class Pattern {
     void setPan(int g, int value) { values[PAN_BASE + g] = Math.max(-100, Math.min(100, value)); }
     boolean internal(int g) { return (group(g, 2) & 1) != 0; }
     int mutedGroups() { return mutes; }
-    int send(int group, int bus) { return values[MIX_FX + group * MixEffects.BUSSES + bus]; }
-    void setSend(int group, int bus, int value) {
-        values[MIX_FX + group * MixEffects.BUSSES + bus] = Math.max(0, Math.min(100, value));
+    private static int sendIndex(int group, int bus) {
+        return bus == MixEffects.XY ? FX_ZONES + group : MIX_FX + group * MixEffects.BUSSES + bus;
     }
-    int effect(int field) { return values[MIX_FX + MixEffects.SEND_WORDS + field]; }
+    int send(int group, int bus) { return values[sendIndex(group, bus)]; }
+    void setSend(int group, int bus, int value) {
+        values[sendIndex(group, bus)] = Math.max(0, Math.min(100, value));
+    }
+    int fxZone(int zone, int field) { return values[FX_ZONES + FxZones.FIELD + 3 * zone + field]; }
+    void moveFxZone(int zone, int x, int y) {
+        int at = FX_ZONES + FxZones.FIELD + 3 * zone, margin = zone == 0 ? 180 : 35;
+        x = Math.max(margin, Math.min(FxZones.SIZE - margin, x));
+        y = Math.max(margin, Math.min(FxZones.SIZE - margin, y));
+        for (int other = 0; other < FxZones.COUNT; ++other) {
+            if (other == zone) continue;
+            int dx = x - fxZone(other, 0), dy = y - fxZone(other, 1);
+            if (dx * dx + dy * dy < 96 * 96) return;
+        }
+        values[at] = x;
+        values[at + 1] = y;
+    }
+    void setFxZoneBias(int zone, int value) {
+        values[FX_ZONES + FxZones.FIELD + 3 * zone + 2] = Math.max(-FxZones.MAX_BIAS, Math.min(FxZones.MAX_BIAS, value));
+    }
+    int fxZoneParam(int parameter) { return values[FX_ZONES + FxZones.CONTROLS + parameter]; }
+    void setFxZoneParam(int parameter, int value) {
+        TonePages.Parameter control = FxZones.PARAMS[parameter];
+        values[FX_ZONES + FxZones.CONTROLS + parameter] = Math.max(control.min, Math.min(control.max, value));
+    }
+    private static int effectIndex(int field) {
+        return field == MixEffects.XY_RETURN ? XY_RETURN_WORD : MIX_FX + MixEffects.SEND_WORDS + field;
+    }
+    int effect(int field) { return values[effectIndex(field)]; }
     void setEffect(int field, int value) {
-        values[MIX_FX + MixEffects.SEND_WORDS + field] = Math.max(MixEffects.MIN[field], Math.min(MixEffects.MAX[field], value));
+        values[effectIndex(field)] = Math.max(MixEffects.MIN[field], Math.min(MixEffects.MAX[field], value));
     }
     void setMutes(int mask) { mutes = mask & ((1 << GROUPS) - 1); }
     int soloedGroups() { return solos; }
@@ -473,7 +542,10 @@ final class Pattern {
     boolean gate(int cell) { return values[GATE_BASE + cell] != 0; }
     void setGate(int cell, boolean open) { values[GATE_BASE + cell] = open ? 1 : 0; }
     private static int voiceIndex(int g, int engine, int field) {
-        if (field == VoicePatch.PEAK_CUTOFF) return FILTER_PEAK_BASE + g * VoicePatch.ENGINES + engine;
+        if (field == VoicePatch.PEAK_CUTOFF)
+            return engine < VoicePatch.LEGACY_MODEL_COUNT
+                ? FILTER_PEAK_BASE + g * VoicePatch.LEGACY_MODEL_COUNT + engine : extraVoice(g, engine) + VoicePatch.WORDS;
+        if (engine >= VoicePatch.LEGACY_MODEL_COUNT && field < VoicePatch.WORDS) return extraVoice(g, engine) + field;
         if (field >= FullFmPatch.FIRST) return extendedVoiceIndex(g, engine, field);
         if (field >= VoicePatch.GLITCH_WET)
             return GLITCH_BASE + g * VoicePatch.GLITCH_FIELDS.length + field - VoicePatch.GLITCH_WET;
@@ -528,11 +600,12 @@ final class Pattern {
     private static boolean packedGlide(int packed) { return packed >= LOCK_GLIDE / 2; }
 
     private static int lockValue(int packed) { return packedGlide(packed) ? packed - LOCK_GLIDE : packed; }
-    static final int LOCK_FIELDS = SamplePatch.FIRST + SamplePatch.COUNT;
+    static final int LOCK_FIELDS = MotionPatch.FIRST + MotionPatch.COUNT;
 
     private static boolean migrateLockKeys(int[] saved, int originalWords) {
         if (originalWords >= WORDS) return true;
-        int stride = originalWords == SAMPLE_ENGINE_BASE ? SamplePatch.FIRST
+        int stride = originalWords >= FX_ZONES ? LowformPatch.FIRST
+            : originalWords == SAMPLE_ENGINE_BASE ? SamplePatch.FIRST
             : originalWords == WEAVE_PATCH_BASE ? WeavePatch.FIRST
             : originalWords == GRAIN_PATCH_BASE ? GrainPatch.FIRST
             : originalWords == FILTER_PEAK_BASE ? VoicePatch.PEAK_CUTOFF
@@ -675,7 +748,7 @@ final class Pattern {
     private void resetSamplePhrases() {
         for (int g = 0; g < GROUPS; ++g) {
             for (int field : VoicePatch.GLITCH_FIELDS) setVoice(g, 0, field, VoicePatch.defaultFor(0, field));
-            for (int model = CUT_MODEL; model < VoicePatch.ENGINES; ++model) {
+            for (int model = CUT_MODEL; model < VoicePatch.LEGACY_MODEL_COUNT; ++model) {
                 for (int field = 0; field < VoicePatch.WORDS; ++field)
                     setVoice(g, model, field, VoicePatch.defaultFor(model, field));
                 if (model == VoicePatch.FULL_NOISE_MODEL) continue;
@@ -742,12 +815,14 @@ final class Pattern {
     }
 
     int[] mixerSnapshot() {
-        int[] words = new int[2 * GROUPS + MixEffects.WORDS];
+        int[] words = new int[2 * GROUPS + MixEffects.WORDS + FxZones.WORDS + 1];
         for (int g = 0; g < GROUPS; ++g) {
             words[g * 2] = level(g);
             words[g * 2 + 1] = pan(g);
         }
         System.arraycopy(values, MIX_FX, words, 2 * GROUPS, MixEffects.WORDS);
+        System.arraycopy(values, FX_ZONES, words, 2 * GROUPS + MixEffects.WORDS, FxZones.WORDS);
+        words[words.length - 1] = values[XY_RETURN_WORD];
         return words;
     }
 
@@ -777,11 +852,14 @@ final class Pattern {
                 && fxWords != V021_WORDS - MIX_FX && fxWords != COLLISION_BASE - MIX_FX && fxWords != COLLISION_PAIR_BASE - MIX_FX
                 && fxWords != FULL_FM_BASE - MIX_FX && fxWords != FULL_RESON_BASE - MIX_FX
                 && fxWords != FULL_TABLE_BASE - MIX_FX && fxWords != FULL_NOISE_BASE - MIX_FX && fxWords != FILTER_PEAK_BASE - MIX_FX
-                && fxWords != GRAIN_PATCH_BASE - MIX_FX && fxWords != WEAVE_PATCH_BASE - MIX_FX && fxWords != SAMPLE_ENGINE_BASE - MIX_FX && fxWords != WORDS - MIX_FX)
+                && fxWords != GRAIN_PATCH_BASE - MIX_FX && fxWords != WEAVE_PATCH_BASE - MIX_FX && fxWords != SAMPLE_ENGINE_BASE - MIX_FX
+                && fxWords != FX_ZONES - MIX_FX && fxWords != XY_RETURN_WORD - MIX_FX && fxWords != WORDS - MIX_FX)
                 || bytes != (LEGACY_KIT_WORDS + fxWords) * Integer.BYTES)
             throw new IllegalArgumentException("Invalid kit size");
         Pattern result = new Pattern(template);
         MixEffects.defaults(result.values, MIX_FX);
+        FxZones.defaults(result.values, FX_ZONES);
+        result.values[XY_RETURN_WORD] = MixEffects.DEFAULT_XY_RETURN;
         result.resetSamplePhrases();
         result.resetCollisions();
         result.resetExtendedTones();
@@ -811,7 +889,7 @@ final class Pattern {
         ByteBuffer raw = ByteBuffer.wrap(Base64.getDecoder().decode(data));
         int extra = 8 * 4 + PLANES * MASK_WORDS * Long.BYTES;
         int words = (raw.remaining() - extra) / 4;
-        if ((words != WORDS && words != SAMPLE_ENGINE_BASE && words != WEAVE_PATCH_BASE && words != GRAIN_PATCH_BASE && words != FILTER_PEAK_BASE && words != FULL_NOISE_BASE && words != FULL_TABLE_BASE && words != FULL_RESON_BASE && words != FULL_FM_BASE && words != COLLISION_PAIR_BASE && words != COLLISION_BASE && words != V021_WORDS && words != PHRASE_BASE && words != OLD_BUS_WORDS && words != OLD_MIX_WORDS
+        if ((words != WORDS && words != XY_RETURN_WORD && words != FX_ZONES && words != SAMPLE_ENGINE_BASE && words != WEAVE_PATCH_BASE && words != GRAIN_PATCH_BASE && words != FILTER_PEAK_BASE && words != FULL_NOISE_BASE && words != FULL_TABLE_BASE && words != FULL_RESON_BASE && words != FULL_FM_BASE && words != COLLISION_PAIR_BASE && words != COLLISION_BASE && words != V021_WORDS && words != PHRASE_BASE && words != OLD_BUS_WORDS && words != OLD_MIX_WORDS
                 && words != MIX_FX && words != SLICE_BASE && words != SYNTH_BASE) || raw.remaining() != words * 4 + extra)
             throw new IllegalArgumentException("Unsupported pattern size");
         Pattern copy = new Pattern(template);
@@ -822,6 +900,11 @@ final class Pattern {
         if (words == SYNTH_BASE) copy.resetSynths();
         if (words < MIX_FX) Arrays.fill(copy.values, SLICE_BASE, MIX_FX, 0);
         if (words < PHRASE_BASE) MixEffects.defaults(copy.values, MIX_FX);
+        if (words < XY_RETURN_WORD) {
+            FxZones.defaults(copy.values, FX_ZONES);
+            resetNewEngines(copy.values);
+        }
+        if (words <= XY_RETURN_WORD) copy.values[XY_RETURN_WORD] = MixEffects.DEFAULT_XY_RETURN;
         if (words < COLLISION_BASE) copy.resetSamplePhrases();
         if (words < FULL_FM_BASE) copy.resetCollisions();
         if (words < FILTER_PEAK_BASE) copy.resetExtendedTones();
@@ -1046,7 +1129,7 @@ final class Pattern {
         if (encoded.isEmpty()) return;
         try {
             ByteBuffer raw = ByteBuffer.wrap(Base64.getDecoder().decode(encoded));
-            if (raw.remaining() != WORDS * 4 && raw.remaining() != SAMPLE_ENGINE_BASE * 4 && raw.remaining() != WEAVE_PATCH_BASE * 4 && raw.remaining() != GRAIN_PATCH_BASE * 4 && raw.remaining() != FILTER_PEAK_BASE * 4 && raw.remaining() != FULL_NOISE_BASE * 4 && raw.remaining() != FULL_TABLE_BASE * 4 && raw.remaining() != FULL_RESON_BASE * 4 && raw.remaining() != FULL_FM_BASE * 4 && raw.remaining() != COLLISION_PAIR_BASE * 4 && raw.remaining() != COLLISION_BASE * 4 && raw.remaining() != V021_WORDS * 4 && raw.remaining() != PHRASE_BASE * 4 && raw.remaining() != OLD_BUS_WORDS * 4 && raw.remaining() != OLD_MIX_WORDS * 4
+            if (raw.remaining() != WORDS * 4 && raw.remaining() != XY_RETURN_WORD * 4 && raw.remaining() != FX_ZONES * 4 && raw.remaining() != SAMPLE_ENGINE_BASE * 4 && raw.remaining() != WEAVE_PATCH_BASE * 4 && raw.remaining() != GRAIN_PATCH_BASE * 4 && raw.remaining() != FILTER_PEAK_BASE * 4 && raw.remaining() != FULL_NOISE_BASE * 4 && raw.remaining() != FULL_TABLE_BASE * 4 && raw.remaining() != FULL_RESON_BASE * 4 && raw.remaining() != FULL_FM_BASE * 4 && raw.remaining() != COLLISION_PAIR_BASE * 4 && raw.remaining() != COLLISION_BASE * 4 && raw.remaining() != V021_WORDS * 4 && raw.remaining() != PHRASE_BASE * 4 && raw.remaining() != OLD_BUS_WORDS * 4 && raw.remaining() != OLD_MIX_WORDS * 4
                 && raw.remaining() != MIX_FX * 4 && raw.remaining() != SLICE_BASE * 4
                 && raw.remaining() != SYNTH_BASE * 4 && raw.remaining() != BURST_BASE * 4
                 && raw.remaining() != DRUM_BASE * 4 && raw.remaining() != GATE_BASE * 4
@@ -1209,14 +1292,23 @@ final class Pattern {
                 if (!in(saved[extendedVoiceIndex(g, VoicePatch.FULL_NOISE_MODEL, field)], VoicePatch.min(field), VoicePatch.max(field))
                         || !in(saved[extendedVoiceIndex(g, -1, field)], VoicePatch.min(field), VoicePatch.max(field)))
                     return false;
-        return validSampleTone(saved, GRAIN_MODEL, GrainPatch.DEFINITION)
+        for (int g = 0; g < GROUPS; ++g) {
+            for (int model = VoicePatch.LEGACY_MODEL_COUNT; model < VoicePatch.ENGINES; ++model) {
+                int peak = saved[voiceIndex(g, model, VoicePatch.PEAK_CUTOFF)];
+                if (VoicePatch.clamp(VoicePatch.PEAK_CUTOFF, peak) != peak) return false;
+            }
+        }
+        return validSampleTone(saved, LowformPatch.MODEL, LowformPatch.PAGES)
+            && validSampleTone(saved, MotionPatch.MODEL, MotionPatch.PAGES)
+            && validSampleTone(saved, GRAIN_MODEL, GrainPatch.DEFINITION)
             && validSampleTone(saved, WEAVE_MODEL, WeavePatch.DEFINITION)
             && validSampleTone(saved, SamplePatch.SAMPLE, SamplePatch.SAMPLE_PAGES)
             && validSampleTone(saved, SamplePatch.SLICE, SamplePatch.SLICE_PAGES)
             && validSampleTone(saved, SamplePatch.CUT, SamplePatch.CUT_PAGES)
             && validSampleTone(saved, SamplePatch.TEXTURE, SamplePatch.TEX_PAGES)
             && validSampleTone(saved, SamplePatch.WAVESET, SamplePatch.WAVE_PAGES)
-            && MixEffects.valid(saved, MIX_FX);
+            && MixEffects.valid(saved, MIX_FX) && FxZones.valid(saved, FX_ZONES)
+            && in(saved[XY_RETURN_WORD], MixEffects.MIN[MixEffects.XY_RETURN], MixEffects.MAX[MixEffects.XY_RETURN]);
     }
 
     private static boolean validSampleTone(int[] saved, int model, TonePages tone) {

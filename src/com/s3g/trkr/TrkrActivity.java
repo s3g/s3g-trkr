@@ -82,6 +82,12 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     final long[] meterReadout = new long[HeadMeters.WORDS];
     private final long[] meterScratch = new long[HeadMeters.WORDS];
     boolean metersVisible;
+    boolean fxZonesVisible;
+    private int fxPosition = -1, fxLoopPhase = -1;
+    private FxGesture.Direction fxDirection;
+    private FxGesture fxGesture;
+    private FxGesture.Take fxTake;
+    private FxGesture.Playback fxLoop;
     Pattern pattern;
     TrkrAudio audio;
     SongDesk song;
@@ -177,6 +183,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                 else fallback.invalidate();
             }
             long now = SystemClock.uptimeMillis();
+            if (fxTake != null && fxTake.elapsed(now) == FxGesture.MAX_MS) finishFxRecording(now);
             if (!canEditWithStick()) nextValueEdit = Long.MAX_VALUE;
             else if (now >= nextValueEdit) {
                 adjust(stickStep, true);
@@ -209,6 +216,11 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         tableHistory.reset(pattern);
         if (state != null) sampleTarget = state.getInt("sampleTarget");
         audio = new TrkrAudio(getSystemService(AudioManager.class), pattern);
+        int savedFxX = store.getInt("xy.pointer.x", -1), savedFxY = store.getInt("xy.pointer.y", -1);
+        if (savedFxX >= 0 && savedFxX <= FxZones.SIZE && savedFxY >= 0 && savedFxY <= FxZones.SIZE)
+            positionFxZones(FxGesture.pack(savedFxX, savedFxY));
+        fxGesture = FxGesture.decode(store.getString("xy.gesture", ""));
+        fxDirection = FxGesture.Direction.saved(store.getInt("xy.direction", 0));
         for (TrkrAudio.Output profile : TrkrAudio.Output.values()) {
             audio.setOutputDb(profile, store.getInt("output.db." + profile.name(), profile.defaultDb));
             audio.setOutputHighPass(profile, store.getInt("output.highPass." + profile.name(), 0));
@@ -252,6 +264,9 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         dismissDisplay();
         clearController();
         stopWavAudition();
+        if (fxZonesVisible) grid.resetFxZoneField();
+        cancelFxRecording();
+        if (pauseFxLoop(SystemClock.uptimeMillis())) saveFxPosition();
         audio.foreground(false);
         super.onStop();
     }
@@ -335,6 +350,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     void showMeters(boolean show) {
         if (metersVisible == show) return;
+        if (show) showFxZones(false);
         metersVisible = show;
         java.util.Arrays.fill(meterReadout, 0);
         grid.enableMeterCapture(show);
@@ -344,8 +360,128 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     @Override public void onBackPressed() {
-        if (metersVisible) showMeters(false);
+        if (fxZonesVisible) showFxZones(false);
+        else if (metersVisible) showMeters(false);
         else super.onBackPressed();
+    }
+
+    void showFxZones(boolean show) {
+        if (fxZonesVisible == show) return;
+        if (show) showMeters(false);
+        fxZonesVisible = show;
+        grid.resetFxZoneField();
+        if (!show) cancelFxRecording();
+        grid.setContentDescription(show ? "XY effects field. Touch to place the pointer. Rec captures a loop. Grid returns to the value table."
+            : "TRKR value table. Drag to record a path.");
+        invalidateControls();
+    }
+
+    int fxPointer(long time) { return fxLoop == null ? fxPosition : fxLoop.point(time); }
+    boolean recordingFx() { return fxTake != null; }
+    boolean hasFxLoop() { return fxGesture != null; }
+    boolean playingFxLoop() { return fxLoop != null; }
+    FxGesture.Direction fxDirection() { return fxDirection; }
+    int fxGestureDuration(long time) {
+        return fxTake != null ? fxTake.elapsed(time) : fxGesture == null ? 0 : fxGesture.duration;
+    }
+
+    void beginFxTouch(long time) {
+        if (fxTake != null) fxTake.beginTouch(time);
+        else pauseFxLoop(time);
+    }
+
+    void moveFxTouch(int x, int y, long time) {
+        if (fxLoop != null) return;
+        int point = FxGesture.pack(x, y);
+        positionFxZones(point);
+        if (fxTake != null) fxTake.move(point, time);
+    }
+
+    void recordFxTouch(int x, int y, long time) {
+        if (fxTake != null) fxTake.move(FxGesture.pack(x, y), time);
+    }
+
+    void endFxTouch(long time, boolean cancelled) {
+        if (cancelled) cancelFxRecording();
+        else if (fxTake != null) finishFxRecording(time);
+        saveFxPosition();
+    }
+
+    void toggleFxRecord(long time) {
+        if (fxTake != null) {
+            finishFxRecording(time);
+            return;
+        }
+        pauseFxLoop(time);
+        Pattern shown = song.shownPattern();
+        int anchor = fxPosition < 0 ? FxGesture.pack(shown.fxZone(0, 0), shown.fxZone(0, 1)) : fxPosition;
+        fxTake = new FxGesture.Take(time, anchor);
+    }
+
+    private void finishFxRecording(long time) {
+        fxGesture = fxTake.finish(time);
+        fxTake = null;
+        fxLoopPhase = 0;
+        startFxLoop(time);
+        store.edit().putString("xy.gesture", fxGesture.encode()).apply();
+    }
+
+    void cancelFxRecording() { fxTake = null; }
+
+    void toggleFxLoop(long time) {
+        if (fxGesture == null || fxTake != null) return;
+        if (pauseFxLoop(time)) saveFxPosition();
+        else startFxLoop(time);
+    }
+
+    void cycleFxDirection(long time) {
+        FxGesture.Direction previous = fxDirection;
+        fxDirection = previous.next();
+        if (fxLoop != null) {
+            fxLoop = fxLoop.redirect(fxDirection, time);
+            audio.playFxGesture(fxLoop);
+        } else if (fxGesture != null && fxLoopPhase >= 0) {
+            fxLoopPhase = fxDirection.phaseFrom(previous, fxLoopPhase, fxGesture.duration);
+        }
+        store.edit().putInt("xy.direction", fxDirection.ordinal()).apply();
+    }
+
+    void clearFxLoop(long time) {
+        if (fxGesture == null || fxTake != null) return;
+        if (pauseFxLoop(time)) saveFxPosition();
+        fxGesture = null;
+        fxLoopPhase = -1;
+        store.edit().remove("xy.gesture").apply();
+    }
+
+    void dryFx(long time) {
+        cancelFxRecording();
+        pauseFxLoop(time);
+        positionFxZones(-1);
+        saveFxPosition();
+    }
+
+    private void startFxLoop(long time) {
+        fxLoop = new FxGesture.Playback(fxGesture, fxDirection, time, Math.max(0, fxLoopPhase));
+        audio.playFxGesture(fxLoop);
+    }
+
+    private boolean pauseFxLoop(long time) {
+        if (fxLoop == null) return false;
+        fxLoopPhase = fxLoop.phase(time);
+        positionFxZones(fxLoop.point(time));
+        fxLoop = null;
+        audio.playFxGesture(null);
+        return true;
+    }
+
+    private void positionFxZones(int point) {
+        fxPosition = point;
+        audio.positionFxZones(point);
+    }
+
+    private void saveFxPosition() {
+        store.edit().putInt("xy.pointer.x", FxGesture.x(fxPosition)).putInt("xy.pointer.y", FxGesture.y(fxPosition)).apply();
     }
 
     void invalidateControls() {
@@ -569,6 +705,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             if (soundBrowser != null) closeSoundBrowser();
             clearController();
             showMeters(false);
+            showFxZones(false);
             clipboardOpen = true;
             locksView = false;
             clipboardPlacing = clipboard != null;
@@ -928,6 +1065,10 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                 edited();
             }
         }).setNegativeButton("Cancel", null).show();
+    }
+
+    void editGlitch() {
+        if (!song.active()) EffectEditor.showGlitch(this, group);
     }
 
     void choosePitchTable() {
@@ -1681,11 +1822,9 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     void saveWorkspace() { pattern.save(store); }
 
-    boolean canEditGlitch() { return plane == 3 || editingLocks(); }
-
     int envelopeMode() {
         int model = pattern.group(group, 0);
-        if ((envelopePage == 2 && !Pattern.hasEngineControls(model)) || (envelopePage == 3 && !canEditGlitch())) return 0;
+        if ((envelopePage == 2 && !Pattern.hasEngineControls(model)) || (envelopePage == 3 && !editingLocks())) return 0;
         return envelopePage;
     }
 
@@ -1988,7 +2127,8 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     private boolean canEditWithStick() {
-        return !clipboardOpen && page != PROJECT && page != TIMING && page != EDIT && soundBrowser == null && !song.active() && !editingLocks();
+        return !clipboardOpen && page != PROJECT && page != TIMING && page != EDIT && page != MIXER
+            && soundBrowser == null && !song.active() && !editingLocks();
     }
 
     private void startStickEdit(long time) {
@@ -2070,6 +2210,19 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                 case KeyEvent.KEYCODE_BUTTON_L2: return true;
             }
         }
+        if (page == MIXER) {
+            long time = event.getEventTime();
+            switch (code) {
+                case KeyEvent.KEYCODE_DPAD_LEFT: if (down) moveMixer(-1, 0, time, false); return true;
+                case KeyEvent.KEYCODE_DPAD_RIGHT: if (down) moveMixer(1, 0, time, false); return true;
+                case KeyEvent.KEYCODE_DPAD_UP: if (down) moveMixer(0, -1, time, false); return true;
+                case KeyEvent.KEYCODE_DPAD_DOWN: if (down) moveMixer(0, 1, time, false); return true;
+                case KeyEvent.KEYCODE_DPAD_CENTER:
+                case KeyEvent.KEYCODE_ENTER:
+                    if (first && (event.getFlags() & KeyEvent.FLAG_FALLBACK) == 0) mixerDeck().activateMixerFocus();
+                    return true;
+            }
+        }
         if (page == EDIT) {
             switch (code) {
                 case KeyEvent.KEYCODE_DPAD_LEFT: if (down) moveEnvelope(-1, 0); return true;
@@ -2093,7 +2246,8 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                         if (page == EDIT) {
                             envelopeEditing = !envelopeEditing;
                             invalidateControls();
-                        } else selectPlane(plane + 1);
+                        } else if (page == MIXER) mixerDeck().activateMixerFocus();
+                        else selectPlane(plane + 1);
                     }
                     selectHeld = false;
                 }
@@ -2150,6 +2304,12 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             else if (timingWarps) song.warpPass = Math.max(0, Math.min(SongWarps.PASSES - 1, song.warpPass + dy));
             invalidateControls();
         }
+    }
+
+    private TrkrView mixerDeck() { return deck != null ? deck : fallback; }
+
+    private void moveMixer(int dx, int dy, long time, boolean hat) {
+        if (!duplicateDirection(dx, dy, time, hat)) mixerDeck().moveMixerFocus(dx, dy);
     }
 
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
@@ -2235,6 +2395,14 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         if (page == PROJECT || page == TIMING) {
             if (dx != hatX && dx != 0) moveProjectOrTiming(dx, 0, event.getEventTime(), true);
             if (dy != hatY && dy != 0) moveProjectOrTiming(0, dy, event.getEventTime(), true);
+            hatX = dx;
+            hatY = dy;
+            return true;
+        }
+        if (page == MIXER) {
+            long time = event.getEventTime();
+            if (dx != hatX && dx != 0) moveMixer(dx, 0, time, true);
+            if (dy != hatY && dy != 0) moveMixer(0, dy, time, true);
             hatX = dx;
             hatY = dy;
             return true;

@@ -11,6 +11,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.util.Arrays;
@@ -48,6 +49,7 @@ final class TrkrAudio {
     private static native void configure(long handle, int[] settings);
     private static native void configureMixer(long handle, int[] settings);
     private static native void setMixer(long handle, int muted, int soloed);
+    private static native void setFxZonePosition(long handle, int x, int y);
     private static native void setOutputGain(long handle, float gain);
     private static native void setOutputHighPass(long handle, int hz);
     private static native void checkOutput(long handle, int channels);
@@ -113,6 +115,8 @@ final class TrkrAudio {
     private final int systemBurst, probeBufferFrames;
     private final AtomicInteger pads = new AtomicInteger();
     private final AtomicInteger preview = new AtomicInteger();
+    private final AtomicInteger fxPosition = new AtomicInteger(-1);
+    private volatile FxGesture.Playback fxLoop;
     private final AtomicInteger checkChannels = new AtomicInteger();
     private final AtomicReference<int[]> slicePreview = new AtomicReference<>();
     private final AtomicLong wavPreviewIncoming = new AtomicLong(), wavPreviewRetired = new AtomicLong();
@@ -360,6 +364,8 @@ final class TrkrAudio {
     }
     static void releaseSong(long song) { if (song != 0 && song != -1) freeSong(song); }
     void preview(int group, int cell) { preview.set(1 + group * Pattern.CELLS + cell); }
+    void positionFxZones(int point) { fxPosition.set(point); }
+    void playFxGesture(FxGesture.Playback loop) { fxLoop = loop; }
     void previewSlice(int group, int start, int end) { slicePreview.set(new int[]{group, start, end}); }
     void stopSlicePreview() { previewSlice(-1, 0, 0); }
     void previewWav(long sample) {
@@ -597,6 +603,7 @@ final class TrkrAudio {
         int[][] appliedWarps = new int[Pattern.GROUPS + 1][];
         int appliedMixer = -1;
         int appliedBypass = -1;
+        int appliedFxPosition = Integer.MIN_VALUE;
         AudioTiming profile = new AudioTiming(rate, BLOCK);
         timing = null;
         int lastTunedUnderruns = 0;
@@ -666,6 +673,12 @@ final class TrkrAudio {
             if (warps.bypass != appliedBypass) {
                 setWarpBypass(handle, warps.bypass);
                 appliedBypass = warps.bypass;
+            }
+            FxGesture.Playback loop = fxLoop;
+            int fxPoint = loop == null ? fxPosition.get() : loop.point(SystemClock.uptimeMillis());
+            if (fxPoint != appliedFxPosition) {
+                setFxZonePosition(handle, FxGesture.x(fxPoint), FxGesture.y(fxPoint));
+                appliedFxPosition = fxPoint;
             }
             for (int g = 0; g < Pattern.GROUPS; ++g) {
                 if (retired.get(g) != 0 || incoming.get(g) == 0) continue;

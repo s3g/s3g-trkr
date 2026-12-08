@@ -55,6 +55,11 @@ extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setMixer(
     reinterpret_cast<Engine*>(handle)->setMixer(muted, soloed);
 }
 
+extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setFxZonePosition(
+        JNIEnv*, jclass, jlong handle, jint x, jint y) {
+    reinterpret_cast<Engine*>(handle)->setFxZonePosition(x, y);
+}
+
 extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setOutputGain(
         JNIEnv*, jclass, jlong handle, jfloat gain) {
     reinterpret_cast<Engine*>(handle)->setOutputGain(gain);

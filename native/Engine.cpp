@@ -11,7 +11,7 @@ constexpr float voiceGain = .34f;
 constexpr float outputCeiling = .89125094f;
 constexpr float referencePeak = .12589254f;
 constexpr std::array<float, drumModels> frequency {51, 176, 3011, 813, 98, 637};
-constexpr std::array<int, modelCount> gmNotes {36, 38, 42, 51, 45, 39, 36, 36, 36, 36, 36, 36, 42, 36, 42};
+constexpr std::array<int, modelCount> gmNotes {36, 38, 42, 51, 45, 39, 36, 36, 36, 36, 36, 36, 42, 36, 42, 36, 36};
 constexpr std::array<int, planes> limits {127, 127, 100, glitchFx};
 constexpr int defaultVelocity = 100, defaultChance = 100;
 
@@ -73,6 +73,7 @@ void Engine::reopen(int rate) {
     phase_ = (phase_ / rate_) * rate + (phase_ % rate_) * rate / rate_;
     rate_ = rate;
     mixFx_.prepare(rate_);
+    fxZones_.prepare(rate_);
     outputHighPass_.prepare(rate_);
     priorityDuck_.prepare(rate_);
     for (auto& density : resonDensity_) density.prepare(rate_);
@@ -463,6 +464,8 @@ void Engine::configureVoices(const int* words, bool updateSliceMap) {
         group.synthesis = static_cast<Synthesis>(std::clamp(words[synthesisOffset + g], 0, int(Synthesis::FullTable)));
         if (model == fullNoiseModel) {
             std::copy_n(patch + voiceWords, fullNoiseWords, group.extendedTone.begin());
+        } else if (model == lowformModel || model == motionModel) {
+            std::copy_n(patch + voiceWords + 1, previewToneWords(model, group.synthesis), group.extendedTone.begin());
         } else if (model < drumModels && fullSynthesis(group.synthesis)) {
             const int offset = extendedPatchOffset(group.synthesis, g, model);
             std::copy_n(words + offset, extendedToneWords(group.synthesis), group.extendedTone.begin());
@@ -486,7 +489,7 @@ void Engine::configureVoices(const int* words, bool updateSliceMap) {
             if (controls[SampleField] > 0) std::copy_n(controls, sampleEngineWords, group.sampleEngine.begin());
             else group.sampleEngine = sampleEngineDefaults;
         }
-        group.filterPeak = words[filterPeakOffset + g * modelCount + model];
+        group.filterPeak = model < legacyModelCount ? words[filterPeakOffset + g * legacyModelCount + model] : patch[voiceWords];
         prepareVoice(group);
         const int* alternate = words + collisionOffset + g * collisionWords;
         for (int other = 0; other < groups; ++other)
@@ -499,6 +502,9 @@ void Engine::configureVoices(const int* words, bool updateSliceMap) {
         collision.synthesis = static_cast<Synthesis>(std::clamp(alternate[2], 0, int(Synthesis::FullTable)));
         if (collisionModel == fullNoiseModel) {
             std::copy_n(words + collisionNoiseOffset + g * fullNoiseWords, fullNoiseWords, collision.extendedTone.begin());
+        } else if (collisionModel == lowformModel || collisionModel == motionModel) {
+            int offset = collisionModel == lowformModel ? collisionLowformOffset + g * lowformWords : collisionMotionOffset + g * motionWords;
+            std::copy_n(words + offset, previewToneWords(collisionModel, collision.synthesis), collision.extendedTone.begin());
         } else if (collisionModel < drumModels && fullSynthesis(collision.synthesis)) {
             const int offset = extendedPatchOffset(collision.synthesis, g, -1);
             std::copy_n(words + offset, extendedToneWords(collision.synthesis), collision.extendedTone.begin());
@@ -529,9 +535,13 @@ void Engine::configureVoices(const int* words, bool updateSliceMap) {
         return std::any_of(row.begin(), row.end(), [](int weight) { return weight > 0; });
     });
     configureMix(levelsAndPans.data(), words + mixFxOffset);
+    fxZones_.configure(words + fxZoneOffset, words[fxReturnOffset]);
 }
 
-void Engine::configureMixer(const int* words) { configureMix(words, words + 2 * groups); }
+void Engine::configureMixer(const int* words) {
+    configureMix(words, words + 2 * groups);
+    fxZones_.configure(words + fxZoneMixerOffset, words[fxReturnMixerOffset]);
+}
 
 void Engine::configureMix(const int* levelsAndPans, const int* effects) {
     mixSends_ = false;
@@ -1042,6 +1052,10 @@ void Engine::fire(int g, const Strike& strike, int offset, MidiBlock& midi) {
                 if (i >= s3g_thru_noise::ratios) customizeNoiseGrid(tone);
                 tone[i] = strike.locked[fullNoiseField + i];
             }
+        } else if (config.model == lowformModel || config.model == motionModel) {
+            const int first = config.model == lowformModel ? lowformField : motionField;
+            for (int i = 0; i < previewToneWords(config.model, config.synthesis); ++i)
+                if (strike.lockMask[first + i]) config.extendedTone[i] = strike.locked[first + i];
         } else if (config.model < drumModels && fullSynthesis(config.synthesis)) {
             const int first = extendedToneField(config.synthesis);
             if (config.synthesis == Synthesis::FullTable) {
@@ -1143,13 +1157,13 @@ void Engine::previewPreset(int g, int model, int synthesis, int mode, int slices
     } else if (model == weaveModel) {
         std::copy_n(patch + voiceWords, weaveBaseWords, config.tone.begin());
         std::copy_n(patch + voiceWords + weaveBaseWords, weaveControlWords, config.weave.begin());
-    } else if (model == fullNoiseModel || fullSynthesis(config.synthesis))
+    } else if (model == fullNoiseModel || model == lowformModel || model == motionModel || fullSynthesis(config.synthesis))
         std::copy_n(patch + voiceWords, previewToneWords(model, config.synthesis), config.extendedTone.begin());
     else std::copy_n(patch + voiceWords, synthesisWords, config.tone.begin());
     prepareVoice(config);
     Strike strike {48, 112, 0};
-    if (model == sliceModel || (model == wavesetModel && cueEnd > 0)) strike.slice = 0;
-    const bool pitched = model == fullNoiseModel || fullSynthesis(config.synthesis);
+    if (model == sliceModel || ((model == wavesetModel || model == motionModel) && cueEnd > 0)) strike.slice = 0;
+    const bool pitched = model == fullNoiseModel || model == lowformModel || fullSynthesis(config.synthesis);
     const int note = pitched && config.mode == 2 ? config.drumNote : strike.note;
     startVoice(presetPreview_, config, strike, g, note, cueEnd);
 }
@@ -1174,6 +1188,8 @@ bool Engine::startVoice(Voice& voice, const Group& config, const Strike& strike,
         else if (config.model == textureModel)
             regions = engineRegions(*config.sample, options[TextureMap], options[TextureMap] ? options[TextureRegions] : config.slices,
                 marked, options[TexturePosition], options[TextureField]);
+        else if (config.model == motionModel && addressed)
+            regions = engineRegions(*config.sample, 0, config.slices, marked, 50, 100);
     }
     if (addressed && strike.slice >= (regions.count > 0 ? regions.count : count)) return false;
     if (tails && voice.level > 0.f && voice.lastAmp > 0.f) retireVoice(*tails, voice, g);
@@ -1215,6 +1231,11 @@ bool Engine::startVoice(Voice& voice, const Group& config, const Strike& strike,
         voice.fullSynth.emplace<FullNoiseVoice>().start(config.extendedTone.data(), voice.noise, voice.step, rate_);
         return voice.level > 0;
     }
+    if (config.model == lowformModel) {
+        voice.step = c3Frequency * ratios_[note] * config.tune;
+        voice.fullSynth.emplace<LowformVoice>().start(config.extendedTone.data(), voice.noise, voice.step, rate_);
+        return voice.level > 0;
+    }
     if (config.model == noiseModel) {
         prepareNoise(voice, config, ratio * config.tune);
         return voice.level > 0;
@@ -1223,6 +1244,12 @@ bool Engine::startVoice(Voice& voice, const Group& config, const Strike& strike,
     if (length == 0) { voice.level = 0; return false; }
     if (config.model == sliceModel && config.mode == 0) ratio = 1.f;
     voice.speed = ratio * config.tune * voice.sample->rate / rate_ * (strike.fx == 1 ? -1 : 1);
+    if (config.model == motionModel) {
+        const auto bounds = addressed ? regions.bounds(strike.slice) : std::array<int, 2>{0, length};
+        if (bounds[1] <= bounds[0]) { voice.level = 0; return false; }
+        prepareMotion(voice, config, bounds[0], bounds[1]);
+        return voice.level > 0;
+    }
     if (config.model == wavesetModel) {
         prepareWaveset(voice, config, ratio * config.tune, addressed ? strike.slice : -1, count, marked);
         return voice.level > 0;
@@ -1320,6 +1347,10 @@ std::array<float, 2> Engine::sound(Voice& v) {
     std::array<float, 2> signal;
     if (v.model == fullNoiseModel) {
         signal = std::get<FullNoiseVoice>(v.fullSynth).tick(v.step, rate_);
+    } else if (v.model == lowformModel) {
+        signal = std::get<LowformVoice>(v.fullSynth).tick(v.step, rate_);
+    } else if (v.model == motionModel) {
+        signal = playMotion(v);
     } else if (v.model == noiseModel) {
         signal = playNoise(v);
     } else if (v.model == wavesetModel) {
@@ -1547,6 +1578,7 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
         MixFx::Sends sends {};
         std::array<MixFx::Stereo, groups> strips {};
         const bool ducking = priorityDuck_.running();
+        fxZones_.advance();
         for (int g = 0; g < groups; ++g) {
             for (auto& repeat : repeat_[g]) {
                 if (repeat.frame && repeat.frame <= frame_) {
@@ -1561,6 +1593,7 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
                 mix.right = mix.mixFrames ? mix.right + mix.deltaRight : mix.targetRight;
             }
             auto& lane = strips[g];
+            const bool zoneSend = fxZones_.active(g);
             auto& a = voices_[g][0];
             auto& b = voices_[g][1];
             auto& collision = collisionVoices_[g];
@@ -1574,7 +1607,16 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
                 voiceA[ch] += retiring[ch];
                 collisionSound[ch] += retiringCollision[ch];
             }
-            if (glitches_[g].remaining || glitches_[g].transition) {
+            if (zoneSend) {
+                MixFx::Stereo input {voiceA[0] + voiceB[0], voiceA[1] + voiceB[1]};
+                if (glitches_[g].remaining || glitches_[g].transition) input = glitches_[g].process(input);
+                input[0] += collisionSound[0];
+                input[1] += collisionSound[1];
+                const auto processed = fxZones_.process(g, input, bpm_);
+                lane = {processed[0] * mix.left, processed[1] * mix.right};
+                left += lane[0];
+                right += lane[1];
+            } else if (glitches_[g].remaining || glitches_[g].transition) {
                 const auto signal = glitches_[g].process({voiceA[0] + voiceB[0], voiceA[1] + voiceB[1]});
                 lane = {signal[0] * mix.left, signal[1] * mix.right};
                 left += lane[0];
@@ -1588,7 +1630,7 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
                 right += bRight;
                 if (mixSends_ || ducking || meters) lane = {aLeft + bLeft, aRight + bRight};
             }
-            if (collisionActive || retiringCollision[0] != 0.f || retiringCollision[1] != 0.f) {
+            if (!zoneSend && (collisionActive || retiringCollision[0] != 0.f || retiringCollision[1] != 0.f)) {
                 const float l = collisionSound[0] * mix.left, r = collisionSound[1] * mix.right;
                 left += l;
                 right += r;

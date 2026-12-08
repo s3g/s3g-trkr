@@ -5,8 +5,11 @@
 #include "FullReson.h"
 #include "FullTable.h"
 #include "FullNoise.h"
+#include "LowformVoice.h"
+#include "Motion.h"
 #include "thru/thru_reson_density.h"
 #include "MixFx.h"
+#include "FxZones.h"
 #include "PriorityDuck.h"
 #include "Tempo.h"
 #include <array>
@@ -64,7 +67,9 @@ enum SampleEngineControl {
     TextureSubHz, TextureMap, TextureRegions, TextureScale, TexturePosition, TextureField, TextureSpeed,
     WaveAdvance, WaveProcess, WaveDepth, WaveDetail, WaveField, WaveSpeed, sampleEngineWords
 };
-constexpr int lockFields = sampleEngineField + sampleEngineWords;
+constexpr int lowformField = sampleEngineField + sampleEngineWords, lowformWords = s3g_thru_lowform::fields;
+constexpr int motionField = lowformField + lowformWords, motionWords = MotionRead::words;
+constexpr int lockFields = motionField + motionWords;
 inline constexpr std::array<int, sampleEngineWords> sampleEngineDefaults {
     0, 50, 100, 100, 5, 0, 100,
     0, 50, 100, 100, 5, 0, 8, 0,
@@ -94,10 +99,13 @@ constexpr int extendedToneField(Synthesis synthesis) {
 constexpr int mixFxOffset = lockOffset + 2 * lockCapacity, fxControlOffset = mixFxOffset + groups * fxBusses;
 constexpr int duckOffset = fxControlOffset + fxControls;
 constexpr int phraseOffset = duckOffset + PriorityDuck::controls, phraseWords = voiceWords + synthesisWords;
-constexpr int mixerWords = 2 * groups + phraseOffset - mixFxOffset;
+constexpr int fxZoneMixerOffset = 2 * groups + phraseOffset - mixFxOffset;
+constexpr int fxReturnMixerOffset = fxZoneMixerOffset + FxZones::words;
+constexpr int mixerWords = fxReturnMixerOffset + 1;
 static_assert(groups == PriorityDuck::parts);
 constexpr int sliceModel = 7, cutModel = 8, textureModel = 9, grainModel = 10, weaveModel = 11;
-constexpr int noiseModel = 12, wavesetModel = 13, fullNoiseModel = 14, modelCount = 15, sliceMode = 3;
+constexpr int noiseModel = 12, wavesetModel = 13, fullNoiseModel = 14, legacyModelCount = 15;
+constexpr int lowformModel = 15, motionModel = 16, modelCount = 17, sliceMode = 3;
 struct SampleEngineLayout {
     int first, words, base;
 };
@@ -112,6 +120,8 @@ constexpr SampleEngineLayout sampleEngineLayout(int model) {
     }
 }
 constexpr int previewToneWords(int model, Synthesis synthesis) {
+    if (model == lowformModel) return lowformWords;
+    if (model == motionModel) return motionWords;
     const auto layout = sampleEngineLayout(model);
     if (layout.words) return layout.base + layout.words;
     if (model == grainModel) return grainBaseWords + grainControlWords;
@@ -133,14 +143,20 @@ constexpr int collisionTableOffset = fullTableOffset + groups * drumModels * ful
 constexpr int fullNoiseOffset = collisionTableOffset + groups * fullTableWords;
 constexpr int collisionNoiseOffset = fullNoiseOffset + groups * (voiceWords + fullNoiseWords);
 constexpr int filterPeakOffset = collisionNoiseOffset + groups * fullNoiseWords;
-constexpr int collisionPeakOffset = filterPeakOffset + groups * modelCount;
+constexpr int collisionPeakOffset = filterPeakOffset + groups * legacyModelCount;
 constexpr int grainControlsOffset = collisionPeakOffset + groups;
 constexpr int collisionGrainOffset = grainControlsOffset + groups * grainControlWords;
 constexpr int weaveControlsOffset = collisionGrainOffset + groups * grainControlWords;
 constexpr int collisionWeaveOffset = weaveControlsOffset + groups * weaveControlWords;
 constexpr int sampleEngineOffset = collisionWeaveOffset + groups * weaveControlWords;
 constexpr int collisionSampleEngineOffset = sampleEngineOffset + groups * sampleEngineWords;
-constexpr int settingsSize = collisionSampleEngineOffset + groups * sampleEngineWords;
+constexpr int fxZoneOffset = collisionSampleEngineOffset + groups * sampleEngineWords;
+constexpr int lowformOffset = fxZoneOffset + FxZones::words, lowformPatchWords = voiceWords + 1 + lowformWords;
+constexpr int collisionLowformOffset = lowformOffset + groups * lowformPatchWords;
+constexpr int motionOffset = collisionLowformOffset + groups * lowformWords, motionPatchWords = voiceWords + 1 + motionWords;
+constexpr int collisionMotionOffset = motionOffset + groups * motionPatchWords;
+constexpr int fxReturnOffset = collisionMotionOffset + groups * motionWords;
+constexpr int settingsSize = fxReturnOffset + 1;
 constexpr int fullNoisePatchOffset(int group) {
     return fullNoiseOffset + group * (voiceWords + fullNoiseWords);
 }
@@ -164,9 +180,11 @@ constexpr int voicePatchOffset(int group, int model) {
     if (model < cutModel) return voiceOffset + (group * engineCount + model) * voiceWords;
     if (model < noiseModel) return phraseOffset + (group * (noiseModel - engineCount) + model - engineCount) * phraseWords;
     if (model == fullNoiseModel) return fullNoisePatchOffset(group);
+    if (model == lowformModel) return lowformOffset + group * lowformPatchWords;
+    if (model == motionModel) return motionOffset + group * motionPatchWords;
     return extendedOffset + (group * (fullNoiseModel - noiseModel) + model - noiseModel) * phraseWords;
 }
-constexpr bool usesSample(int model) { return model >= drumModels && model != noiseModel && model != fullNoiseModel; }
+constexpr bool usesSample(int model) { return model >= drumModels && model != noiseModel && model != fullNoiseModel && model != lowformModel; }
 constexpr bool usesRegions(int model) { return model >= sliceModel && usesSample(model); }
 enum VoiceField {
     DrumNote, AmpAttack, AmpDecay, AmpSustain, AmpRelease, Gate, Tune, Cutoff,
@@ -259,6 +277,7 @@ public:
     Engine& operator=(const Engine&) = delete;
     void configure(const int* words);
     void configureMixer(const int* words);
+    void setFxZonePosition(int x, int y) { fxZones_.position(x, y); }
     void setMixer(int muted, int soloed);
     void setOutputGain(float gain);
     void setOutputHighPass(int hz) { outputHighPass_.setCutoff(hz); }
@@ -403,7 +422,7 @@ private:
 
     struct Voice {
         Envelope amplitude, filter;
-        std::variant<std::monostate, FullFmVoice, FullResonVoice, FullTableVoice, FullNoiseVoice> fullSynth;
+        std::variant<std::monostate, FullFmVoice, FullResonVoice, FullTableVoice, FullNoiseVoice, LowformVoice, MotionRead> fullSynth;
         DrumPatch drum;
         ResonPatch reson;
         TablePatch table;
@@ -499,6 +518,8 @@ private:
     void launchCut(Voice& voice);
     void prepareDirect(Voice& voice, const Group& config, Regions regions, int slice, bool preview);
     std::array<float, 2> playDirect(Voice& voice);
+    void prepareMotion(Voice& voice, const Group& config, int start, int end);
+    std::array<float, 2> playMotion(Voice& voice);
     std::array<float, 2> playStretched(Voice& voice);
     static void advanceDirect(const Voice& voice, double& position, double& speed);
     void preparePhrase(Voice& voice, const Group& group, int head, int note, int region, int count, bool marked,
@@ -595,6 +616,7 @@ private:
     std::array<float, drumModels> pitchStep_ {};
     float noiseSmoothing_ = 0;
     MixFx mixFx_;
+    FxZones fxZones_;
     PriorityDuck priorityDuck_;
     bool mixSends_ = false;
     OutputHighPass outputHighPass_;

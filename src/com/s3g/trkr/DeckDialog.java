@@ -169,6 +169,8 @@ final class DeckDialog extends Dialog {
 
     Button getButton(int which) { return buttons[-which - 1]; }
 
+    void setTitleTextSize(float size) { title.setTextSize(size); }
+
     void enableButton(int which, boolean enabled) {
         Button button = getButton(which);
         button.setEnabled(enabled);

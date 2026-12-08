@@ -269,8 +269,8 @@ public final class SoundPresetsTest {
         source.setVoiceLock(0, 0, VoicePatch.CUTOFF, 2450);
         int[] original = source.values.clone();
         SoundBrowser browser = new SoundBrowser(source, 0, false, 0, false, SoundPresets::options);
-        String[] orderedEngines = {"FM FULL", "FM LITE", "NOISE FULL", "NOISE LITE", "RESON FULL", "RESON LITE", "WT FULL", "WT LITE",
-            "CUT-UPS", "GRAINS", "SAMPLE", "SLICE", "TEXTURE", "WAVESETS", "WEAVE"};
+        String[] orderedEngines = {"FM FULL", "FM LITE", "LOWFORM", "NOISE FULL", "NOISE LITE", "RESON FULL", "RESON LITE", "WT FULL", "WT LITE",
+            "CUT-UPS", "GRAINS", "MOTION", "SAMPLE", "SLICE", "TEXTURE", "WAVESETS", "WEAVE"};
         check(orderedEngines.length == SoundBrowser.ENGINE_COUNT && SoundBrowser.ENGINE_COUNT == SoundPresets.ENGINES.length,
             "the picker includes every engine");
         for (int i = 0; i < orderedEngines.length; ++i) {

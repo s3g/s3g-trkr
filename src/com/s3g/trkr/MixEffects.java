@@ -2,15 +2,18 @@ package com.s3g.trkr;
 
 final class MixEffects {
     static final int DELAY = 0, REVERB = 1, DRUM_BUS = 2, BUSSES = 3;
+    static final int XY = BUSSES;
     static final int PRIORITY = 3, HIGH_PASS = 4;
     static final String[] NAMES = {"DELAY", "REVERB", "DRUM BUS", "DUCK", "HIGH PASS"};
-    static final String[] SEND_LABELS = {"DLY", "REV", "BUS"};
+    static final String[] SEND_LABELS = {"XY", "DLY", "REV", "BUS"};
+    static final int[] SEND_ORDER = {XY, DELAY, REVERB, DRUM_BUS};
     static final int DELAY_DIVISION = 0, DELAY_FEEDBACK = 1, DELAY_TONE = 2, DELAY_RETURN = 3;
     static final int REVERB_TYPE = 4, REVERB_DECAY = 5, REVERB_PRE = 6, REVERB_TONE = 7, REVERB_RETURN = 8;
     static final int BUS_DRIVE = 9, BUS_GLUE = 10, BUS_ROOM = 11, BUS_WEIGHT = 12, BUS_TONE = 13, BUS_RETURN = 14;
     static final int BUS_CIRCUIT = 15, BUS_SHAPE = 16;
     static final int DUCK_KEY = 17, DUCK_DEPTH = 18, DUCK_THRESHOLD = 19;
     static final int DUCK_ATTACK = 20, DUCK_HOLD = 21, DUCK_RELEASE = 22, DUCK_HPF = 23, DUCK_KNEE = 24, DUCK_ROUTE = 25;
+    static final int XY_RETURN = 26, DEFAULT_XY_RETURN = 100;
     static final int SOFT = 0, CLIP = 1, FOLD = 2;
     static final String[] CIRCUITS = {"SOFT", "CLIP", "FOLD"};
     static final String[] DIVISIONS = {"1/32", "1/16", "1/8", "1/8 D", "1/4", "1/2"};
@@ -18,15 +21,16 @@ final class MixEffects {
     static final String[] LABELS = {"DIVISION", "FEEDBACK", "TONE", "RETURN",
         "TYPE", "DECAY", "PRE-DELAY", "TONE", "RETURN",
         "DRIVE", "GLUE", "ROOM", "WEIGHT", "TONE", "RETURN", "CIRCUIT", "SHAPE",
-        "KEY", "DEPTH", "THRESHOLD", "ATTACK", "HOLD", "RELEASE", "DETECTOR HPF", "KNEE", "ROUTE"};
+        "KEY", "DEPTH", "THRESHOLD", "ATTACK", "HOLD", "RELEASE", "DETECTOR HPF", "KNEE", "ROUTE", "RETURN"};
     static final int[][] CONTROLS = {
         {DELAY_DIVISION, DELAY_FEEDBACK, DELAY_TONE, DELAY_RETURN},
         {REVERB_TYPE, REVERB_DECAY, REVERB_PRE, REVERB_TONE, REVERB_RETURN},
         {BUS_CIRCUIT, BUS_DRIVE, BUS_SHAPE, BUS_GLUE, BUS_ROOM, BUS_WEIGHT, BUS_TONE, BUS_RETURN},
         {DUCK_KEY, DUCK_DEPTH, DUCK_THRESHOLD, DUCK_ATTACK, DUCK_HOLD, DUCK_RELEASE, DUCK_HPF, DUCK_KNEE, DUCK_ROUTE}
     };
-    static final int[] MIN = {0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, -100, 0, -100, 0, 0, 0, 0, 0, -60, 1, 0, 10, 20, 0, 0};
-    static final int[] MAX = {5, 85, 100, 100, 1, 80, 100, 100, 100, 100, 100, 100, 100, 100, 100, 2, 100, 4, 24, 0, 250, 1000, 3000, 2000, 24, 1};
+    static final int[] MIN = {0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, -100, 0, -100, 0, 0, 0, 0, 0, -60, 1, 0, 10, 20, 0, 0, 0};
+    static final int[] MAX = {5, 85, 100, 100, 1, 80, 100, 100, 100, 100, 100, 100, 100, 100, 100, 2, 100, 4, 24, 0, 250, 1000, 3000, 2000, 24, 1, 100};
+    // The XY return is appended to Pattern, outside the original contiguous mixer words.
     static final int[] DEFAULTS = {2, 32, 58, 55, 1, 13, 12, 55, 46, 33, 30, 0, 45, 0, 35, SOFT, 45, 0, 6, -24, 12, 40, 220, 100, 6, 1};
     static final int SEND_WORDS = BUSSES * Pattern.GROUPS;
     static final int LEGACY_WORDS = SEND_WORDS + BUS_CIRCUIT;

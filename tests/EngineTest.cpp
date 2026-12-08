@@ -28,6 +28,7 @@ struct Fixture {
     explicit Fixture(int sampleRate = rate) : engine(sampleRate) {
         settings[0] = 100;
         settings[1] = 1;
+        settings[trkr::fxReturnOffset] = 100;
         for (int g = 0; g < trkr::groups; ++g) {
             path(0, g, 96, {g});
             path(1, g, 96, {g});
@@ -1249,6 +1250,11 @@ void compactMixerUpdates() {
         f->settings[0] = 100;
         f->group(1, 0) = 1;
         f->group(1, 2) = 3;
+        f->settings[fxZoneOffset] = 85;
+        constexpr std::array<int, 3 * FxZones::sites> field {500, 500, 0, 500, 100, 0, 900, 500, 0,
+            500, 900, 0, 100, 500, 0};
+        std::copy(field.begin(), field.end(), f->settings.begin() + fxZoneOffset + groups);
+        f->engine.setFxZonePosition(900, 500);
         f->apply();
         f->tick(80);
     }
@@ -1258,7 +1264,9 @@ void compactMixerUpdates() {
             words[2 * g] = f.settings[groupOffset + g * groupWords + 1];
             words[2 * g + 1] = f.settings[panOffset + g];
         }
-        std::copy_n(f.settings.begin() + mixFxOffset, mixerWords - 2 * groups, words.begin() + 2 * groups);
+        std::copy_n(f.settings.begin() + mixFxOffset, phraseOffset - mixFxOffset, words.begin() + 2 * groups);
+        std::copy_n(f.settings.begin() + fxZoneOffset, FxZones::words, words.begin() + fxZoneMixerOffset);
+        words[fxReturnMixerOffset] = f.settings[fxReturnOffset];
         return words;
     };
     for (int edit = 0; edit < 12; ++edit) {
@@ -1274,6 +1282,7 @@ void compactMixerUpdates() {
         full.settings[duckOffset + PriorityDuck::Release] = 90;
         full.settings[duckOffset + PriorityDuck::Hpf] = 30;
         full.settings[duckOffset + PriorityDuck::Route] = edit % 2;
+        full.settings[fxReturnOffset] = edit * 9;
         const auto packed = snapshot(full);
         compact.engine.configureMixer(packed.data());
         full.apply();
@@ -1783,7 +1792,7 @@ void filterPeakCutoff() {
     f.apply();
     f.render(1440, false, 0, false, preview);
     check(hz() == 1600 && f.display[index + 3] == 0, "peak off retains the four-octave envelope");
-    f.settings[filterPeakOffset + head * modelCount + noiseModel] = 16000;
+    f.settings[filterPeakOffset + head * legacyModelCount + noiseModel] = 16000;
     f.apply();
     f.render(1440, false, 0, false, preview);
     check(hz() >= 15999 && hz() <= 16001 && f.display[index + 3] == 16000,
@@ -1996,7 +2005,101 @@ void tempoExtremes() {
     }
 }
 
+static void newEnginesAndFxZones() {
+    using namespace trkr;
+    Fixture lowform(48000), acid(48000), forward(48000), events(48000);
+    for (auto* f : {&lowform, &acid}) {
+        f->group(0, 0) = lowformModel;
+        f->patch(0, lowformModel, AmpSustain) = 80;
+        auto* tone = f->settings.data() + lowformOffset + voiceWords + 1;
+        for (int i = 0; i < lowformWords; ++i) {
+            using namespace s3g_thru_lowform;
+            tone[i] = int(std::round(defaults[i] * (i == tune || i == filter_env || i == punch ? 10 : 1)));
+        }
+        if (f == &acid) tone[s3g_thru_lowform::body] = 2;
+        f->apply();
+        f->render(5000, false, 1);
+        check(f->audible(), "LOWFORM renders without a sample");
+    }
+    check(acid.pcm != lowform.pcm, "LOWFORM body selection changes synthesis");
+    for (auto* f : {&forward, &events}) {
+        f->group(0, 0) = motionModel;
+        f->patch(0, motionModel, AmpSustain) = 100;
+        std::vector<int16_t> wav(48000);
+        for (size_t i = 0; i < wav.size(); ++i)
+            wav[i] = int16_t(14000 * std::sin(i * .017 + .15 * std::sin(i * .035)));
+        f->engine.swapSample(0, new Sample{48000, std::move(wav)});
+        const int patch[MotionRead::words] = {50, 60, 100, 100, 0, f == &events ? 7 : 0, 400,
+            0, 100, 5, 1, 100, 0, 65, 100, 50, 1, 0, 0, 2, 400, 2, 5, 0, 15, 0};
+        std::copy_n(patch, MotionRead::words, f->settings.data() + motionOffset + voiceWords + 1);
+        f->apply();
+        f->render(6000, false, 1);
+        check(f->audible(), "MOTION renders its assigned stereo sample");
+    }
+    check(events.pcm != forward.pcm, "MOTION event and continuous paths sound different");
+
+    FxZones zones;
+    zones.prepare(48000);
+    int settings[FxZones::words] {100, 0, 0, 0, 600, 550, 0, 500, 100, 0, 900, 500, 0,
+        500, 900, 0, 100, 500, 0, 80, 83, 8, 450, 76, 450, 420, 3, 160, 100, 65, 34, 28, 12, 140, 25, 0, 0, 0, 0};
+    zones.configure(settings, 100);
+    zones.position(600, 550);
+    FxZones::Stereo signal {.15f, -.20f};
+    for (int i = 0; i < 25000; ++i) {
+        zones.advance();
+        check(zones.process(0, signal, 124) == signal, "the movable dry point keeps at-unity signal");
+    }
+    check(!zones.active(1), "an unsent head bypasses the FX field");
+    for (const auto target : {std::array<int,2>{500,100}, {900,500}, {500,900}, {100,500}}) {
+        zones.position(target[0], target[1]);
+        bool changed = false;
+        for (int i = 0; i < 24000; ++i) {
+            zones.advance();
+            FxZones::Stereo dry {float(std::sin(.13 * i)) * .2f, float(std::sin(.19 * i)) * .2f};
+            auto wet = zones.process(0, dry, 124);
+            check(std::isfinite(wet[0]) && std::isfinite(wet[1]), "zone morphs produce finite output");
+            if (i > 10000 && std::abs(wet[0] - dry[0]) > .02) changed = true;
+        }
+        check(changed, "the selected buffer processor changes signal");
+    }
+    zones.position(-1, -1);
+    for (int i = 0; i < 9600; ++i) {
+        zones.advance();
+        zones.process(0, signal, 124);
+    }
+    check(zones.process(0, signal, 124) == signal, "releasing the controller returns to dry");
+
+    FxZones full, adjusted;
+    settings[1] = 41;
+    for (auto* processor : {&full, &adjusted}) {
+        processor->prepare(48000);
+        processor->configure(settings, 100);
+        processor->position(500, 100);
+    }
+    bool heardWet = false;
+    for (int i = 0; i < 33000; ++i) {
+        if (i == 10000) adjusted.configure(settings, 50);
+        if (i == 22000) adjusted.configure(settings, 0);
+        full.advance();
+        adjusted.advance();
+        FxZones::Stereo dry {.2f * float(std::sin(.13 * i)), .2f * float(std::sin(.19 * i))};
+        for (int lane = 0; lane < 2; ++lane) {
+            auto wet = full.process(lane, dry, 124);
+            auto out = adjusted.process(lane, dry, 124);
+            if (i >= 14000 && i < 22000) {
+                for (int ch = 0; ch < 2; ++ch)
+                    check(std::abs(out[ch] - (dry[ch] + .5f * (wet[ch] - dry[ch]))) < 1.e-6f,
+                        "half return scales each head's wet contribution without changing the dry signal");
+                heardWet |= std::abs(wet[0] - dry[0]) > .01f;
+            }
+            if (i >= 26000) check(out == dry, "zero return is fully dry with active XY sends");
+        }
+    }
+    check(heardWet, "the XY return test scales a nonzero wet contribution");
+}
+
 int main() {
+    newEnginesAndFxZones();
     headMeters();
     filterLockGlides();
     patternWideLockGlides();

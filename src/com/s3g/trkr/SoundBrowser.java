@@ -3,14 +3,14 @@ package com.s3g.trkr;
 import java.util.function.BiFunction;
 
 final class SoundBrowser {
-    static final int VISIBLE_ROWS = 4, ENGINE_ROWS = 8;
+    static final int VISIBLE_ROWS = 4;
     private static final int[] ENGINE_ORDER = {
-        SoundPresets.FM_FULL_ENGINE, VoicePatch.FM, SoundPresets.NOISE_FULL_ENGINE, SoundPresets.NOISE_ENGINE,
+        SoundPresets.FM_FULL_ENGINE, VoicePatch.FM, SoundPresets.LOWFORM_ENGINE, SoundPresets.NOISE_FULL_ENGINE, SoundPresets.NOISE_ENGINE,
         SoundPresets.RESON_FULL_ENGINE, VoicePatch.RESON, SoundPresets.TABLE_FULL_ENGINE, VoicePatch.TABLE,
-        SoundPresets.CUT_UPS, SoundPresets.GRAINS, SoundPresets.SAMPLE, SoundPresets.SLICE,
+        SoundPresets.CUT_UPS, SoundPresets.GRAINS, SoundPresets.MOTION_ENGINE, SoundPresets.SAMPLE, SoundPresets.SLICE,
         SoundPresets.TEXTURE, SoundPresets.WAVESETS, SoundPresets.WEAVE
     };
-    static final int ENGINE_COUNT = ENGINE_ORDER.length;
+    static final int ENGINE_COUNT = ENGINE_ORDER.length, ENGINE_ROWS = (ENGINE_COUNT + 1) / 2;
 
     static int engineAt(int position) { return ENGINE_ORDER[position]; }
 

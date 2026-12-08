@@ -546,7 +546,87 @@ public final class GridMigrationTest {
             "path randomize can choose later slices and preserves cells outside the path");
     }
 
+    private static void motionLowformAndZones() {
+        float[] point = new float[2];
+        for (int y = 0; y <= 10; ++y) {
+            for (int x = 0; x <= 10; ++x) {
+                FxZoneSurface.toSurface(x / 10f, y / 10f, point);
+                float radius = FxZoneSurface.fromSurface(point[0], point[1], point);
+                check(radius <= 1.0001f && Math.abs(point[0] - x / 10f) < .0001f
+                        && Math.abs(point[1] - y / 10f) < .0001f,
+                    "the Night Ink surface round-trips the engine's logical position");
+            }
+        }
+        check(FxZoneSurface.fromSurface(1, .5f, point) > 1 && point[0] == 1 && point[1] == .5f,
+            "an outside drag projects to the field edge");
+        Pattern p = new Pattern();
+        p.setGroup(0, 0, LowformPatch.MODEL);
+        p.setGroup(1, 0, MotionPatch.MODEL);
+        p.setVoice(0, LowformPatch.MODEL, LowformPatch.BODY, 4);
+        p.setVoiceLock(1, 92, MotionPatch.SOUND, 7);
+        p.setCollisionEngine(2, MotionPatch.MODEL, VoicePatch.FM);
+        p.setCollisionVoice(2, MotionPatch.SOUND, 3);
+        p.setSend(1, MixEffects.XY, 80);
+        p.moveFxZone(0, 610, 554);
+        p.setFxZoneBias(4, 38);
+        p.setFxZoneParam(8, 245);
+        p.setEffect(MixEffects.XY_RETURN, 37);
+        Pattern restored = Pattern.fromSnapshot(new Pattern(), p.snapshot());
+        Pattern kit = Pattern.fromKit(new Pattern(), p.kitSnapshot());
+        check(restored.voice(0, LowformPatch.MODEL, LowformPatch.BODY) == 4
+                && restored.voiceLock(1, 92, MotionPatch.SOUND) == 7, "new engine settings and locks round-trip");
+        check(kit.collisionVoice(2, MotionPatch.SOUND) == 3 && kit.send(1, MixEffects.XY) == 80
+                && kit.fxZone(0, 0) == 610 && kit.fxZone(4, 2) == 38 && kit.fxZoneParam(8) == 245,
+            "kit recall carries the zone field, processor controls and collision voice");
+        check(restored.effect(MixEffects.XY_RETURN) == 37 && kit.effect(MixEffects.XY_RETURN) == 37,
+            "the return level travels in pattern and kit snapshots");
+        int[] mixer = restored.mixerSnapshot();
+        check(mixer[mixer.length - 1] == 37, "the compact mixer snapshot includes the XY return");
+
+        String preferenceKey = "values.16.sampleEngines";
+        Map<String, Object> preferences = new HashMap<>();
+        p.save(store(preferences));
+        check(new Pattern(store(preferences)).effect(MixEffects.XY_RETURN) == 37, "the return survives reopening the workspace");
+        byte[] previousWorkspace = Base64.getDecoder().decode((String) preferences.get(preferenceKey));
+        preferences.put(preferenceKey, withoutWord(previousWorkspace, Pattern.XY_RETURN_WORD));
+        Pattern previous = new Pattern(store(preferences));
+        Pattern previousPattern = Pattern.fromSnapshot(p,
+            withoutWord(Base64.getDecoder().decode(p.snapshot()), Pattern.XY_RETURN_WORD));
+        byte[] kitBytes = Base64.getDecoder().decode(p.kitSnapshot());
+        Pattern previousKit = Pattern.fromKit(p, withoutWord(kitBytes, kitBytes.length / Integer.BYTES - 2));
+        for (Pattern imported : new Pattern[] {previous, previousPattern, previousKit})
+            check(imported.effect(MixEffects.XY_RETURN) == 100 && imported.send(1, MixEffects.XY) == 80
+                    && imported.voice(0, LowformPatch.MODEL, LowformPatch.BODY) == 4,
+                "pre-return workspaces, patterns and kits preserve their settings at 100% return");
+        float[] gains = new float[FxZones.COUNT];
+        FxZones.weights(p.values, Pattern.FX_ZONES + FxZones.FIELD, 610, 554, gains);
+        check(gains[0] == 1f && gains[4] == 0f, "the relocated DRY site is fully dry");
+
+        Pattern old = new Pattern();
+        old.setSend(1, MixEffects.REVERB, 73);
+        old.values[Pattern.LOCK_COUNT] = 1;
+        old.values[Pattern.LOCK_BASE] = (Pattern.CELLS + 92) * LowformPatch.FIRST + VoicePatch.CUTOFF;
+        old.values[Pattern.LOCK_BASE + 1] = 2000;
+        byte[] data = Base64.getDecoder().decode(old.snapshot());
+        int before = Pattern.FX_ZONES * 4, after = Pattern.WORDS * 4;
+        byte[] legacy = java.util.Arrays.copyOf(data, before + data.length - after);
+        System.arraycopy(data, after, legacy, before, data.length - after);
+        Pattern migrated = Pattern.fromSnapshot(p, Base64.getEncoder().encodeToString(legacy));
+        check(migrated.voiceLock(1, 92, VoicePatch.CUTOFF) == 2000 && migrated.send(1, MixEffects.REVERB) == 73
+                && migrated.send(1, MixEffects.XY) == 0 && migrated.fxZone(0, 0) == 500,
+            "prior saved locks and sends migrate without enabling the XY stage");
+    }
+
+    private static String withoutWord(byte[] data, int word) {
+        int offset = word * Integer.BYTES;
+        ByteBuffer prior = ByteBuffer.allocate(data.length - Integer.BYTES);
+        prior.put(data, 0, offset);
+        prior.put(data, offset + Integer.BYTES, data.length - offset - Integer.BYTES);
+        return Base64.getEncoder().encodeToString(prior.array());
+    }
+
     public static void main(String[] args) {
+        motionLowformAndZones();
         Pattern extremes = new Pattern();
         for (int bpm : new int[]{1, 999}) {
             extremes.setTempo(bpm);

@@ -123,9 +123,19 @@ class PanelView extends View {
     }
 
     final void deckField(Canvas c, String label, String value, int x, int y, int width, int height, int ink) {
-        fill(c, x, y, width, 1, LINE);
+        deckField(c, label, value, x, y, width, height, ink, false);
+    }
+
+    final void deckField(Canvas c, String label, String value, int x, int y, int width, int height, int ink, boolean focused) {
+        controlSurface(c, x, y, width, height, focused, false);
         text(c, caps(label), x + 8, y + 17, 13, DIM);
         fittedText(c, value, x + 8, y + height - 12, 19, width - 16, ink);
+    }
+
+    final void controlSurface(Canvas c, int x, int y, int width, int height, boolean focused, boolean adjusting) {
+        if (focused) fill(c, x, y, width, height, PANEL);
+        fill(c, x, y, width, focused ? 2 : 1, focused ? HIT : LINE);
+        if (focused && adjusting) fill(c, x, y, 3, height, HIT);
     }
 
     final void fittedText(Canvas c, String label, int x, int y, int size, int available, int ink) {
@@ -147,14 +157,19 @@ class PanelView extends View {
     }
 
     final void deckTab(Canvas c, String label, int x, int width, int baseline, int bottom, boolean selected) {
+        deckTab(c, label, x, width, baseline, bottom, selected, selected ? TEXT : DIM, HIT);
+    }
+
+    final void deckTab(Canvas c, String label, int x, int width, int baseline, int bottom, boolean selected,
+                       int labelInk, int underlineInk) {
         label = caps(label);
         Typeface regular = paint.getTypeface();
         if (selected) paint.setTypeface(deckMedium);
         paint.setTextSize(17);
         float size = Math.min(17, 17 * (width - 10) / paint.measureText(label));
-        centered(c, label, x, baseline, width, size, selected ? TEXT : DIM);
+        centered(c, label, x, baseline, width, size, labelInk);
         paint.setTypeface(regular);
-        if (selected) fill(c, x + 12, bottom - 3, width - 24, 3, HIT);
+        if (selected) fill(c, x + 12, bottom - 3, width - 24, 3, underlineInk);
     }
 
     final void slider(Canvas c, float x, float y, float width, float position, float origin, int accent) {
