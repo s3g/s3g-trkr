@@ -3,7 +3,10 @@
 #include <array>
 
 namespace trkr {
-enum class Synthesis { FM, Reson, Table };
+enum class Synthesis { FM, Reson, Table, FullFm, FullReson, FullTable };
+constexpr bool fullSynthesis(Synthesis synthesis) {
+    return synthesis >= Synthesis::FullFm && synthesis <= Synthesis::FullTable;
+}
 
 struct ResonPatch {
     static constexpr int modes = 8;

@@ -39,11 +39,22 @@ public final class SongWarpsTest {
         pattern.pin(0, 1, 5, 77);
         int before = saved.cycleTicks(pattern);
         int[] headB = saved.offsets(before);
-        pattern.cycleRate(0, 1);
+        pattern.setRate(0, 1, 2);
         int after = saved.cycleTicks(pattern);
         check(before != after && before != 96 && headB.length == before + 1
             && saved.offsets(after).length == after + 1 && saved.offsets(before).length == before + 1,
             "head references follow the rhythm duration and rate, including non-beat-aligned cycles");
+        int[] cells = new int[Pattern.POINTS];
+        long[] visits = new long[Pattern.POINTS];
+        for (int i = 0; i < cells.length; ++i) { cells[i] = i; visits[i] = i; }
+        pattern.setGridSize(16);
+        pattern.record(0, 1, cells, visits, cells.length, visits.length);
+        pattern.setRate(0, 1, 3);
+        int ticks = saved.cycleTicks(pattern);
+        int[] longest = saved.offsets(ticks);
+        check(ticks == Pattern.MAX_LOOP_STEPS * Pattern.PPQN / 4
+            && longest[ticks] == ticks * SongWarps.ONE && longest[ticks] > 0,
+            "the slowest 256-visit head warp stays within the fixed-point range");
         System.out.println("TRKR warp shape, identity, snapshot and serial timing checks passed");
     }
 }

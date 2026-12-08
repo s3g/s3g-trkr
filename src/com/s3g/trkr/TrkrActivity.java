@@ -43,12 +43,12 @@ import java.util.concurrent.Executors;
 public final class TrkrActivity extends Activity implements DisplayManager.DisplayListener {
     private static final int LOAD_WAV = 100, SAVE_MARKED_WAV = 103;
     private static final int STICK_REPEAT_DELAY = 280, STICK_REPEAT_INTERVAL = 115;
-    static final int HEAD = 0, TABLE = 1, ENGINE = 2, EDIT = 3, MIXER = 4, SONG = 5;
+    static final int HEAD = 0, TABLE = 1, ENGINE = 2, EDIT = 3, MIXER = 4, TIMING = 5, PROJECT = 6;
     private SharedPreferences store;
     private DisplayManager displays;
     private Presentation lower;
     private TrkrView grid, fallback, deck;
-    private boolean visible, selectHeld, selectChord, l1Held, auditionHeld, destroyed;
+    private boolean visible, selectHeld, selectChord, auditionHeld, destroyed;
     private int hatX, hatY, lastDx, lastDy, stickStep, sampleTarget, midiChoice;
     private boolean lastWasHat;
     private long lastMove, nextValueEdit = Long.MAX_VALUE, nextStatus;
@@ -56,14 +56,22 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     private final Handler ui = new Handler();
     private final ExecutorService files = Executors.newSingleThreadExecutor();
     private final int[] sampleGeneration = new int[Pattern.GROUPS];
+    private final int[] transientRequests = new int[Pattern.GROUPS];
     private final int[] soundSelection = new int[Pattern.GROUPS];
     private final int[] sampleFrames = new int[Pattern.GROUPS];
     private final int[] sampleCueEnd = new int[Pattern.GROUPS];
     private final String[][] sampleCueNames = new String[Pattern.GROUPS][];
     private final PlaybackSource[] sampleSources = new PlaybackSource[Pattern.GROUPS];
     private int observedSampleRate;
-    private SliceEditor pendingSliceSave;
+    private SliceEditor sliceEditor, pendingSliceSave;
+    private boolean openingSliceEditor;
     private AlertDialog presetPrompt;
+    private CollisionEditor collisionEditor;
+    boolean clipboardOpen, clipboardAllPlanes, clipboardPlacing;
+    GridClipboard.Area clipboardSelection;
+    GridClipboard clipboard;
+    int clipboardTarget = -1;
+    private int clipboardAnchor;
     SoundBrowser soundBrowser;
     SoundLibrary sounds;
     final String[] sampleName = {"", "", "", ""};
@@ -73,10 +81,16 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     TrkrAudio audio;
     SongDesk song;
     int group, plane, cell, page, editVersion;
+    boolean timingWarps;
     boolean locksView, lockValueView;
     int envelopePage, envelopeFocus;
+    private final int[][] enginePages = new int[Pattern.GROUPS][VoicePatch.SYNTH_NAMES.length + VoicePatch.ENGINES];
+    private final TonePages.Selection engineSelection = new TonePages.Selection();
+    private final java.util.function.IntUnaryOperator engineValues = this::envelopeValue;
     boolean envelopeEditing;
     private LockUndo lockUndo;
+    final TableHistory tableHistory = new TableHistory();
+    private int stickHistoryKey = -1, stickHistoryRevision;
     private volatile int loadSerial;
     private int workspaceSerial, loadingSamples;
     String loadStatus = "";
@@ -100,26 +114,40 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     private static final class PlaybackSource {
         final Uri uri;
-        final int[] cuts;
+        final int[] cuts, fileCuts;
+        final int embeddedCueCount, transientSensitivity;
+        int[] transientCuts;
         int rate;
 
-        PlaybackSource(Uri uri, int[] cuts, int rate) {
+        PlaybackSource(Uri uri, int[] cuts, int[] fileCuts, int[] transientCuts, int embeddedCueCount, int rate,
+                       int transientSensitivity) {
             this.uri = uri;
             this.cuts = cuts;
+            this.fileCuts = fileCuts;
+            this.transientCuts = transientCuts;
+            this.embeddedCueCount = embeddedCueCount;
             this.rate = rate;
+            this.transientSensitivity = transientSensitivity;
         }
     }
 
     private static final class LockUndo {
         final Pattern pattern;
         final int group, cell, field, previous;
+        final int[] cellLocks;
 
         LockUndo(Pattern pattern, int group, int cell, int field) {
             this.pattern = pattern;
             this.group = group;
             this.cell = cell;
             this.field = field;
-            previous = pattern.voiceLock(group, cell, field);
+            previous = field == Pattern.NO_LOCK ? Pattern.NO_LOCK : pattern.voiceLock(group, cell, field);
+            cellLocks = field == Pattern.NO_LOCK ? pattern.copyVoiceLocks(group, cell) : null;
+        }
+
+        boolean restore() {
+            return cellLocks == null ? pattern.setVoiceLock(group, cell, field, previous)
+                : pattern.replaceVoiceLocks(group, cell, cellLocks);
         }
     }
 
@@ -128,20 +156,23 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             if (!visible) return;
             long visits = readout[Pattern.DISPLAY_HEADS + plane];
             long warpTick = readout[Pattern.DISPLAY_WARP];
-            int filterIndex = Pattern.DISPLAY_FILTER + group * Pattern.DISPLAY_FILTER_WORDS;
-            long filter = readout[filterIndex];
+            long collision = readout[Pattern.DISPLAY_COLLISION];
+            int mode = page == EDIT ? envelopeMode() : -1;
+            int envelopeIndex = Pattern.envelopeDisplay(group, mode == 1);
+            long envelope = readout[envelopeIndex];
             audio.readDisplay(readout, scratch);
             song.observe(readout[Pattern.DISPLAY_SONG]);
-            if (page == HEAD && visits != readout[Pattern.DISPLAY_HEADS + plane]
-                    || page == EDIT && envelopeMode() == 1 && filter != readout[filterIndex]
-                    || page == SONG && song.view() == SongDesk.WARPS && warpTick != readout[Pattern.DISPLAY_WARP]) {
+            if (page == HEAD && (visits != readout[Pattern.DISPLAY_HEADS + plane]
+                    || collision != readout[Pattern.DISPLAY_COLLISION])
+                    || (mode == 0 || mode == 1) && envelope != readout[envelopeIndex]
+                    || page == TIMING && timingWarps && warpTick != readout[Pattern.DISPLAY_WARP]) {
                 if (deck != null) deck.invalidate();
                 else fallback.invalidate();
             }
             long now = SystemClock.uptimeMillis();
             if (!canEditWithStick()) nextValueEdit = Long.MAX_VALUE;
             else if (now >= nextValueEdit) {
-                adjust(stickStep);
+                adjust(stickStep, true);
                 nextValueEdit = now + STICK_REPEAT_INTERVAL;
             }
             if (now >= nextStatus) {
@@ -168,6 +199,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         store = getSharedPreferences("planes-v1", MODE_PRIVATE);
         sounds = new SoundLibrary(getSharedPreferences("sound-presets", MODE_PRIVATE));
         pattern = new Pattern(store);
+        tableHistory.reset(pattern);
         if (state != null) sampleTarget = state.getInt("sampleTarget");
         audio = new TrkrAudio(getSystemService(AudioManager.class), pattern);
         for (TrkrAudio.Output profile : TrkrAudio.Output.values())
@@ -216,6 +248,8 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     @Override protected void onDestroy() {
         destroyed = true;
+        if (collisionEditor != null) collisionEditor.dismiss();
+        if (sliceEditor != null) sliceEditor.dismiss();
         song.stopShare();
         files.shutdown();
         audio.close();
@@ -229,7 +263,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         if (focused) immersive(getWindow());
     }
 
-    private static void immersive(Window window) {
+    static void immersive(Window window) {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
             | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
@@ -295,7 +329,10 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         if (deck != null) deck.invalidate();
     }
 
-    void edited() {
+    void edited() { edited(false); }
+
+    private void edited(boolean continuingTableEdit) {
+        tableHistory.record(pattern, continuingTableEdit);
         ++editVersion;
         audio.change(pattern);
         song.refreshPatternWarp();
@@ -384,6 +421,8 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             } else {
                 next.setTempo(pattern.tempo());
                 pattern = next;
+                tableHistory.reset(pattern);
+                newClipboardSelection();
                 cell = pattern.clipCell(cell);
                 lockUndo = null;
             }
@@ -458,6 +497,8 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         audio.playing = false;
         audio.rewind();
         pattern = next;
+        tableHistory.reset(pattern);
+        newClipboardSelection();
         cell = pattern.clipCell(cell);
         lockUndo = null;
         ++editVersion;
@@ -483,17 +524,108 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     void toggleGridSize() {
         if (song.active()) return;
         int size = pattern.gridSize();
-        pattern.setGridSize(size == 16 ? 8 : size + 4);
+        pattern.setGridSize(size == Pattern.COLS ? 8 : size + 2);
         tablesChanged();
     }
 
     void tablesChanged() {
         cell = pattern.clipCell(cell);
+        clipboardSelection = null;
+        clipboardTarget = -1;
+        edited();
+    }
+
+    void toggleClipboard() {
+        if (!clipboardOpen && song.active()) return;
+        if (clipboardOpen) {
+            clipboardOpen = false;
+            if (clipboard != null && clipboard.cut) clipboard = null;
+        } else {
+            if (soundBrowser != null) closeSoundBrowser();
+            clearController();
+            clipboardOpen = true;
+            locksView = false;
+            clipboardPlacing = clipboard != null;
+            clipboardTarget = -1;
+            clipboardSelection = null;
+        }
+        invalidateControls();
+    }
+
+    void selectClipboardCell(int address, boolean start) {
+        cell = address;
+        if (clipboardPlacing) clipboardTarget = address;
+        else {
+            if (start) clipboardAnchor = address;
+            clipboardSelection = new GridClipboard.Area(clipboardAnchor, address);
+        }
+        invalidateControls();
+    }
+
+    void captureClipboard(boolean cut) {
+        if (clipboardSelection == null || song.active()) return;
+        int planes = clipboardAllPlanes ? GridClipboard.ALL_PLANES : 1 << plane;
+        clipboard = new GridClipboard(pattern, clipboardSelection, planes, cut, editVersion);
+        clipboardPlacing = true;
+        clipboardSelection = null;
+        clipboardTarget = -1;
+        invalidateControls();
+    }
+
+    void deleteClipboardSelection() {
+        if (clipboardSelection == null || song.active()) return;
+        int planes = clipboardAllPlanes ? GridClipboard.ALL_PLANES : 1 << plane;
+        GridClipboard.delete(pattern, clipboardSelection, planes);
+        clipboardSelection = null;
+        edited();
+    }
+
+    void changeTableHistory(boolean redo) {
+        if (song.active()) return;
+        if (redo ? tableHistory.redo(pattern) : tableHistory.undo(pattern)) finishTableRestore();
+    }
+
+    void restoreSavedTables() {
+        if (song.active()) return;
+        ProjectLibrary.Entry saved = song.selectedPattern();
+        if (saved == null || pattern.sameTables(saved.pattern)) return;
+        song.endWarpAudition();
+        pattern.copyTables(saved.pattern);
+        finishTableRestore();
+    }
+
+    private void finishTableRestore() {
+        lockUndo = null;
+        if (clipboard != null && clipboard.cut) newClipboardSelection();
+        tablesChanged();
+    }
+
+    void newClipboardSelection() {
+        // Discard any pending move. A previous copy can remain available when the panel is reopened.
+        if (clipboard != null && clipboard.cut) clipboard = null;
+        clipboardPlacing = false;
+        clipboardSelection = null;
+        clipboardTarget = -1;
+        invalidateControls();
+    }
+
+    void pasteClipboard() {
+        if (clipboard == null || clipboardTarget < 0 || song.active()) return;
+        String error = clipboard.paste(pattern, clipboardTarget, editVersion);
+        if (error != null) {
+            toast(error);
+            return;
+        }
+        if (clipboard.cut) {
+            clipboard = null;
+            newClipboardSelection();
+        }
         edited();
     }
 
     void toggleLocksView() {
         if (song.active()) return;
+        if (clipboardOpen) toggleClipboard();
         if (soundBrowser != null) closeSoundBrowser();
         locksView = !locksView;
         if (locksView) {
@@ -518,14 +650,18 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         edited();
     }
 
-    void adjust(int amount) {
+    void adjust(int amount, boolean repeating) {
         if (amount == 0 || song.active() || editingLocks()) return;
+        int key = (plane * Pattern.GROUPS + group) * Pattern.CELLS + cell;
+        boolean continuing = repeating && key == stickHistoryKey && editVersion == stickHistoryRevision;
         if (plane == 0 && pattern.slices(group)) {
             int count = sliceCount(group);
             int current = pattern.slice(group, cell);
             pattern.setSlice(group, cell, Math.min(count - 1, current + amount));
             if (pattern.slice(group, cell) == current) return;
-            edited();
+            edited(continuing);
+            stickHistoryKey = key;
+            stickHistoryRevision = editVersion;
             if (!audio.playing) audio.preview(group, cell);
             return;
         }
@@ -538,7 +674,9 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             pattern.set(plane, cell, current + amount);
             if (pattern.value(plane, cell) == current) return;
         }
-        edited();
+        edited(continuing);
+        stickHistoryKey = key;
+        stickHistoryRevision = editVersion;
     }
 
     void toggleHit() {
@@ -550,7 +688,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     void rhythmFill(boolean euclidean) {
         if (euclidean) pattern.euclideanRhythm(group);
-        else pattern.randomizeRhythm(group, random);
+        else pattern.randomizeRhythm(group, pattern.slices(group) ? sliceCount(group) : 0, random);
         edited();
         Log.i("TRKR", (euclidean ? "Euclidean" : "Weighted random") + " rhythm "
             + (pattern.pathScope ? "path" : "table") + " hits=" + pattern.rhythmHits(group)
@@ -585,8 +723,8 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         String title = Pattern.MODELS[model] + "  ·  " + VoicePatch.LABELS[field];
         boolean note = field == VoicePatch.NOTE;
         boolean log = field == VoicePatch.CUTOFF;
-        int min = note ? 0 : VoicePatch.MIN[field];
-        int max = VoicePatch.MAX[field];
+        int min = note ? 0 : VoicePatch.min(field);
+        int max = VoicePatch.max(field);
         boolean fine = !log && max > 500;
         int value = note ? pattern.drumNote(g) : pattern.voice(g, model, field);
         int steps = fine || log ? 1000 : max - min;
@@ -649,18 +787,84 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         });
     }
 
+    boolean usesHeadMap(int head) {
+        int model = pattern.group(head, 0), field = SamplePatch.regionSourceField(model);
+        return Pattern.usesRegions(model) && (field < 0 || pattern.voice(head, model, field) == 0);
+    }
+
     int sliceCount(int g) {
-        String[] cues = sampleCueNames[g];
-        if (cues != null) return cues.length;
-        int equal = pattern.group(g, 5);
-        return sampleFrames[g] == 0 ? equal : Math.min(equal, sampleFrames[g]);
+        int model = pattern.group(g, 0), mapField = SamplePatch.regionSourceField(model);
+        int map = mapField < 0 ? 0 : pattern.voice(g, model, mapField);
+        int equal = map == 0 ? pattern.group(g, 5) : pattern.voice(g, model, SamplePatch.regionCountField(model));
+        int position = mapField < 0 ? 50 : pattern.voice(g, model, SamplePatch.regionPositionField(model));
+        int field = mapField < 0 ? 100 : pattern.voice(g, model, SamplePatch.regionWidthField(model));
+        return regionCount(g, map, equal, position, field);
+    }
+
+    private int regionCount(int g, int map, int equal, int position, int field) {
+        if (sampleSources[g] == null) return equal;
+        int frames = sampleFrames[g], width = Math.max(1, frames * field / 100);
+        int start = Math.max(0, Math.min(frames - width, frames * position / 100 - width / 2)), end = start + width;
+        int[] marks = sliceMarkers(sampleSources[g], map);
+        if (marks == null) return Math.min(equal, width);
+
+        int count = 1;
+        for (int marker : marks) if (marker > start && marker < end) count++;
+        return count;
+    }
+
+    private static int[] sliceMarkers(PlaybackSource source, int map) {
+        if (map == 0) return source.cuts;
+        if ((map == SamplePatch.MAP_WAV_CUES || map == SamplePatch.MAP_AUTO)
+                && source.fileCuts != null && source.fileCuts.length > 1) return source.fileCuts;
+        if ((map == SamplePatch.MAP_TRANSIENTS || map == SamplePatch.MAP_AUTO)
+                && source.transientCuts != null && source.transientCuts.length > 1) return source.transientCuts;
+        return null;
+    }
+
+    int embeddedCueCount(int head) {
+        PlaybackSource source = sampleSources[head];
+        return source == null ? 0 : source.embeddedCueCount;
+    }
+
+    String transientRegionCount(int head, int model, java.util.function.IntUnaryOperator parameters) {
+        if (sampleSources[head] == null) return "—";
+        int count = regionCount(head, SamplePatch.MAP_TRANSIENTS, parameters.applyAsInt(SamplePatch.regionCountField(model)),
+            parameters.applyAsInt(SamplePatch.regionPositionField(model)),
+            parameters.applyAsInt(SamplePatch.regionWidthField(model)));
+        return Integer.toString(count);
+    }
+
+    String regionMapStatus(int head, int mapField) {
+        PlaybackSource source = sampleSources[head];
+        if (source == null) return "NO WAV LOADED";
+        int map = pattern.voice(head, pattern.group(head, 0), mapField);
+        int[] markers = sliceMarkers(source, map);
+        int count = sliceCount(head);
+        String regions = count + (count == 1 ? " REGION" : " REGIONS");
+        if (map == SamplePatch.MAP_WAV_CUES)
+            return (markers == null ? "EQUAL FALLBACK · " : "ACTIVE · ") + regions;
+        if (map == SamplePatch.MAP_TRANSIENTS)
+            return markers == null ? "NO ONSETS · EQUAL FALLBACK" : "TRANSIENTS";
+        if (markers == null) return "EQUAL · " + regions;
+        return (markers == source.transientCuts ? "TRANSIENTS · " : "WAV CUES · ") + regions;
+    }
+
+    private String[] sliceNames(int head) {
+        PlaybackSource source = sampleSources[head];
+        if (source == null || source.fileCuts == null) return null;
+        int model = pattern.group(head, 0), field = SamplePatch.regionSourceField(model);
+        int map = field < 0 ? 0 : pattern.voice(head, model, field);
+        if (sliceMarkers(source, map) != source.fileCuts
+                || (field >= 0 && pattern.voice(head, model, SamplePatch.regionWidthField(model)) != 100)) return null;
+        return sampleCueNames[head];
     }
 
     void chooseCellSlice(int address, int g) {
         Pattern target = pattern;
         int count = sliceCount(g), generation = sampleGeneration[g], current = target.slice(g, address);
         String[] choices = new String[count];
-        String[] cues = sampleCueNames[g];
+        String[] cues = sliceNames(g);
         for (int i = 0; i < count; ++i) {
             String name = cues == null ? "" : cues[i];
             choices[i] = Pattern.sliceLabel(i) + (name.isEmpty() ? "" : "  ·  " + name);
@@ -748,6 +952,19 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     void fill(boolean euclid, boolean shuffle) {
         pattern.fill(plane, group, euclid, shuffle ? random : null);
         edited();
+    }
+
+    void setProjectTempo(int bpm, boolean dragging) {
+        if (song.active()) return;
+        int previous = pattern.tempo();
+        pattern.setTempo(bpm);
+        if (pattern.tempo() == previous) return;
+        if (dragging) {
+            audio.change(pattern);
+            invalidateControls();
+        } else {
+            edited();
+        }
     }
 
     void togglePlay() {
@@ -908,6 +1125,11 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     private ReadyWav readWav(Uri uri, int rate, boolean readCues, boolean requireCues, int g) throws IOException {
+        return readWav(uri, rate, readCues, requireCues, g, transientSensitivity(g, uri.toString()));
+    }
+
+    private ReadyWav readWav(Uri uri, int rate, boolean readCues, boolean requireCues, int g, int transientSensitivity)
+            throws IOException {
         Wav wav = Wav.read(getContentResolver().openInputStream(uri), rate);
         List<WavCues.Cue> cues;
         try {
@@ -916,15 +1138,17 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             cues = java.util.Collections.emptyList();
             Log.i("TRKR", "WAV cues unavailable for " + Pattern.PADS[g], unavailable);
         }
-        int[] cuts = readCues ? cueFrames(cues) : null;
-        String[] names = cuts == null ? null : cues.stream().map(cue -> cue.name).toArray(String[]::new);
+        int[] fileCuts = cueFrames(cues), cuts = readCues ? fileCuts : null;
+        String[] names = fileCuts == null ? null : cues.stream().map(cue -> cue.name).toArray(String[]::new);
         if (requireCues && cuts == null) throw new IOException("This WAV has no usable cue markers");
         int cueEnd = cues.isEmpty() ? 0 : cues.size() > 1 ? cues.get(1).frame : wav.sourceFrames;
         String name = "file".equals(uri.getScheme()) ? new File(uri.getPath()).getName() : sampleTitle(uri);
-        long handle = TrkrAudio.preparePlaybackSample(wav, cuts);
+        long handle = TrkrAudio.preparePlaybackSample(wav, cuts, fileCuts, transientSensitivity);
         if (handle == 0) throw new IOException("Sample could not be prepared");
         Log.i("TRKR", "Sample " + Pattern.PADS[g] + " " + wav.sourceRate + " -> " + wav.rate + " Hz PCM16");
-        return new ReadyWav(handle, new PlaybackSource(uri, cuts, wav.rate), wav.sourceFrames, cueEnd, names, name);
+        PlaybackSource source = new PlaybackSource(uri, cuts, fileCuts, TrkrAudio.preparedTransientCuts(handle),
+            WavCues.embeddedCount(cues), wav.rate, transientSensitivity);
+        return new ReadyWav(handle, source, wav.sourceFrames, cueEnd, names, name);
     }
 
     private List<WavCues.Cue> readSampleCues(Uri uri, int frames) throws IOException {
@@ -936,11 +1160,17 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         return cues.isEmpty() ? null : cues.stream().mapToInt(cue -> cue.frame).toArray();
     }
 
-    long prepareKitSample(String source, boolean withCues, int rate) throws IOException {
+    long prepareKitSample(String source, boolean withCues, int rate, int transientSensitivity) throws IOException {
         Uri uri = Uri.parse(source);
         Wav wav = Wav.read(getContentResolver().openInputStream(uri), rate);
-        int[] cuts = withCues ? cueFrames(readSampleCues(uri, wav.sourceFrames)) : null;
-        return TrkrAudio.preparePlaybackSample(wav, cuts);
+        int[] fileCuts = null;
+        try {
+            fileCuts = cueFrames(readSampleCues(uri, wav.sourceFrames));
+        } catch (IOException | SecurityException unavailable) {
+            if (withCues) throw unavailable;
+            Log.i("TRKR", "Kit WAV cues unavailable", unavailable);
+        }
+        return TrkrAudio.preparePlaybackSample(wav, withCues ? fileCuts : null, fileCuts, transientSensitivity);
     }
 
     private void matchSampleRate(int g, int rate) {
@@ -951,8 +1181,9 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             if (audio.sampleRate() != rate) return;
             try {
                 Wav wav = Wav.read(getContentResolver().openInputStream(source.uri), rate);
-                long sample = TrkrAudio.preparePlaybackSample(wav, source.cuts);
+                long sample = TrkrAudio.preparePlaybackSample(wav, source.cuts, source.fileCuts, source.transientSensitivity);
                 if (sample == 0) throw new IOException("Sample could not be prepared");
+                int[] transients = TrkrAudio.preparedTransientCuts(sample);
                 ui.post(() -> {
                     if (destroyed || (loadingSamples & (1 << g)) != 0 || sampleSources[g] != source
                             || audio.sampleRate() != rate || source.rate == rate) {
@@ -960,6 +1191,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                         return;
                     }
                     audio.setSample(g, sample);
+                    source.transientCuts = transients;
                     source.rate = rate;
                     Log.i("TRKR", "Sample " + Pattern.PADS[g] + " prepared for " + rate + " Hz output");
                 });
@@ -969,12 +1201,67 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         });
     }
 
+    private static String transientSensitivityKey(int head, String source) {
+        return "wav.transientSensitivity." + head + "." + source;
+    }
+
+    int transientSensitivity(int head, String source) {
+        return store.getInt(transientSensitivityKey(head, source), TrkrAudio.DEFAULT_TRANSIENT_SENSITIVITY);
+    }
+
+    int transientSensitivity(int head) {
+        PlaybackSource source = sampleSources[head];
+        return source == null ? TrkrAudio.DEFAULT_TRANSIENT_SENSITIVITY : source.transientSensitivity;
+    }
+
+    void chooseTransientSensitivity() {
+        int head = group;
+        PlaybackSource source = sampleSources[head];
+        if (source == null) { toast("Load a WAV first"); return; }
+        int generation = sampleGeneration[head];
+        chooseNumber("Transient sensitivity", 0, 100, source.transientSensitivity, value -> value + "%", value -> {
+            if (value == source.transientSensitivity || !sameTransientSource(head, source, generation)) return;
+            int request = ++transientRequests[head];
+            files.execute(() -> {
+                try {
+                    ReadyWav wav = readWav(source.uri, audio.sampleRate(), source.cuts != null, false, head, value);
+                    ui.post(() -> {
+                        if (!sameTransientSource(head, source, generation) || request != transientRequests[head]) {
+                            TrkrAudio.discardSample(wav.handle);
+                            return;
+                        }
+                        audio.setSample(head, wav.handle);
+                        acceptWav(head, wav);
+                        store.edit().putInt(transientSensitivityKey(head, source.uri.toString()), value).apply();
+                        matchSampleRate(head, audio.sampleRate());
+                        int regions = wav.source.transientCuts.length;
+                        Log.i("TRKR", "Transient map " + Pattern.PADS[head] + " sensitivity=" + value + " onsets=" + (regions - 1));
+                        invalidateControls();
+                    });
+                } catch (IOException | SecurityException failure) {
+                    ui.post(() -> {
+                        if (sameTransientSource(head, source, generation) && request == transientRequests[head])
+                            toast(failure.getMessage());
+                    });
+                }
+            });
+        });
+    }
+
+    private boolean sameTransientSource(int head, PlaybackSource source, int generation) {
+        return !destroyed && !song.active() && (loadingSamples & (1 << head)) == 0
+            && sampleSources[head] == source && generation == sampleGeneration[head];
+    }
+
     void editSlices() {
+        if (openingSliceEditor || modalEditorOpen()) return;
         int target = group, generation = sampleGeneration[target];
         String source = store.getString("wav." + target, "");
         if (source.isEmpty()) { toast("Load a WAV first"); return; }
         Uri uri = Uri.parse(source);
         int equalCount = pattern.group(target, 5);
+        int initialSlice = pattern.slices(target) ? pattern.slice(target, cell) : 0;
+        openingSliceEditor = true;
         files.execute(() -> {
             try {
                 byte[] bytes = WavCues.readBytes(getContentResolver().openInputStream(uri));
@@ -982,13 +1269,26 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                 java.util.List<WavCues.Cue> cues = WavCues.read(bytes, wav.stereo.length / 2);
                 SliceEditor.Source wave = new SliceEditor.Source(target, generation, uri, bytes, wav, cues, equalCount);
                 ui.post(() -> {
-                    if (!destroyed && visible && sampleGeneration[target] == generation)
-                        new SliceEditor(this, wave).show();
+                    openingSliceEditor = false;
+                    if (destroyed || !visible || group != target || sampleGeneration[target] != generation || modalEditorOpen()) return;
+                    clearController();
+                    sliceEditor = new SliceEditor(this, wave, initialSlice);
+                    sliceEditor.show();
                 });
             } catch (IOException | SecurityException failure) {
-                ui.post(() -> { if (!destroyed) toast(failure.getMessage()); });
+                ui.post(() -> {
+                    openingSliceEditor = false;
+                    if (!destroyed) toast(failure.getMessage());
+                });
             }
         });
+    }
+
+    void sliceEditorClosed(SliceEditor editor) {
+        if (sliceEditor != editor) return;
+        sliceEditor = null;
+        clearController();
+        if (!destroyed) invalidateControls();
     }
 
     void analyseSliceDraft(SliceEditor editor, int sensitivity) {
@@ -998,12 +1298,27 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         });
     }
 
-    void previewSlice(SliceEditor.Source source, int start, int end) {
+    boolean updateSlicePreRoll(SliceEditor editor, Pattern original, int ms) {
+        int head = editor.source.group;
+        if (sliceEditor != editor || pattern != original || sampleGeneration[head] != editor.source.generation) {
+            toast("The head changed. Reopen Slice Edit.");
+            return false;
+        }
+        int field = SamplePatch.SLICE_PREROLL;
+        if (pattern.voice(head, Pattern.SLICE_MODEL, field) != ms) {
+            pattern.setVoice(head, Pattern.SLICE_MODEL, field, ms);
+            edited();
+        }
+        return true;
+    }
+
+    boolean previewSlice(SliceEditor.Source source, int start, int end) {
         if (sampleGeneration[source.group] != source.generation) {
             toast("The loaded sample changed. Reopen Slice Edit.");
-            return;
+            return false;
         }
         audio.previewSlice(source.group, start, end);
+        return true;
     }
 
     void createMarkedWav(SliceEditor editor) {
@@ -1060,6 +1375,30 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             if (cursor != null && cursor.moveToFirst() && cursor.getString(0) != null) return cursor.getString(0);
         } catch (RuntimeException ignored) {}
         return "WAV LOADED";
+    }
+
+    boolean modalEditorOpen() { return collisionEditor != null || sliceEditor != null; }
+
+    void openCollisionEditor(int head) {
+        if (modalEditorOpen()) return;
+        clearController();
+        collisionEditor = new CollisionEditor(this, head);
+        collisionEditor.show();
+    }
+
+    void collisionEditorClosed(CollisionEditor editor) {
+        if (collisionEditor != editor) return;
+        collisionEditor = null;
+        clearController();
+        if (!destroyed) audio.stopPresetPreview();
+    }
+
+    void auditionCollision(Pattern draft, int head) {
+        if (Pattern.usesSample(draft.collisionModel(head)) && sampleFrames[head] == 0) {
+            toast("Load a WAV for " + Pattern.PADS[head] + " in ENGINE");
+            return;
+        }
+        audio.previewPreset(draft.collisionPreview(head, fileSlices(head) ? sampleCueEnd[head] : 0));
     }
 
     void openSoundBrowser() {
@@ -1260,9 +1599,12 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     void saveWorkspace() { pattern.save(store); }
 
+    boolean canEditGlitch() { return plane == 3 || editingLocks(); }
+
     int envelopeMode() {
         int model = pattern.group(group, 0);
-        return envelopePage == 2 && !Pattern.hasEngineControls(model) ? 0 : envelopePage;
+        if ((envelopePage == 2 && !Pattern.hasEngineControls(model)) || (envelopePage == 3 && !canEditGlitch())) return 0;
+        return envelopePage;
     }
 
     int focusedEnvelopeField() {
@@ -1270,9 +1612,44 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         return fields[Math.min(envelopeFocus, fields.length - 1)];
     }
 
+    TonePages activeTonePages() {
+        return envelopeMode() == 2 ? VoicePatch.enginePages(pattern.group(group, 0), pattern.synth(group)) : null;
+    }
+
+    private int enginePageSlot() {
+        int model = pattern.group(group, 0);
+        return model >= VoicePatch.SYNTHS ? VoicePatch.SYNTH_NAMES.length + model : pattern.synth(group);
+    }
+
+    TonePages.Selection activeEngineSelection() {
+        TonePages tone = activeTonePages();
+        return tone == null ? null : engineSelection.update(tone, engineValues);
+    }
+
+    int enginePage() {
+        TonePages.Selection selection = activeEngineSelection();
+        return selection == null ? 0 : selection.page(enginePages[group][enginePageSlot()]);
+    }
+
+    boolean changeEnginePage(int delta) {
+        TonePages.Selection selection = activeEngineSelection();
+        if (selection == null) return false;
+        int current = selection.page(enginePages[group][enginePageSlot()]);
+        int next = selection.advance(current, delta);
+        if (next == current) return false;
+        enginePages[group][enginePageSlot()] = next;
+        envelopeFocus = delta < 0 ? 3 : 0;
+        envelopeEditing = false;
+        invalidateControls();
+        return true;
+    }
+
     int[] envelopeFields() {
         int mode = envelopeMode(), model = pattern.group(group, 0);
         if (mode == 3) return VoicePatch.GLITCH_FIELDS;
+        if (mode == 1) return VoicePatch.filterFields(envelopeValue(VoicePatch.PEAK_CUTOFF));
+        TonePages.Selection selection = activeEngineSelection();
+        if (selection != null) return selection.fields(enginePages[group][enginePageSlot()]);
         if (mode == 2 && model >= Pattern.CUT_MODEL) return VoicePatch.phraseFields(model);
         return VoicePatch.ENV_FIELDS[mode == 2 ? 2 + pattern.synth(group) : mode];
     }
@@ -1283,9 +1660,24 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         envelopeEditing = false;
     }
 
+    void retainEnvelopeFocus(int field) {
+        int[] fields = envelopeFields();
+        for (int i = 0; i < fields.length; ++i) {
+            if (fields[i] != field) continue;
+            envelopeFocus = i;
+            return;
+        }
+        envelopeFocus = Math.min(envelopeFocus, fields.length - 1);
+    }
+
     int envelopeValue(int field) {
-        int locked = editingLocks() ? pattern.voiceLock(group, cell, field) : Pattern.NO_LOCK;
-        return locked == Pattern.NO_LOCK ? pattern.voice(group, pattern.group(group, 0), field) : locked;
+        boolean editing = editingLocks();
+        int locked = editing ? pattern.voiceLock(group, cell, field) : Pattern.NO_LOCK;
+        if (locked != Pattern.NO_LOCK) return locked;
+        int model = pattern.group(group, 0), value = pattern.voice(group, model, field);
+        if (editing && FullTablePatch.contains(field)) return pattern.tableLockBase(group, model, cell, field, value);
+        return field >= FullNoisePatch.RATIOS && field < FullNoisePatch.LEVELS
+            ? FullNoisePatch.resolved(field, value, envelopeValue(FullNoisePatch.STYLE)) : value;
     }
 
     boolean writeVoiceLock(int g, int address, int field, int value, boolean start) {
@@ -1295,19 +1687,29 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             return false;
         }
         if (undo != null) lockUndo = undo;
+        retainEnvelopeFocus(field);
+        tableHistory.record(pattern, !start);
         ++editVersion;
         audio.change(pattern);
         invalidateControls();
         return true;
     }
 
+    boolean canClearCellLocks() { return pattern.hasVoiceLocks(group, cell); }
+
+    void clearCellLocks() {
+        if (!editingLocks() || !canClearCellLocks()) return;
+        lockUndo = new LockUndo(pattern, group, cell, Pattern.NO_LOCK);
+        pattern.clearVoiceLocks(group, cell);
+        edited();
+    }
+
     boolean canUndoLock() { return lockUndo != null && lockUndo.pattern == pattern; }
 
     void undoVoiceLock() {
         if (!editingLocks() || !canUndoLock()) return;
-        LockUndo undo = lockUndo;
+        if (!lockUndo.restore()) { toast("Pattern lock limit reached"); return; }
         lockUndo = null;
-        pattern.setVoiceLock(undo.group, undo.cell, undo.field, undo.previous);
         edited();
     }
 
@@ -1316,11 +1718,12 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         int current = Math.min(envelopeFocus, fields.length - 1);
         if (envelopeEditing) {
             int field = fields[current], model = pattern.group(group, 0);
-            int value = envelopeValue(field) + dx - 10 * dy;
+            int value = VoicePatch.adjust(field, envelopeValue(field), dx - 10 * dy);
             if (editingLocks()) {
                 if (writeVoiceLock(group, cell, field, value, true)) saveWorkspace();
             } else {
-                pattern.setVoice(group, model, field, value);
+                pattern.editVoice(group, model, field, value);
+                retainEnvelopeFocus(field);
                 audio.change(pattern);
                 pattern.save(store);
             }
@@ -1329,7 +1732,9 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             envelopeFocus = Math.min(fields.length - 1, row + current % 4);
         } else {
             int begin = current / 4 * 4, end = Math.min(begin + 3, fields.length - 1);
-            envelopeFocus = Math.max(begin, Math.min(end, current + dx));
+            int next = current + dx;
+            if ((next < begin || next > end) && changeEnginePage(dx)) return;
+            envelopeFocus = Math.max(begin, Math.min(end, next));
         }
         invalidateControls();
     }
@@ -1341,7 +1746,8 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                     && writeVoiceLock(group, cell, field, Pattern.NO_LOCK, true)) saveWorkspace();
             return;
         }
-        pattern.setVoice(group, model, field, VoicePatch.defaultFor(model, field));
+        pattern.editVoice(group, model, field, VoicePatch.defaultFor(model, field));
+        retainEnvelopeFocus(field);
         edited();
     }
 
@@ -1477,17 +1883,17 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     private void releaseValueControls() {
-        l1Held = false;
         stickStep = 0;
         nextValueEdit = Long.MAX_VALUE;
     }
 
     private boolean canEditWithStick() {
-        return (page == TABLE || l1Held) && page != SONG && !song.active() && !editingLocks();
+        return !clipboardOpen && page != PROJECT && page != TIMING && page != EDIT && soundBrowser == null && !song.active() && !editingLocks();
     }
 
     private void startStickEdit(long time) {
-        adjust(stickStep);
+        stickHistoryKey = -1;
+        adjust(stickStep, false);
         nextValueEdit = time + STICK_REPEAT_DELAY;
     }
 
@@ -1504,7 +1910,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         if (step != 0 && canEditWithStick()) startStickEdit(time);
     }
 
-    private boolean duplicateDirection(int dx, int dy, long time, boolean hat) {
+    boolean duplicateDirection(int dx, int dy, long time, boolean hat) {
         if (time - lastMove < 45 && dx == lastDx && dy == lastDy && hat != lastWasHat) return true;
         lastMove = time;
         lastDx = dx;
@@ -1515,14 +1921,11 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     private void move(int dx, int dy, long time, boolean hat) {
         if (duplicateDirection(dx, dy, time, hat)) return;
-        if (l1Held && page != SONG) {
-            adjust(dx - 5 * dy);
-            return;
-        }
         int edge = pattern.gridSize() - 1;
         int x = Math.max(0, Math.min(edge, cell % Pattern.COLS + dx));
         int y = Math.max(0, Math.min(edge, cell / Pattern.COLS + dy));
         cell = y * Pattern.COLS + x;
+        if (clipboardOpen && clipboardPlacing) clipboardTarget = cell;
         invalidateControls();
     }
 
@@ -1531,9 +1934,17 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     private boolean key(KeyEvent event) {
+        if (collisionEditor != null) return collisionEditor.key(event);
+        if (sliceEditor != null) return sliceEditor.key(event);
+        if (clipboardOpen) return clipboardKey(event);
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         boolean first = down && event.getRepeatCount() == 0;
         int code = event.getKeyCode();
+        // Android can remap an unhandled left-stick press to D-pad center.
+        if (code == KeyEvent.KEYCODE_BUTTON_THUMBL) {
+            if (first && canEditWithStick()) toggleHit();
+            return true;
+        }
         if (soundBrowser != null && soundBrowserKey(event, down, first)) return true;
         int g = code == KeyEvent.KEYCODE_BUTTON_A ? 0 : code == KeyEvent.KEYCODE_BUTTON_B ? 1
             : code == KeyEvent.KEYCODE_BUTTON_X ? 2 : code == KeyEvent.KEYCODE_BUTTON_Y ? 3 : -1;
@@ -1548,14 +1959,14 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             }
             return true;
         }
-        if (page == SONG) {
+        if (page == PROJECT || page == TIMING) {
             switch (code) {
-                case KeyEvent.KEYCODE_DPAD_LEFT: if (first) moveSong(-1, 0, event.getEventTime(), false); return true;
-                case KeyEvent.KEYCODE_DPAD_RIGHT: if (first) moveSong(1, 0, event.getEventTime(), false); return true;
-                case KeyEvent.KEYCODE_DPAD_UP: if (down) moveSong(0, -1, event.getEventTime(), false); return true;
-                case KeyEvent.KEYCODE_DPAD_DOWN: if (down) moveSong(0, 1, event.getEventTime(), false); return true;
+                case KeyEvent.KEYCODE_DPAD_LEFT: if (first) moveProjectOrTiming(-1, 0, event.getEventTime(), false); return true;
+                case KeyEvent.KEYCODE_DPAD_RIGHT: if (first) moveProjectOrTiming(1, 0, event.getEventTime(), false); return true;
+                case KeyEvent.KEYCODE_DPAD_UP: if (down) moveProjectOrTiming(0, -1, event.getEventTime(), false); return true;
+                case KeyEvent.KEYCODE_DPAD_DOWN: if (down) moveProjectOrTiming(0, 1, event.getEventTime(), false); return true;
                 case KeyEvent.KEYCODE_DPAD_CENTER:
-                case KeyEvent.KEYCODE_ENTER: if (first && song.arrangement()) song.chooseRow(song.cursor); return true;
+                case KeyEvent.KEYCODE_ENTER: if (first && page == PROJECT && song.arrangement()) song.chooseRow(song.cursor); return true;
                 case KeyEvent.KEYCODE_BUTTON_L2: return true;
             }
         }
@@ -1569,7 +1980,12 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         }
         switch (code) {
             case KeyEvent.KEYCODE_BUTTON_START:
-            case KeyEvent.KEYCODE_SPACE: if (first) togglePlay(); return true;
+            case KeyEvent.KEYCODE_SPACE:
+                if (first) {
+                    if (page == TIMING && song.active()) song.togglePlay();
+                    else togglePlay();
+                }
+                return true;
             case KeyEvent.KEYCODE_BUTTON_SELECT:
                 if (first) { selectHeld = true; selectChord = false; }
                 else if (!down && selectHeld) {
@@ -1582,13 +1998,6 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                     selectHeld = false;
                 }
                 return true;
-            case KeyEvent.KEYCODE_BUTTON_L1:
-                if (l1Held != down) {
-                    l1Held = down;
-                    if (!canEditWithStick()) nextValueEdit = Long.MAX_VALUE;
-                    else if (down && stickStep != 0 && nextValueEdit == Long.MAX_VALUE) startStickEdit(event.getEventTime());
-                }
-                return true;
             case KeyEvent.KEYCODE_BUTTON_R1: auditionHeld = down; return true;
             case KeyEvent.KEYCODE_BUTTON_THUMBR: if (first) toggleGridSize(); return true;
             case KeyEvent.KEYCODE_BUTTON_L2:
@@ -1596,7 +2005,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                 return true;
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
-                if (first && !editingLocks()) {
+                if (first && !editingLocks() && (event.getFlags() & KeyEvent.FLAG_FALLBACK) == 0) {
                     if (page == TABLE && plane == 0) toggleHit();
                     else { pattern.pin(plane, group, cell, Pattern.PPQN); edited(); }
                 }
@@ -1609,12 +2018,36 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         }
     }
 
-    private void moveSong(int dx, int dy, long time, boolean hat) {
+    private boolean clipboardKey(KeyEvent event) {
+        boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+        boolean first = down && event.getRepeatCount() == 0;
+        long time = event.getEventTime();
+        switch (event.getKeyCode()) {
+            case KeyEvent.KEYCODE_DPAD_LEFT: if (down) move(-1, 0, time, false); break;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: if (down) move(1, 0, time, false); break;
+            case KeyEvent.KEYCODE_DPAD_UP: if (down) move(0, -1, time, false); break;
+            case KeyEvent.KEYCODE_DPAD_DOWN: if (down) move(0, 1, time, false); break;
+            case KeyEvent.KEYCODE_BUTTON_L1: if (first) changeTableHistory(false); break;
+            case KeyEvent.KEYCODE_BUTTON_R1: if (first) changeTableHistory(true); break;
+            case KeyEvent.KEYCODE_BUTTON_Y: if (first) restoreSavedTables(); break;
+            case KeyEvent.KEYCODE_BUTTON_SELECT: if (!down && !event.isCanceled()) selectPlane(plane + 1); break;
+            case KeyEvent.KEYCODE_BUTTON_START:
+            case KeyEvent.KEYCODE_SPACE: if (first) togglePlay(); break;
+            case KeyEvent.KEYCODE_BACK:
+            case KeyEvent.KEYCODE_BUTTON_B: if (!down) toggleClipboard(); break;
+            default: break;
+        }
+        return true;
+    }
+
+    private void moveProjectOrTiming(int dx, int dy, long time, boolean hat) {
         if (duplicateDirection(dx, dy, time, hat)) return;
-        if (dx != 0) song.moveView(dx);
-        else if (song.arrangement()) song.moveCursor(song.cursor + dy);
-        else if (song.view() == SongDesk.WARPS) {
-            song.warpPass = Math.max(0, Math.min(SongWarps.PASSES - 1, song.warpPass + dy));
+        if (page == PROJECT) {
+            if (dx != 0) song.moveView(dx);
+            else if (song.arrangement()) song.moveCursor(song.cursor + dy);
+        } else {
+            if (dx != 0) timingWarps = dx > 0;
+            else if (timingWarps) song.warpPass = Math.max(0, Math.min(SongWarps.PASSES - 1, song.warpPass + dy));
             invalidateControls();
         }
     }
@@ -1677,11 +2110,21 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     private boolean motion(MotionEvent event) {
+        if (collisionEditor != null) return collisionEditor.motion(event);
+        if (sliceEditor != null) return sliceEditor.motion(event);
         if (!event.isFromSource(InputDevice.SOURCE_JOYSTICK) || event.getAction() != MotionEvent.ACTION_MOVE)
             return false;
         int dx = Math.round(event.getAxisValue(MotionEvent.AXIS_HAT_X));
         int dy = Math.round(event.getAxisValue(MotionEvent.AXIS_HAT_Y));
+        if (clipboardOpen) {
+            if (dx != hatX && dx != 0) move(dx, 0, event.getEventTime(), true);
+            if (dy != hatY && dy != 0) move(0, dy, event.getEventTime(), true);
+            hatX = dx;
+            hatY = dy;
+            return true;
+        }
         if (soundBrowser != null) {
+            releaseValueControls();
             if (dx != hatX && dx != 0) browseDirection(dx, 0, event.getEventTime(), true);
             if (dy != hatY && dy != 0) browseDirection(0, dy, event.getEventTime(), true);
             hatX = dx;
@@ -1689,9 +2132,9 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             return true;
         }
         stick(event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y), event.getEventTime());
-        if (page == SONG) {
-            if (dx != hatX && dx != 0) moveSong(dx, 0, event.getEventTime(), true);
-            if (dy != hatY && dy != 0) moveSong(0, dy, event.getEventTime(), true);
+        if (page == PROJECT || page == TIMING) {
+            if (dx != hatX && dx != 0) moveProjectOrTiming(dx, 0, event.getEventTime(), true);
+            if (dy != hatY && dy != 0) moveProjectOrTiming(0, dy, event.getEventTime(), true);
             hatX = dx;
             hatY = dy;
             return true;

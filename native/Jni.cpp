@@ -89,7 +89,8 @@ extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setWarpBypass(
 }
 
 extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_prepareSample(
-        JNIEnv* env, jclass, jint rate, jshortArray pcm, jint sourceRate, jint sourceFrames, jintArray cuts) {
+        JNIEnv* env, jclass, jint rate, jshortArray pcm, jint sourceRate, jint sourceFrames, jintArray cuts, jintArray fileCuts,
+        jint transientSensitivity) {
     auto count = env->GetArrayLength(pcm);
     if (rate < 8000 || rate > 96000 || count < 2 || count % 2 != 0 || count > rate * 30 * 2
             || sourceRate < 8000 || sourceRate > 96000 || sourceFrames < 1 || sourceFrames > sourceRate * 30)
@@ -100,26 +101,40 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_prepareSample(
         sample->sourceRate = sourceRate;
         sample->sourceFrames = sourceFrames;
         env->GetShortArrayRegion(pcm, 0, count, sample->stereo.data());
-        if (!env->ExceptionCheck()) {
-            int markers = cuts ? env->GetArrayLength(cuts) : 0;
-            if (markers <= 128) {
-                if (markers) {
-                    sample->cuts.resize(markers);
-                    env->GetIntArrayRegion(cuts, 0, markers, sample->cuts.data());
-                }
-                bool valid = !markers || sample->cuts[0] == 0;
-                for (int i = 0; i < markers; ++i)
-                    valid &= sample->cuts[i] < sourceFrames && (!i || sample->cuts[i] > sample->cuts[i - 1]);
-                if (valid && !env->ExceptionCheck()) {
-                    for (auto& cut : sample->cuts) cut = sample->frameAt(cut);
-                    sample->analyzeWavesets();
-                    return reinterpret_cast<jlong>(sample);
-                }
-            }
+        auto readMarkers = [&](jintArray input, std::vector<int>& output) {
+            if (!input) return true;
+            const int markers = env->GetArrayLength(input);
+            if (markers < 1 || markers > 128) return false;
+            output.resize(markers);
+            env->GetIntArrayRegion(input, 0, markers, output.data());
+            if (env->ExceptionCheck() || output.front() != 0) return false;
+            for (int i = 0; i < markers; ++i)
+                if (output[i] >= sourceFrames || (i && output[i] <= output[i - 1])) return false;
+            for (auto& cut : output) cut = sample->frameAt(cut);
+            return true;
+        };
+        if (!env->ExceptionCheck() && readMarkers(cuts, sample->cuts)
+                && (env->IsSameObject(cuts, fileCuts) || readMarkers(fileCuts, sample->fileCuts))) {
+            sample->analyzeWavesets();
+            sample->transientCuts = trkr::detectSlices(sample->stereo, rate, transientSensitivity);
+            return reinterpret_cast<jlong>(sample);
         }
     } catch (const std::bad_alloc&) {}
     delete sample;
     return 0;
+}
+
+extern "C" JNIEXPORT jintArray JNICALL Java_com_s3g_trkr_TrkrAudio_preparedTransientCuts(
+        JNIEnv* env, jclass, jlong handle) {
+    const auto* sample = reinterpret_cast<const Sample*>(handle);
+    const int count = int(sample->transientCuts.size());
+    auto result = env->NewIntArray(count);
+    if (!result) return nullptr;
+    std::array<int, 128> frames {};
+    for (int i = 0; i < count; ++i)
+        frames[i] = int((int64_t(sample->transientCuts[i]) * sample->sourceRate + sample->rate / 2) / sample->rate);
+    env->SetIntArrayRegion(result, 0, count, frames.data());
+    return result;
 }
 
 extern "C" JNIEXPORT jintArray JNICALL Java_com_s3g_trkr_TrkrAudio_detectSlices(
@@ -153,14 +168,20 @@ extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setSlicePreview(
 extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setPresetPreview(
         JNIEnv* env, jclass, jlong handle, jintArray request) {
     auto& engine = *reinterpret_cast<Engine*>(handle);
-    if (env->GetArrayLength(request) == 0) {
+    const int size = env->GetArrayLength(request);
+    if (size == 0) {
         engine.previewPreset(-1, 0, 0, 0, 0, 0, nullptr);
         return;
     }
-    std::array<jint, 6 + trkr::voiceWords + trkr::synthesisWords> words;
-    env->GetIntArrayRegion(request, 0, words.size(), words.data());
-    if (!env->ExceptionCheck())
-        engine.previewPreset(words[0], words[1], words[2], words[3], words[4], words[5], words.data() + 6);
+    constexpr int header = 6;
+    std::array<jint, header + trkr::voiceWords + trkr::maxToneWords + 1> words;
+    if (size < header + trkr::voiceWords + 1 || size > int(words.size())) return;
+    env->GetIntArrayRegion(request, 0, size, words.data());
+    if (env->ExceptionCheck() || words[2] < 0 || words[2] > int(trkr::Synthesis::FullTable)) return;
+    if (words[1] < 0 || words[1] >= trkr::modelCount) return;
+    int end = header + trkr::voiceWords + trkr::previewToneWords(words[1], static_cast<trkr::Synthesis>(words[2]));
+    if (size != end + 1) return;
+    engine.previewPreset(words[0], words[1], words[2], words[3], words[4], words[5], words.data() + header, words[end]);
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_swapSample(
         JNIEnv*, jclass, jlong handle, jint group, jlong sample) {
@@ -279,7 +300,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_prepareSong(
             if (row.bypassHeads < 0 || row.bypassHeads >= (1 << trkr::groups)) return 0;
             row.loopIn = packed[i + 5 + trkr::groups];
             row.loopTicks = packed[i + 6 + trkr::groups];
-            constexpr int range = trkr::maxPoints * 2 * trkr::stepTicks;
+            constexpr int range = trkr::maxWarpTicks;
             if (row.loopIn < 0 || row.loopTicks < 0 || row.loopIn > range
                     || row.loopTicks > range - row.loopIn
                     || (row.loopTicks == 0 && row.loopIn != 0)

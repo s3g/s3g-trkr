@@ -14,7 +14,7 @@ import org.json.JSONObject;
 
 final class ProjectLibrary {
     static final int MAX_PATTERNS = 32, MAX_ROWS = 64, MAX_BARS = 16, MAX_REPEATS = 16, MAX_WARPS = 64;
-    static final int STEPS_PER_BAR = 16, MAX_LOOP_STEP = Pattern.POINTS * 2;
+    static final int STEPS_PER_BAR = 16, MAX_LOOP_STEP = Pattern.MAX_LOOP_STEPS;
     static final int MAX_KITS = 128;
     static final String SCHEMA = "s3g-trkr-project";
     static final int VERSION = 1;

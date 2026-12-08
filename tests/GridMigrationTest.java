@@ -33,7 +33,486 @@ public final class GridMigrationTest {
         if (!condition) throw new AssertionError(description);
     }
 
+    private static void collisionRecall() {
+        Pattern pattern = new Pattern();
+        check(pattern.collisionWeight(0, 1) == 0, "Collision starts disabled");
+        pattern.setCollisionWeight(0, 1, 88);
+        pattern.setCollisionWeight(0, 2, 11);
+        pattern.setCollisionEngine(0, 3, VoicePatch.TABLE);
+        pattern.setCollisionVoice(0, VoicePatch.SHAPE, 91);
+        Pattern saved = Pattern.fromSnapshot(new Pattern(), pattern.snapshot());
+        check(saved.collisionWeight(0, 1) == 88 && saved.collisionWeight(0, 2) == 11 && saved.collisionSynth(0) == VoicePatch.TABLE
+            && saved.collisionVoice(0, VoicePatch.SHAPE) == 91, "Collision weight and patch survive a pattern save");
+        Pattern kit = Pattern.fromKit(new Pattern(), pattern.kitSnapshot());
+        check(kit.collisionWeight(0, 1) == 88 && kit.collisionWeight(0, 2) == 11 && kit.collisionVoice(0, VoicePatch.SHAPE) == 91,
+            "Collision patches travel in kits");
+        byte[] data = Base64.getDecoder().decode(pattern.snapshot());
+        int start = Pattern.COLLISION_BASE * Integer.BYTES;
+        int next = Pattern.WORDS * Integer.BYTES;
+        byte[] old = new byte[start + data.length - next];
+        System.arraycopy(data, 0, old, 0, start);
+        System.arraycopy(data, next, old, start, data.length - next);
+        Pattern restored = Pattern.fromSnapshot(pattern, Base64.getEncoder().encodeToString(old));
+        check(restored.collisionWeight(0, 1) == 0, "Older patterns load silently even into an active Collision bank");
+        int legacyBytes = Pattern.COLLISION_PAIR_BASE * Integer.BYTES;
+        byte[] oldScalar = new byte[legacyBytes + data.length - next];
+        System.arraycopy(data, 0, oldScalar, 0, legacyBytes);
+        System.arraycopy(data, next, oldScalar, legacyBytes, data.length - next);
+        ByteBuffer.wrap(oldScalar).putInt(start, 73);
+        Pattern legacy = Pattern.fromSnapshot(pattern, Base64.getEncoder().encodeToString(oldScalar));
+        check(legacy.collisionWeight(0, 0) == 0 && legacy.collisionWeight(0, 1) == 73
+            && legacy.collisionWeight(0, 2) == 73 && legacy.collisionWeight(0, 3) == 73,
+            "The previous Collision weight applies to all three opponents on migration");
+        Map<String, Object> preferences = new HashMap<>();
+        preferences.put("values.16.glitch", Base64.getEncoder().encodeToString(java.util.Arrays.copyOf(data, start)));
+        check(new Pattern(store(preferences)).collisionWeight(0, 1) == 0, "Older workspace saves load with zero weights");
+        pattern.save(store(preferences));
+        check(new Pattern(store(preferences)).collisionVoice(0, VoicePatch.SHAPE) == 91, "Workspace retains collision tone");
+    }
+
+    private static void fullFmRecall() {
+        Pattern pattern = new Pattern();
+        int head = 2, model = pattern.group(head, 0), cell = 101;
+        pattern.setSynth(head, VoicePatch.FULL_FM);
+        pattern.setVoice(head, model, FullFmPatch.RATIO1, 14142);
+        pattern.setVoiceLock(head, cell, FullFmPatch.RATIO1, 29713);
+        pattern.setCollisionEngine(head, 3, VoicePatch.FULL_FM);
+        pattern.setCollisionVoice(head, FullFmPatch.RATIO1, 4125);
+        Pattern restored = Pattern.fromSnapshot(new Pattern(), pattern.snapshot());
+        Pattern kit = Pattern.fromKit(new Pattern(), pattern.kitSnapshot());
+        check(restored.synth(head) == VoicePatch.FULL_FM && restored.voice(head, model, FullFmPatch.RATIO1) == 14142
+            && restored.voiceLock(head, cell, FullFmPatch.RATIO1) == 29713, "Full FM parameters and locks survive pattern recall");
+        check(kit.synth(head) == VoicePatch.FULL_FM && kit.voice(head, model, FullFmPatch.RATIO1) == 14142
+            && kit.collisionSynth(head) == VoicePatch.FULL_FM && kit.collisionVoice(head, FullFmPatch.RATIO1) == 4125,
+            "a kit carries independent normal and Collision Full FM patches");
+        Map<String, Object> prefs = new HashMap<>();
+        pattern.save(store(prefs));
+        check(new Pattern(store(prefs)).voiceLock(head, cell, FullFmPatch.RATIO1) == 29713, "workspace preserves Full FM locks");
+
+        Pattern legacy = new Pattern();
+        legacy.setCollisionWeight(head, 1, 75);
+        legacy.values[Pattern.LOCK_COUNT] = 1;
+        legacy.values[Pattern.LOCK_BASE] = (head * Pattern.CELLS + cell) * FullFmPatch.FIRST + VoicePatch.GLITCH_MODE;
+        legacy.values[Pattern.LOCK_BASE + 1] = 2;
+        byte[] snapshot = Base64.getDecoder().decode(legacy.snapshot());
+        int oldWords = Pattern.FULL_FM_BASE * Integer.BYTES, newWords = Pattern.WORDS * Integer.BYTES;
+        byte[] oldSnapshot = java.util.Arrays.copyOf(snapshot, oldWords + snapshot.length - newWords);
+        System.arraycopy(snapshot, newWords, oldSnapshot, oldWords, snapshot.length - newWords);
+        Pattern migrated = Pattern.fromSnapshot(pattern, Base64.getEncoder().encodeToString(oldSnapshot));
+        check(migrated.collisionWeight(head, 1) == 75 && migrated.voiceLock(head, cell, VoicePatch.GLITCH_MODE) == 2
+            && migrated.synth(head) == VoicePatch.FM && migrated.voice(head, model, FullFmPatch.RATIO1) == 10000,
+            "the previous pair-weight format retains its locks and Classic FM while initializing the new patch");
+    }
+
+    private static void fullResonRecall() {
+        Pattern pattern = new Pattern();
+        int head = 1, model = pattern.group(head, 0), cell = 67;
+        pattern.setSynth(head, VoicePatch.FULL_RESON);
+        pattern.setVoice(head, model, FullResonPatch.HIT_DECAY, 27);
+        pattern.setVoice(head, model, FullResonPatch.DENSITY, 72);
+        pattern.setVoiceLock(head, cell, FullResonPatch.SEED, 63491);
+        pattern.setCollisionEngine(head, 2, VoicePatch.FULL_RESON);
+        pattern.setCollisionVoice(head, FullResonPatch.MODEL, 7);
+        Pattern recalled = Pattern.fromSnapshot(new Pattern(), pattern.snapshot());
+        Pattern recalledKit = Pattern.fromKit(new Pattern(), pattern.kitSnapshot());
+        check(recalled.synth(head) == VoicePatch.FULL_RESON && recalled.voice(head, model, FullResonPatch.HIT_DECAY) == 27
+            && recalled.voiceLock(head, cell, FullResonPatch.SEED) == 63491, "preserve RESON FULL decimals and high lock values");
+        check(recalledKit.voice(head, model, FullResonPatch.DENSITY) == 72
+            && recalledKit.collisionVoice(head, FullResonPatch.MODEL) == 7, "kit round-trips independent regular and Collision RESON tones");
+
+        Pattern oldFm = new Pattern();
+        oldFm.setSynth(head, VoicePatch.FULL_FM);
+        oldFm.setVoice(head, model, FullFmPatch.RATIO1, 14142);
+        oldFm.setCollisionEngine(head, 2, VoicePatch.FULL_FM);
+        oldFm.setCollisionVoice(head, FullFmPatch.ALGORITHM, 2);
+        oldFm.values[Pattern.LOCK_COUNT] = 1;
+        oldFm.values[Pattern.LOCK_BASE] = (head * Pattern.CELLS + cell) * FullResonPatch.FIRST + FullFmPatch.RATIO2;
+        oldFm.values[Pattern.LOCK_BASE + 1] = 31415;
+        byte[] current = Base64.getDecoder().decode(oldFm.snapshot());
+        int oldEnd = Pattern.FULL_RESON_BASE * Integer.BYTES, newEnd = Pattern.WORDS * Integer.BYTES;
+        byte[] fmSnapshot = java.util.Arrays.copyOf(current, oldEnd + current.length - newEnd);
+        System.arraycopy(current, newEnd, fmSnapshot, oldEnd, current.length - newEnd);
+        Pattern migrated = Pattern.fromSnapshot(pattern, Base64.getEncoder().encodeToString(fmSnapshot));
+        Map<String, Object> prefs = new HashMap<>();
+        prefs.put("values.16.fullFm", Base64.getEncoder().encodeToString(java.util.Arrays.copyOf(current, oldEnd)));
+        Pattern migratedPrefs = new Pattern(store(prefs));
+        check(migrated.synth(head) == VoicePatch.FULL_FM && migrated.voice(head, model, FullFmPatch.RATIO1) == 14142
+            && migrated.collisionVoice(head, FullFmPatch.ALGORITHM) == 2 && migratedPrefs.voiceLock(head, cell, FullFmPatch.RATIO2) == 31415
+            && migrated.voiceLock(head, cell, FullFmPatch.RATIO2) == 31415 && migrated.voice(head, model, FullResonPatch.DENSITY) == 0,
+            "the FM FULL format retains its presets, Collision tones and lock locations while RESON defaults are initialized");
+    }
+
+    private static void fullTableRecall() {
+        Pattern pattern = new Pattern();
+        int head = 1, model = pattern.group(head, 0), cell = 67;
+        pattern.setSynth(head, VoicePatch.FULL_TABLE);
+        pattern.editVoice(head, model, FullTablePatch.WIDTH, 81);
+        pattern.editVoice(head, model, FullTablePatch.MODEL, 5);
+        check(pattern.voice(head, model, FullTablePatch.TYPE) == 2 && pattern.voice(head, model, FullTablePatch.ART) == 1
+            && pattern.voice(head, model, FullTablePatch.RATIO) == 27100
+            && pattern.voice(head, model, FullTablePatch.WIDTH) == 81, "Drum Start applies Thru's Metal recipe and keeps stereo width");
+        pattern.editVoice(head, model, FullTablePatch.TYPE, 1);
+        check(pattern.voice(head, model, FullTablePatch.ART) == 0, "changing back to Spline selects Tone articulation");
+        pattern.editVoice(head, model, FullTablePatch.POINTS, 127);
+        pattern.setVoiceLock(head, cell, FullTablePatch.RATIO, 14142);
+        pattern.setCollisionEngine(head, 2, VoicePatch.FULL_TABLE);
+        Pattern draft = new Pattern(pattern);
+        draft.setCollisionVoice(head, FullTablePatch.MODEL, 3);
+        pattern.copyCollision(head, draft);
+        Pattern recall = Pattern.fromSnapshot(new Pattern(), pattern.snapshot());
+        Pattern kit = Pattern.fromKit(new Pattern(), pattern.kitSnapshot());
+        check(recall.voice(head, model, FullTablePatch.POINTS) == 127
+            && recall.voiceLock(head, cell, FullTablePatch.RATIO) == 14142, "WT FULL decimal controls and locks survive recall");
+        check(kit.synth(head) == VoicePatch.FULL_TABLE && kit.collisionSynth(head) == VoicePatch.FULL_TABLE
+            && kit.collisionVoice(head, FullTablePatch.COLOR) == 3
+            && kit.voice(head, model, FullTablePatch.RATIO) == 27100, "a kit saves independent regular and collision Table patches");
+
+        Pattern oldReson = new Pattern();
+        oldReson.setSynth(head, VoicePatch.FULL_RESON);
+        oldReson.setVoice(head, model, FullResonPatch.DENSITY, 81);
+        oldReson.values[Pattern.LOCK_COUNT] = 1;
+        oldReson.values[Pattern.LOCK_BASE] = (head * Pattern.CELLS + cell) * FullTablePatch.FIRST + FullResonPatch.SEED;
+        oldReson.values[Pattern.LOCK_BASE + 1] = 54031;
+        byte[] current = Base64.getDecoder().decode(oldReson.snapshot());
+        int oldEnd = Pattern.FULL_TABLE_BASE * Integer.BYTES, newEnd = Pattern.WORDS * Integer.BYTES;
+        byte[] resonSnapshot = java.util.Arrays.copyOf(current, oldEnd + current.length - newEnd);
+        System.arraycopy(current, newEnd, resonSnapshot, oldEnd, current.length - newEnd);
+        Pattern migrated = Pattern.fromSnapshot(pattern, Base64.getEncoder().encodeToString(resonSnapshot));
+        check(migrated.synth(head) == VoicePatch.FULL_RESON && migrated.voice(head, model, FullResonPatch.DENSITY) == 81
+            && migrated.voiceLock(head, cell, FullResonPatch.SEED) == 54031 && migrated.voice(head, model, FullTablePatch.TYPE) == 0,
+            "the RESON FULL snapshot keeps its lock addresses and loads TABLE defaults");
+    }
+
+    private static void fullNoiseRecall() {
+        int head = 2, cell = 79, model = VoicePatch.FULL_NOISE_MODEL;
+        Pattern pattern = new Pattern();
+        int oldModel = pattern.group(head, 0);
+        pattern.setSynth(head, VoicePatch.FULL_TABLE);
+        pattern.setVoiceLock(head, cell, FullTablePatch.DRIFT, 237);
+        byte[] current = Base64.getDecoder().decode(pattern.snapshot());
+        int oldEnd = Pattern.FULL_NOISE_BASE * Integer.BYTES, newEnd = Pattern.WORDS * Integer.BYTES;
+        byte[] oldTable = java.util.Arrays.copyOf(current, oldEnd + current.length - newEnd);
+        System.arraycopy(current, newEnd, oldTable, oldEnd, current.length - newEnd);
+        int key = (head * Pattern.CELLS + cell) * FullNoisePatch.FIRST + FullTablePatch.DRIFT;
+        ByteBuffer.wrap(oldTable).putInt(Pattern.LOCK_BASE * Integer.BYTES, key);
+        Pattern migrated = Pattern.fromSnapshot(new Pattern(), Base64.getEncoder().encodeToString(oldTable));
+        check(migrated.group(head, 0) == oldModel && migrated.synth(head) == VoicePatch.FULL_TABLE
+            && migrated.voiceLock(head, cell, FullTablePatch.DRIFT) == 237,
+            "WT FULL saves retain their model, synthesis and lock addresses");
+
+        pattern.setGroup(head, 0, model);
+        pattern.editVoice(head, model, VoicePatch.PEAK_CUTOFF, 16000);
+        pattern.editVoice(head, model, FullNoisePatch.STYLE, 1);
+        pattern.editVoice(head, model, FullNoisePatch.LEVELS, -72);
+        pattern.setVoiceLock(head, cell, FullNoisePatch.RATIOS + 31, 6017);
+        Pattern draft = new Pattern(pattern);
+        draft.setCollisionEngine(head, model, VoicePatch.FM);
+        draft.setCollisionVoice(head, VoicePatch.PEAK_CUTOFF, 8000);
+        draft.setCollisionVoice(head, FullNoisePatch.TYPE, 6);
+        draft.setCollisionVoice(head, FullNoisePatch.LEVELS + 1, -55);
+        pattern.copyCollision(head, draft);
+        Pattern recalled = Pattern.fromSnapshot(new Pattern(), pattern.snapshot());
+        Pattern kit = Pattern.fromKit(new Pattern(), pattern.kitSnapshot());
+        check(recalled.voice(head, model, FullNoisePatch.STYLE) == 3
+            && recalled.voice(head, model, FullNoisePatch.RATIOS + 31) == 6300
+            && recalled.voiceLock(head, cell, FullNoisePatch.RATIOS + 31) == 6017,
+            "editing a band level retains the current spacing and keeps distant band locks");
+        check(kit.group(head, 0) == model && kit.voice(head, model, FullNoisePatch.LEVELS) == -72
+            && kit.collisionVoice(head, FullNoisePatch.TYPE) == 6 && kit.collisionVoice(head, FullNoisePatch.LEVELS + 1) == -55,
+            "kits preserve independent regular and collision noise patches");
+        int[] preview = kit.collisionPreview(head, 0);
+        check(preview.length == 7 + VoicePatch.WORDS + FullNoisePatch.COUNT && preview[6 + VoicePatch.WORDS] == 6
+            && preview[preview.length - 1] == 8000 && kit.voice(head, model, VoicePatch.PEAK_CUTOFF) == 16000
+            && recalled.voice(head, model, VoicePatch.PEAK_CUTOFF) == 16000,
+            "the pattern, kit and collision audition carry their own peak cutoff values");
+
+        current = Base64.getDecoder().decode(pattern.snapshot());
+        oldEnd = Pattern.FILTER_PEAK_BASE * Integer.BYTES;
+        byte[] oldNoise = java.util.Arrays.copyOf(current, oldEnd + current.length - newEnd);
+        System.arraycopy(current, newEnd, oldNoise, oldEnd, current.length - newEnd);
+        int route = head * Pattern.CELLS + cell;
+        ByteBuffer.wrap(oldNoise)
+            .putInt(Pattern.LOCK_BASE * Integer.BYTES, route * VoicePatch.PEAK_CUTOFF + FullTablePatch.DRIFT)
+            .putInt((Pattern.LOCK_BASE + 2) * Integer.BYTES, route * VoicePatch.PEAK_CUTOFF + FullNoisePatch.RATIOS + 31);
+        Pattern legacyNoise = Pattern.fromSnapshot(pattern, Base64.getEncoder().encodeToString(oldNoise));
+        check(legacyNoise.voiceLock(head, cell, FullNoisePatch.RATIOS + 31) == 6017
+            && legacyNoise.voice(head, model, VoicePatch.PEAK_CUTOFF) == 0
+            && legacyNoise.collisionVoice(head, VoicePatch.PEAK_CUTOFF) == 0,
+            "older full noise snapshots keep their locks and load with peak cutoff off");
+    }
+
+    private static void clearCellVoiceLocks() {
+        Pattern pattern = new Pattern();
+        int cell = 17;
+        writePath(pattern, 0, 0, 0, cell, 35);
+        pattern.setGate(cell, true);
+        pattern.setSlice(0, cell, 7);
+        pattern.toggleLock(0, cell);
+        pattern.setVoiceLock(0, cell, VoicePatch.CUTOFF, 1250);
+        pattern.setVoiceLock(0, cell, VoicePatch.AMOUNT, -18);
+        pattern.setVoiceLock(0, cell, FullTablePatch.SCAN_DECAY, 260);
+        pattern.setVoiceLock(0, 18, VoicePatch.ATTACK, 16);
+        pattern.setVoiceLock(1, cell, VoicePatch.GATE, 44);
+        int[] previous = pattern.copyVoiceLocks(0, cell);
+
+        pattern.clearVoiceLocks(0, cell);
+        check(!pattern.hasVoiceLocks(0, cell) && previous.length == 6, "clearing a cell removes all its parameter locks");
+        check(pattern.gate(cell) && pattern.slice(0, cell) == 7 && pattern.locked(0, cell),
+            "clearing parameter locks preserves the hit, slice selection, and cell protection");
+        checkPath(pattern, 0, 0, 0, cell, 35);
+        check(pattern.voiceLock(0, 18, VoicePatch.ATTACK) == 16 && pattern.voiceLock(1, cell, VoicePatch.GATE) == 44,
+            "locks on other cells and heads survive a clear");
+        check(pattern.replaceVoiceLocks(0, cell, previous)
+            && java.util.Arrays.equals(pattern.copyVoiceLocks(0, cell), previous),
+            "one restore brings back every original parameter lock");
+        Pattern restored = Pattern.fromSnapshot(new Pattern(), pattern.snapshot());
+        check(java.util.Arrays.equals(restored.copyVoiceLocks(0, cell), previous), "restored locks persist with the pattern");
+
+        pattern.clearVoiceLocks(0, cell);
+        for (int head = 0; head < Pattern.GROUPS; ++head) {
+            for (int address = 0; address < Pattern.CELLS; ++address) {
+                if (head == 0 && address == cell) continue;
+                pattern.setVoiceLock(head, address, VoicePatch.RELEASE, 33);
+            }
+        }
+        check(!pattern.replaceVoiceLocks(0, cell, previous) && !pattern.hasVoiceLocks(0, cell),
+            "restoring at capacity leaves the lock table intact");
+    }
+
+    private static void tableHistory() {
+        Pattern pattern = new Pattern();
+        writePath(pattern, 0, 0, 0, 17, 35);
+        pattern.setGate(17, true);
+        pattern.setVoiceLock(0, 17, VoicePatch.CUTOFF, 4000);
+        Pattern saved = new Pattern(pattern);
+        TableHistory history = new TableHistory();
+        history.reset(pattern);
+        GridClipboard.delete(pattern, new GridClipboard.Area(17, 17), 1);
+        history.record(pattern, false);
+        pattern.setTempo(141);
+        pattern.setVoice(0, 0, VoicePatch.ATTACK, 31);
+        history.record(pattern, false);
+        check(history.undo(pattern) && !history.canUndo() && history.canRedo(), "one undo is available for deleting cells");
+        checkPath(pattern, 0, 0, 0, 17, 35);
+        check(pattern.gate(17) && pattern.voiceLock(0, 17, VoicePatch.CUTOFF) == 4000
+            && pattern.tempo() == 141 && pattern.voice(0, 0, VoicePatch.ATTACK) == 31,
+            "undo restores visits, gates and locks while keeping tempo and patch edits");
+        check(history.redo(pattern) && !history.canRedo(), "redo reapplies the deletion");
+        checkPath(pattern, 0, 0, 0, 35);
+        pattern.copyTables(saved);
+        history.record(pattern, false);
+        check(history.undo(pattern), "recalling the saved tables is an undoable edit");
+        checkPath(pattern, 0, 0, 0, 35);
+        pattern.set(1, 35, 65);
+        history.record(pattern, false);
+        pattern.set(1, 35, 95);
+        history.record(pattern, true);
+        check(!history.canRedo() && history.undo(pattern) && pattern.value(1, 35) == saved.value(1, 35),
+            "a new edit replaces redo and a held stick gesture undoes as one action");
+    }
+
+    private static void writePath(Pattern pattern, int plane, int group, int... cells) {
+        int base = pattern.head(plane, group);
+        pattern.values[base] = cells.length;
+        for (int i = 0; i < cells.length; ++i) {
+            pattern.values[base + 2 + i * 2] = cells[i];
+            pattern.values[base + 3 + i * 2] = 12 + i * 3;
+        }
+    }
+
+    private static void checkPath(Pattern pattern, int plane, int group, int... cells) {
+        check(pattern.length(plane, group) == cells.length, "path length after clipboard edit");
+        for (int i = 0; i < cells.length; ++i)
+            check(pattern.pathCell(plane, group, i) == cells[i], "visit order after clipboard edit at index " + i);
+    }
+
+    private static void clipboardVisits() {
+        Pattern pattern = new Pattern();
+        writePath(pattern, 0, 0, 0, 1, 18, 36, 2, 1);
+        writePath(pattern, 0, 1, 17, 50, 18);
+        writePath(pattern, 0, 2, 1, 18);
+        writePath(pattern, 1, 0, 17, 20, 18);
+        pattern.setStraight(0, 0, false);
+        pattern.setRate(0, 0, 2);
+        pattern.set(0, 1, 81);
+        pattern.set(0, 2, 49);
+        pattern.set(1, 17, 55);
+        pattern.setGate(1, false);
+        pattern.setGate(2, true);
+        pattern.toggleLock(0, 1);
+        pattern.setSlice(1, 1, 31);
+        pattern.setVoiceLock(1, 1, FullTablePatch.SCAN_DECAY, 274);
+        GridClipboard.Area selection = new GridClipboard.Area(18, 1);
+
+        Pattern copied = new Pattern(pattern);
+        GridClipboard copy = new GridClipboard(copied, selection, 1, false, 18);
+        copied.setVoiceLock(1, 37, VoicePatch.ATTACK, 50);
+        check(copy.paste(copied, 36, 18) == null, "pitch selection pastes into an empty region");
+        checkPath(copied, 0, 0, 0, 1, 18, 36, 2, 1, 36, 53, 37, 36);
+        checkPath(copied, 0, 1, 17, 50, 18, 52, 53);
+        checkPath(copied, 1, 0, 17, 20, 18);
+        check(copied.dwell(0, 0, 6) == 15 && copied.dwell(0, 0, 7) == 18 && copied.dwell(0, 0, 8) == 24
+            && copied.dwell(0, 0, 9) == 27 && !copied.straight(0, 0) && copied.rate(0, 0) == pattern.rate(0, 0),
+            "copy preserves repeated visits, timing, and head settings");
+        check(copied.value(0, 36) == 81 && !copied.gate(36) && copied.locked(0, 36)
+            && copied.slice(1, 36) == 31 && copied.voiceLock(1, 36, FullTablePatch.SCAN_DECAY) == 274
+            && copied.voiceLock(1, 37, VoicePatch.ATTACK) == Pattern.NO_LOCK,
+            "pitch paste copies cell data and replaces destination trigger locks");
+
+        Pattern moved = new Pattern(pattern);
+        GridClipboard cut = new GridClipboard(moved, selection, GridClipboard.ALL_PLANES, true, 22);
+        String original = moved.snapshot();
+        check(cut.paste(moved, 2, 23) != null && moved.snapshot().equals(original), "a stale cut leaves its source and destination intact");
+        check(cut.paste(moved, 2, 22) == null, "cut pastes through an overlapping source region");
+        checkPath(moved, 0, 0, 0, 36, 2, 19, 3, 2);
+        checkPath(moved, 0, 1, 50, 18, 19);
+        checkPath(moved, 0, 2, 2, 19);
+        checkPath(moved, 1, 0, 20, 18, 19);
+        check(moved.value(0, 1) == 0 && !moved.gate(1) && !moved.locked(0, 1)
+            && moved.value(0, 2) == 81 && moved.value(0, 3) == 49 && moved.value(1, 18) == 55
+            && moved.voiceLock(1, 1, FullTablePatch.SCAN_DECAY) == Pattern.NO_LOCK
+            && moved.voiceLock(1, 2, FullTablePatch.SCAN_DECAY) == 274,
+            "overlapping cut reads original values and moves Pitch and Velocity together");
+        Pattern roundTrip = Pattern.fromSnapshot(new Pattern(), moved.snapshot());
+        checkPath(roundTrip, 0, 0, 0, 36, 2, 19, 3, 2);
+
+        Pattern full = new Pattern();
+        writePath(full, 0, 0, new int[Pattern.POINTS]);
+        GridClipboard tooLong = new GridClipboard(full, new GridClipboard.Area(0, 0), 1, false, 0);
+        original = full.snapshot();
+        check(tooLong.paste(full, 18, 0) != null && full.snapshot().equals(original), "path overflow rejects the entire paste");
+
+        Pattern locked = new Pattern();
+        for (int group = 0; group < Pattern.GROUPS; ++group) {
+            for (int cell = 0; cell < Pattern.CELLS / 2; ++cell) {
+                locked.setVoiceLock(group, cell, VoicePatch.CUTOFF, 900);
+                locked.setVoiceLock(group, cell, VoicePatch.GATE, 100);
+            }
+        }
+        GridClipboard tooManyLocks = new GridClipboard(locked, new GridClipboard.Area(0, 0), 1, false, 0);
+        original = locked.snapshot();
+        check(tooManyLocks.paste(locked, 255, 0) != null && locked.snapshot().equals(original),
+            "lock overflow rejects both the cell and path edit");
+        locked.setGridSize(8);
+        check(!copy.fits(locked, 7) && copy.fits(locked, 6), "paste bounds use the active grid size");
+    }
+
+    private static void clipboardDelete() {
+        Pattern pattern = new Pattern();
+        writePath(pattern, 0, 0, 0, 1, 2, 35, 18, 1, 36);
+        writePath(pattern, 0, 1, 1, 18);
+        writePath(pattern, 1, 0, 1, 18);
+        pattern.setStraight(0, 0, false);
+        pattern.setRate(0, 0, 2);
+        int rate = pattern.rate(0, 0);
+        pattern.set(0, 35, 71);
+        pattern.set(0, 1, 81);
+        pattern.setGate(35, true);
+        pattern.setGate(1, true);
+        pattern.toggleLock(0, 1);
+        pattern.setSlice(1, 1, 31);
+        pattern.setVoiceLock(1, 1, FullTablePatch.SCAN_DECAY, 274);
+        pattern.setVoiceLock(1, 35, FullTablePatch.SCAN_DECAY, 150);
+        pattern.set(1, 1, 85);
+        pattern.set(3, 1, 2);
+        GridClipboard.Area selection = new GridClipboard.Area(18, 1);
+        GridClipboard copy = new GridClipboard(pattern, selection, 1, false, 0);
+
+        GridClipboard.delete(pattern, selection, 1);
+        checkPath(pattern, 0, 0, 0, 35, 36);
+        checkPath(pattern, 0, 1);
+        checkPath(pattern, 1, 0, 1, 18);
+        check(pattern.dwell(0, 0, 0) == 12 && pattern.dwell(0, 0, 1) == 21 && pattern.dwell(0, 0, 2) == 30
+            && !pattern.straight(0, 0) && pattern.rate(0, 0) == rate,
+            "the surviving visits preserve order, dwell, and head timing settings");
+        check(pattern.value(0, 1) == 0 && !pattern.gate(1) && !pattern.locked(0, 1)
+            && pattern.slice(1, 1) == 0 && pattern.voiceLock(1, 1, FullTablePatch.SCAN_DECAY) == Pattern.NO_LOCK
+            && pattern.value(0, 35) == 71 && pattern.gate(35) && pattern.voiceLock(1, 35, FullTablePatch.SCAN_DECAY) == 150
+            && pattern.value(1, 1) == 85 && pattern.value(3, 1) == 2,
+            "deleting Pitch clears the selected cell data and leaves other cells and planes intact");
+
+        pattern.pathScope = true;
+        Pattern restored = Pattern.fromSnapshot(new Pattern(), pattern.snapshot());
+        checkPath(restored, 0, 1);
+        check(restored.activeVisits(0, 1, null) == 0 && restored.firstPlayableCell(0, 1) == -1
+            && restored.rhythmSize(1) == 0, "an empty head recalls without a pinned visit");
+        GridClipboard.delete(restored, selection, GridClipboard.ALL_PLANES);
+        checkPath(restored, 1, 0);
+        check(restored.value(1, 1) == 0 && restored.value(3, 1) == 0, "All Planes also clears modulation");
+        check(copy.paste(restored, 52, 1) == null, "deleting preserves an earlier copy");
+        checkPath(restored, 0, 1, 52, 69);
+        check(restored.value(0, 52) == 81 && restored.gate(52), "the earlier copy pastes its original data");
+    }
+
+    private static void intermediateGridRecall() {
+        for (int size : new int[]{10, 14}) {
+            Pattern pattern = new Pattern();
+            pattern.setGridSize(size);
+            int corner = (size - 1) * Pattern.COLS + size - 1;
+            writePath(pattern, 0, 0, corner, corner + 1, corner + Pattern.COLS);
+            pattern.setVoiceLock(0, corner + 1, VoicePatch.CUTOFF, 2000);
+
+            Map<String, Object> prefs = new HashMap<>();
+            pattern.save(store(prefs));
+            Pattern reopened = new Pattern(store(prefs));
+            Pattern saved = Pattern.fromSnapshot(new Pattern(), reopened.snapshot());
+            check(saved.gridSize() == size && saved.activeVisits(0, 0, null) == 1
+                && saved.clipCell(corner + Pattern.COLS + 1) == corner, "new grid sizes survive preferences and snapshot recall");
+            check(saved.voiceLock(0, corner + 1, VoicePatch.CUTOFF) == 2000,
+                "hidden locks remain stored outside a smaller grid");
+            saved.setGridSize(Pattern.COLS);
+            check(saved.activeVisits(0, 0, null) == 3, "returning to 16x16 restores both outer visits");
+        }
+    }
+
+    private static void randomizeSliceHits() {
+        Pattern pattern = new Pattern();
+        int[] path = {0, 1, 2, 3, 16, 17, 18, 19};
+        writePath(pattern, 0, 0, path);
+        pattern.pathScope = true;
+        pattern.density = 62;
+        pattern.toggleLock(0, 0);
+        pattern.toggleLock(0, 1);
+        pattern.setGate(0, true);
+        pattern.setGate(1, false);
+        for (int cell : path) {
+            pattern.setSlice(0, cell, 99);
+            pattern.setSlice(1, cell, 42);
+        }
+        pattern.setSlice(0, 4, 77);
+
+        Pattern rhythmOnly = new Pattern(pattern);
+        rhythmOnly.randomizeRhythm(0, new java.util.Random(27));
+        pattern.randomizeRhythm(0, 5, new java.util.Random(27));
+        check(pattern.rhythmHits(0) == 5, "slice randomize keeps the requested density");
+        boolean choseLaterSlice = false;
+        for (int cell : path) {
+            check(pattern.gate(cell) == rhythmOnly.gate(cell), "slices preserve the weighted rhythm draw");
+            check(pattern.slice(1, cell) == 42, "slice assignments on other heads stay independent");
+            if (pattern.gate(cell) && !pattern.locked(0, cell)) {
+                int slice = pattern.slice(0, cell);
+                check(slice >= 0 && slice < 5, "randomized slice is in the active map");
+                choseLaterSlice |= slice > 0;
+            } else {
+                check(pattern.slice(0, cell) == 99, "locked cells and rests retain their slice");
+            }
+        }
+        check(choseLaterSlice && pattern.gate(4) && pattern.slice(0, 4) == 77,
+            "path randomize can choose later slices and preserves cells outside the path");
+    }
+
     public static void main(String[] args) {
+        randomizeSliceHits();
+        intermediateGridRecall();
+        collisionRecall();
+        fullFmRecall();
+        fullResonRecall();
+        fullTableRecall();
+        fullNoiseRecall();
+        clearCellVoiceLocks();
+        tableHistory();
+        clipboardVisits();
+        clipboardDelete();
         int legacyGroupBase = 122, legacyHeadBase = 146, legacyHeadWords = 130;
         int[] legacy = new int[legacyHeadBase + 16 * legacyHeadWords];
         legacy[0] = 136;
@@ -142,8 +621,10 @@ public final class GridMigrationTest {
             "straight-mode drag still captures relative dwell and release");
         check(rhythm.loopTicks(2, 3) == 72 && rhythm.loopTicks(0, 1) == 3072,
             "each loop takes 24 ticks per visit regardless of capture duration");
-        rhythm.cycleRate(2, 3);
-        check(rhythm.loopTicks(2, 3) == 36, "the timeline follows the head rate");
+        rhythm.setRate(2, 3, 8);
+        check(rhythm.loopTicks(2, 3) == 9, "the fastest rate takes three ticks per visit");
+        rhythm.setRate(2, 3, 3);
+        check(rhythm.loopTicks(2, 3) == 288, "the slowest rate takes one beat per visit");
         rhythm.setStraight(2, 3, false);
         rhythm.setPan(0, -81);
         rhythm.setVoice(0, 0, VoicePatch.SWEEP, 139);
@@ -157,7 +638,7 @@ public final class GridMigrationTest {
             "engine edits persist");
         check(recalled.voice(0, 0, VoicePatch.SWEEP) == 139, "drum synthesis edits persist");
         check(!recalled.straight(2, 3) && recalled.dwell(2, 3, 1) == 1152
-            && recalled.loopTicks(2, 3) == 36,
+            && recalled.rate(2, 3) == 3 && recalled.loopTicks(2, 3) == 288,
             "per-head timing choice and raw capture persist");
 
         Map<String, Object> oldRhythm = new HashMap<>();
@@ -184,7 +665,7 @@ public final class GridMigrationTest {
         rhythm.values[rhythm.burst(1) + 4] = 327;
         Pattern archived = Pattern.fromSnapshot(reopened, rhythm.snapshot());
         check(archived.value(3, 31) == Burst.FIRST_FX + 1 && archived.values[archived.burst(1) + 4] == 327
-            && archived.locked(0, 63) && archived.rate(2, 3) == 2, "pattern snapshot includes Burst data, locks and rates");
+            && archived.locked(0, 63) && archived.rate(2, 3) == 3, "pattern snapshot includes Burst data, locks and rates");
         check(upgraded.mutedGroups() == 0 && upgraded.soloedGroups() == 0, "old patterns start with an open mixer");
         rhythm.toggleMute(0);
         rhythm.toggleSolo(0);

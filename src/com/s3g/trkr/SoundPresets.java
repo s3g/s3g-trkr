@@ -5,15 +5,65 @@ import static com.s3g.trkr.VoicePatch.*;
 /** Factory starting points for the existing editable voice parameters. */
 final class SoundPresets {
     static final int SAMPLE = 3, SLICE = 4, CUT_UPS = 5, TEXTURE = 6, GRAINS = 7, WEAVE = 8, NOISE_ENGINE = 9, WAVESETS = 10, SAMPLE_MODEL = 6;
-    static final String[] ENGINES = {SYNTH_NAMES[FM], SYNTH_NAMES[RESON], SYNTH_NAMES[TABLE], "SAMPLE", "SLICE", "CUT-UPS", "TEXTURE", "GRAINS", "WEAVE", "NOISE", "WAVESETS"};
+    static final int FM_FULL_ENGINE = 11, RESON_FULL_ENGINE = 12, TABLE_FULL_ENGINE = 13, NOISE_FULL_ENGINE = 14;
+    static final String[] ENGINES = {SYNTH_NAMES[FM], SYNTH_NAMES[RESON], SYNTH_NAMES[TABLE], "SAMPLE", "SLICE",
+        "CUT-UPS", "TEXTURE", "GRAINS", "WEAVE", "NOISE", "WAVESETS", SYNTH_NAMES[FULL_FM], SYNTH_NAMES[FULL_RESON], SYNTH_NAMES[FULL_TABLE], "NOISE FULL"};
     private static final String[] DRUM_TYPES = {"KICK", "SNARE", "HAT", "METAL", "TOM", "CLAP", "PERC", "MISC"};
     private static final int[] DRUM_MODELS = {0, 1, 2, 3, 4, 5, 3, 5};
     private static final String[] SAMPLE_TYPES = {"ONE-SHOT", "PITCHED", "SPEED"};
     private static final String[] SLICE_TYPES = {"EQUAL", "WAV CUES"};
+    private static final String[] FULL_NOISE_CATEGORIES = {"VOICE"};
     private static final String[] NOISE_CATEGORIES = {"HAT", "SNARE", "CLAP", "PERC"};
     private static final int[] SAMPLE_MODES = {2, 0, 1};
 
     private static final Preset DEFAULT = preset("Default", "Factory settings");
+    // Four starting sounds from Thru, available with each TRKR amp envelope.
+    private static final Preset[] FULL_FM_OPTIONS = withDefault(
+        preset("FM Bass", "Low two-operator tone with feedback",
+            FullFmPatch.TUNE, -120, FullFmPatch.INDEX1, 300, FullFmPatch.FEEDBACK, 15,
+            FullFmPatch.HARM, -25, FullFmPatch.CUTOFF, 6000, FullFmPatch.DECAY1, 350,
+            FullFmPatch.END1, 35, FullFmPatch.END2, 0),
+        preset("FM Bell", "Serial operators with a long metal decay",
+            FullFmPatch.MODE, 1, FullFmPatch.ALGORITHM, 1, FullFmPatch.RATIO1, 20000, FullFmPatch.RATIO2, 35000,
+            FullFmPatch.INDEX1, 400, FullFmPatch.INDEX2, 300, FullFmPatch.BEND, 0, FullFmPatch.DECAY, 3000,
+            FullFmPatch.DECAY1, 2200, FullFmPatch.DECAY2, 1000, FullFmPatch.END1, 0, FullFmPatch.END2, 0,
+            FullFmPatch.HARM, 15, FullFmPatch.IMPACT, 10),
+        preset("FM Keys", "Parallel modulation with an accent on the upper operator",
+            FullFmPatch.ALGORITHM, 2, FullFmPatch.RATIO2, 70000, FullFmPatch.INDEX1, 230,
+            FullFmPatch.INDEX2, 120, FullFmPatch.DECAY1, 800, FullFmPatch.END1, 15,
+            FullFmPatch.DECAY2, 120, FullFmPatch.END2, 0, FullFmPatch.HARM, -10),
+        preset("FM Pad", "Stereo detune with a slow rise in modulation",
+            FullFmPatch.ALGORITHM, 1, FullFmPatch.RATIO2, 5000, FullFmPatch.INDEX1, 200, FullFmPatch.INDEX2, 100,
+            FullFmPatch.ATTACK1, 800, FullFmPatch.ATTACK2, 1500, FullFmPatch.DECAY1, 1200,
+            FullFmPatch.DECAY2, 1800, FullFmPatch.END1, 80, FullFmPatch.END2, 50, FullFmPatch.DETUNE, 90,
+            FullFmPatch.HARM, 20));
+    // Thru's body starts, paired with the selected TRKR amp envelope.
+    private static final Preset[] FULL_RESON_OPTIONS = withDefault(
+        preset("Reson Open", "Open body with a long ring",
+            FullResonPatch.HIT, 0, FullResonPatch.PUNCH, 0, FullResonPatch.DECAY, 1800, FullResonPatch.COUPLING, 15),
+        preset("Reson Kick", "Heavy body with a short pitch fall",
+            FullResonPatch.MODE, 1, FullResonPatch.MODEL, 1, FullResonPatch.TUNE, -240,
+            FullResonPatch.DECAY, 550, FullResonPatch.BRIGHTNESS, 25, FullResonPatch.DAMPING, 65,
+            FullResonPatch.MASS, 85, FullResonPatch.BEND, 280, FullResonPatch.SWEEP, 22,
+            FullResonPatch.HIT, 25, FullResonPatch.HARDNESS, 70, FullResonPatch.PUNCH, 75, FullResonPatch.DRIVE, 15),
+        preset("Reson Bell", "Bright ringing body and hard strike",
+            FullResonPatch.MODE, 1, FullResonPatch.MODEL, 4, FullResonPatch.DECAY, 2000,
+            FullResonPatch.BRIGHTNESS, 75, FullResonPatch.DAMPING, 15, FullResonPatch.MASS, 25,
+            FullResonPatch.HIT, 35, FullResonPatch.HARDNESS, 80, FullResonPatch.HIT_DECAY, 20,
+            FullResonPatch.PUNCH, 45, FullResonPatch.DRIVE, 8),
+        preset("Reson Crash", "Stereo metal body with a long noise decay",
+            FullResonPatch.MODE, 1, FullResonPatch.MODEL, 6, FullResonPatch.TUNE, 120, FullResonPatch.DECAY, 1700,
+            FullResonPatch.BRIGHTNESS, 85, FullResonPatch.DAMPING, 25, FullResonPatch.MASS, 15,
+            FullResonPatch.NOISE, 35, FullResonPatch.NOISE_DECAY, 1200, FullResonPatch.COLOR, 85,
+            FullResonPatch.HIT, 40, FullResonPatch.COUPLING, 35, FullResonPatch.DETUNE, 60,
+            FullResonPatch.PUNCH, 45, FullResonPatch.DRIVE, 10));
+    private static final Preset[] FULL_TABLE_OPTIONS = withDefault(
+        preset("Table Sub Wave", "Triangle oscillator and sub",
+            FullTablePatch.SHAPE, 1, FullTablePatch.SUB, 20),
+        preset("Table Spline Drift", "Eight-point spline with stereo drift",
+            FullTablePatch.TYPE, 1, FullTablePatch.POINTS, 80, FullTablePatch.DRIFT, 65, FullTablePatch.DYNAMICS, 34),
+        preset("Table WT Kick", "Thru's wavetable kick start", FullTablePatch.drumStart(0)),
+        preset("Table WT Metal", "Thru's two-bank metal drum start", FullTablePatch.drumStart(5)));
     private static final Preset EIGHT_SLICES = slices("Default", "Eight equal slices", 8);
     private static final Preset[][][] DRUMS = {
         {
@@ -301,7 +351,7 @@ final class SoundPresets {
         preset("Pinned Mist", "Freeze a region selected by its cell", GRAIN_MODE, 1, GRAIN_SIZE, 110, GRAIN_SPREAD, 75),
         preset("Loose Cue Cloud", "Slow, scattered grains", GRAIN_SIZE, 185, GRAIN_DENSITY, 12, GRAIN_SPRAY, 72));
     private static final Preset[] MARKED_WEAVE_PRESETS = withDefault(
-        preset("Woven Cues", "Spreads overlapping layers across markers", WEAVE_MODE, 3, WEAVE_PHASE, 18),
+        preset("Woven Cues", "Spreads overlapping layers within a cue", WEAVE_MODE, 3, WEAVE_PHASE, 18),
         preset("Slow Cue Fade", "Long reads and gradual edges", WEAVE_MODE, 3, WEAVE_LENGTH, 3000, WEAVE_EDGE, 380, GATE, 6800),
         preset("Held Cue", "Two layers anchored by the selected cell", WEAVE_MODE, 1, WEAVE_LAYERS, 2, WEAVE_PHASE, 15),
         preset("Layer Relay", "Short staggered layers through the map", WEAVE_MODE, 3, WEAVE_LENGTH, 720, WEAVE_LAYERS, 2));
@@ -327,6 +377,11 @@ final class SoundPresets {
             preset("Popcorn", "Wide irregular dust", NOISE_TYPE, 1, NOISE_RATE, 62, NOISE_WIDTH, 72),
             preset("Cold Contact", "Held static and a fast gate", NOISE_TYPE, 3, NOISE_RATE, 56, DECAY, 49, GATE, 65)}
     };
+    private static final Preset[] FULL_NOISE_PRESETS = withDefault(
+        preset("Metal Bank", "Twenty-four metallic bands", FullNoisePatch.COUNT_BANDS, 240, FullNoisePatch.STYLE, 2),
+        preset("Air Dust", "Fine overlapping impulses", FullNoisePatch.TYPE, 1, FullNoisePatch.RATE, 1350, FullNoisePatch.SIZE, 55),
+        preset("Noise Cuts", "Clusters of short noise bursts", FullNoisePatch.TYPE, 5, FullNoisePatch.RATE, 720, FullNoisePatch.SIZE, 2000),
+        preset("Data Bursts", "Repeating digital grains", FullNoisePatch.TYPE, 6, FullNoisePatch.SIZE, 180, FullNoisePatch.FAULT, 62));
     private static final Preset[] WAVESET_PRESETS = withDefault(
         preset("Cycle Needle", "A tight group held across hits", CYCLE_REPEAT, 16, CYCLE_STRIDE, 1, CYCLE_POS, 24),
         preset("Broken Teeth", "Quick groups skip over cycles", CYCLE_GROUP, 3, CYCLE_REPEAT, 2, CYCLE_STRIDE, 7, CYCLE_EDGE, 28),
@@ -340,7 +395,12 @@ final class SoundPresets {
     private static final int[] NO_FIELDS = {};
 
     private static int[] engineFields(int engine) {
-        if (engine < SAMPLE) return ENV_FIELDS[2 + engine];
+        int model = model(engine, 0), synth = synthesizer(engine);
+        int[] sampleFields = expandedSampleFields(model);
+        if (sampleFields != null) return sampleFields;
+        TonePages tone = VoicePatch.fullTone(model, synth);
+        if (tone != null) return tone.fields;
+        if (isDrumEngine(engine)) return ENV_FIELDS[2 + synth];
         return engine >= CUT_UPS ? PHRASE_FIELDS[engine - CUT_UPS] : NO_FIELDS;
     }
 
@@ -368,6 +428,7 @@ final class SoundPresets {
             if (sliceCount != 0 && pattern.group(head, 5) != sliceCount) return false;
             for (int field = ATTACK; field < WORDS; ++field)
                 if (pattern.voice(head, model, field) != value(model, field)) return false;
+            if (pattern.voice(head, model, PEAK_CUTOFF) != value(model, PEAK_CUTOFF)) return false;
             for (int field : engineFields(engine))
                 if (pattern.voice(head, model, field) != value(model, field)) return false;
             return true;
@@ -377,6 +438,7 @@ final class SoundPresets {
             for (int field = ATTACK; field < WORDS; ++field)
                 pattern.setVoice(head, model, field, value(model, field));
             for (int field : engineFields(engine)) pattern.setVoice(head, model, field, value(model, field));
+            pattern.setVoice(head, model, PEAK_CUTOFF, value(model, PEAK_CUTOFF));
             if (sliceCount != 0) pattern.setGroup(head, 5, sliceCount);
         }
     }
@@ -395,16 +457,39 @@ final class SoundPresets {
 
     static int engine(Pattern pattern, int head) {
         int model = pattern.group(head, 0);
-        return model < SYNTHS ? pattern.synth(head) : SAMPLE + model - SAMPLE_MODEL;
+        if (model == FULL_NOISE_MODEL) return NOISE_FULL_ENGINE;
+        if (model >= SYNTHS) return SAMPLE + model - SAMPLE_MODEL;
+        int synth = pattern.synth(head);
+        if (synth == FULL_FM) return FM_FULL_ENGINE;
+        if (synth == FULL_RESON) return RESON_FULL_ENGINE;
+        if (synth == FULL_TABLE) return TABLE_FULL_ENGINE;
+        return synth;
     }
 
-    static boolean usesRegions(int engine) { return engine >= SLICE && engine != NOISE_ENGINE; }
-    static boolean usesSample(int engine) { return engine >= SAMPLE && engine != NOISE_ENGINE; }
-    static boolean hasDrumCategories(int engine) { return engine < SAMPLE || engine == NOISE_ENGINE; }
+    static boolean isDrumEngine(int engine) { return engine < SAMPLE || isFullEngine(engine); }
+    static boolean isFullEngine(int engine) { return engine >= FM_FULL_ENGINE && engine <= TABLE_FULL_ENGINE; }
+    static boolean usesSample(int engine) { return !isDrumEngine(engine) && engine != NOISE_ENGINE && engine != NOISE_FULL_ENGINE; }
+    static boolean usesRegions(int engine) { return usesSample(engine) && engine != SAMPLE; }
+    static boolean hasDrumCategories(int engine) { return isDrumEngine(engine) || engine == NOISE_ENGINE; }
+
+    private static int synthesizer(int engine) {
+        if (engine == FM_FULL_ENGINE) return FULL_FM;
+        if (engine == RESON_FULL_ENGINE) return FULL_RESON;
+        if (engine == TABLE_FULL_ENGINE) return FULL_TABLE;
+        return engine < SAMPLE ? engine : FM;
+    }
+
+    static int patchSize(int engine) {
+        int model = model(engine, 0);
+        int[] sampleFields = expandedSampleFields(model);
+        if (sampleFields != null) return WORDS + sampleFields.length + 1;
+        TonePages tone = VoicePatch.fullTone(model, synthesizer(engine));
+        return WORDS + (tone == null ? SYNTH_WORDS : tone.fields.length) + 1;
+    }
 
     static int type(Pattern pattern, int head, int engine, boolean fileCues) {
         if (usesRegions(engine)) return fileCues ? 1 : 0;
-        if (engine == NOISE_ENGINE) return 0;
+        if (engine == NOISE_ENGINE || engine == NOISE_FULL_ENGINE) return 0;
         if (engine == SAMPLE) {
             int mode = pattern.group(head, 4);
             for (int i = 0; i < SAMPLE_MODES.length; ++i) if (mode == SAMPLE_MODES[i]) return i;
@@ -415,12 +500,14 @@ final class SoundPresets {
     }
 
     static String[] types(int engine) {
+        if (engine == NOISE_FULL_ENGINE) return FULL_NOISE_CATEGORIES;
         if (engine == NOISE_ENGINE) return NOISE_CATEGORIES;
         return usesRegions(engine) ? SLICE_TYPES : engine == SAMPLE ? SAMPLE_TYPES : DRUM_TYPES;
     }
 
     static int model(int engine, int type) {
-        return engine >= SAMPLE ? SAMPLE_MODEL + engine - SAMPLE : DRUM_MODELS[type];
+        if (engine == NOISE_FULL_ENGINE) return FULL_NOISE_MODEL;
+        return isDrumEngine(engine) ? DRUM_MODELS[type] : SAMPLE_MODEL + engine - SAMPLE;
     }
 
     static int model(int engine, int type, Preset preset) {
@@ -429,13 +516,17 @@ final class SoundPresets {
 
     private static int selectedModel(Pattern pattern, int head, int engine, int type, Preset preset) {
         int active = pattern.group(head, 0);
-        if (preset == null && engine < SAMPLE && type >= SYNTHS && active < SYNTHS) return active;
+        if (preset == null && isDrumEngine(engine) && type >= SYNTHS && active < SYNTHS) return active;
         return model(engine, type, preset);
     }
 
     static Preset[] options(int engine, int type) {
         switch (engine) {
+            case FM_FULL_ENGINE: return FULL_FM_OPTIONS;
+            case RESON_FULL_ENGINE: return FULL_RESON_OPTIONS;
+            case TABLE_FULL_ENGINE: return FULL_TABLE_OPTIONS;
             case NOISE_ENGINE: return NOISE_PRESETS[type];
+            case NOISE_FULL_ENGINE: return FULL_NOISE_PRESETS;
             case WAVESETS: return type == 0 ? WAVESET_PRESETS : MARKED_WAVESET_PRESETS;
             case WEAVE: return type == 0 ? WEAVE_PRESETS : MARKED_WEAVE_PRESETS;
             case GRAINS: return type == 0 ? GRAIN_PRESETS : MARKED_GRAIN_PRESETS;
@@ -460,15 +551,16 @@ final class SoundPresets {
 
     static int playbackMode(int engine, int type) {
         if (engine == SAMPLE) return SAMPLE_MODES[type];
+        if (isFullEngine(engine) || engine == NOISE_FULL_ENGINE) return 0;
         if (engine == SLICE) return Pattern.SLICE_MODE;
         return engine == WAVESETS ? 0 : 2;
     }
 
     static int[] preview(Pattern pattern, int head, int engine, int type, Preset preset, int cueEnd) {
-        int[] request = new int[6 + WORDS + SYNTH_WORDS];
+        int[] request = new int[6 + patchSize(engine)];
         request[0] = head;
         request[1] = selectedModel(pattern, head, engine, type, preset);
-        request[2] = engine < SAMPLE ? engine : FM;
+        request[2] = synthesizer(engine);
         request[3] = playbackMode(engine, type);
         request[4] = preset != null && preset.sliceCount != 0 ? preset.sliceCount : pattern.group(head, 5);
         request[5] = cueEnd;
@@ -478,40 +570,62 @@ final class SoundPresets {
     }
 
     static int[] patchWords(Pattern pattern, int head, int engine, int model, Preset preset) {
-        int[] words = new int[WORDS + SYNTH_WORDS];
+        int[] words = new int[patchSize(engine)];
         words[NOTE] = -1;
         for (int field = ATTACK; field < WORDS; ++field)
             words[field] = preset == null ? pattern.voice(head, model, field) : preset.value(model, field);
         int[] fields = engineFields(engine);
         for (int i = 0; i < fields.length; ++i)
             words[WORDS + i] = preset == null ? pattern.voice(head, model, fields[i]) : preset.value(model, fields[i]);
+        words[words.length - 1] = preset == null ? pattern.voice(head, model, PEAK_CUTOFF) : preset.value(model, PEAK_CUTOFF);
         return words;
+    }
+
+    static boolean expandedSamplePreset(int engine) { return expandedSampleFields(model(engine, 0)) != null; }
+
+    static int[] migrateSamplePreset(int engine, int[] legacy, boolean peak) {
+        int model = model(engine, 0), baseWords = model < Pattern.CUT_MODEL ? 0 : phraseFields(model).length;
+        int[] patch = new int[patchSize(engine)], fields = expandedSampleFields(model);
+        System.arraycopy(legacy, 0, patch, 0, WORDS + baseWords);
+        for (int i = baseWords; i < fields.length; ++i)
+            patch[WORDS + i] = defaultFor(model, fields[i]);
+        if (peak) patch[patch.length - 1] = legacy[legacy.length - 1];
+        return patch;
     }
 
     static Preset userPreset(String name, int engine, int type, int count, int model, int[] words) {
         boolean equal = usesRegions(engine) && type == 0;
-        if ((equal ? count < 2 || count > 16 : count != 0) || words.length != WORDS + SYNTH_WORDS) return null;
-        if (engine < SAMPLE ? model < 0 || model >= SYNTHS : model != model(engine, type)) return null;
+        if ((equal ? count < 2 || count > 16 : count != 0) || words.length != patchSize(engine)) return null;
+        if (isDrumEngine(engine) ? model < 0 || model >= SYNTHS : model != model(engine, type)) return null;
         int[] fields = engineFields(engine);
-        int[] changes = new int[2 * (WORDS - ATTACK + fields.length)];
-        for (int i = 0; i < changes.length / 2; ++i) {
+        int[] changes = new int[2 * (WORDS - ATTACK + fields.length + 1)];
+        for (int i = 0; i < changes.length / 2 - 1; ++i) {
             int index = i + ATTACK;
             int field = index < WORDS ? index : fields[index - WORDS];
             int value = words[index];
-            if (value < MIN[field] || value > MAX[field]) return null;
+            if (value < min(field) || value > max(field)) return null;
             changes[2 * i] = field;
             changes[2 * i + 1] = value;
         }
+        int peak = words[words.length - 1];
+        if (peak != clamp(PEAK_CUTOFF, peak)) return null;
+        changes[changes.length - 2] = PEAK_CUTOFF;
+        changes[changes.length - 1] = peak;
         return new Preset(name, "User preset", count, model, changes);
     }
 
     static void apply(Pattern pattern, int head, int engine, int type, Preset preset) {
         int previous = pattern.group(head, 0), model = selectedModel(pattern, head, engine, type, preset);
         pattern.setGroup(head, 0, model);
-        if (engine < SAMPLE) pattern.setSynth(head, engine);
+        if (isDrumEngine(engine)) {
+            int synth = synthesizer(engine);
+            if (isFullEngine(engine) && (previous >= SYNTHS || pattern.synth(head) != synth))
+                pattern.setGroup(head, 4, playbackMode(engine, type));
+            pattern.setSynth(head, synth);
+        }
         else if (engine == SAMPLE) pattern.setGroup(head, 4, SAMPLE_MODES[type]);
         else if (engine == SLICE && previous != Pattern.SLICE_MODEL) pattern.setGroup(head, 4, Pattern.SLICE_MODE);
-        else if (engine == WAVESETS && previous != WAVESET_MODEL) pattern.setGroup(head, 4, 0);
+        else if ((engine == WAVESETS || engine == NOISE_FULL_ENGINE) && previous != model) pattern.setGroup(head, 4, 0);
         if (preset != null) preset.apply(pattern, head, engine, model);
     }
 

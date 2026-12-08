@@ -27,7 +27,7 @@ adb install -r s3g-trkr-0.15.2.apk
 ```
 
 If Android reports a signing mismatch with an earlier build, export a song
-backup from **SONG → MANAGE → SAVE SONG** before replacing that installation.
+backup from **PROJECT → FILES → SAVE PROJECT** before replacing that installation.
 [Song backups and pattern packs](docs/guide.md#song-files-and-pattern-packs)
 
 ## Make a pattern
@@ -39,8 +39,8 @@ backup from **SONG → MANAGE → SAVE SONG** before replacing that installation
 3. Switch to **VELOCITY**, **CHANCE**, or **FX** at the top of the grid and
    draw a path for the same head. The Rhythm head reads the current values
    from the other three planes whenever it triggers.
-4. Use **SONG → MANAGE → SAVE PATTERN** to keep the result. Add saved
-   patterns as rows in **SONG → ARRANGE**.
+4. Use **PROJECT → PATTERNS → SAVE PATTERN** to keep the result. Add saved
+   patterns as rows in **PROJECT → SONG**.
 
 ### Record a jump
 
@@ -55,10 +55,10 @@ more than once in the same take.
 ## Shape the rhythm and sound
 
 - **Time.** Choose **STRAIGHT** for evenly spaced steps or **DRAWN** to keep
-  the relative timing of your gesture. Compose named warps in **SONG → WARPS**.
+  the relative timing of your gesture. Compose named warps in **TIMING → WARPS**.
   Apply them to a head, the whole pattern, or a song row.
-- **Grid.** Choose 8 × 8, 12 × 12, or 16 × 16. Use weighted or Euclidean fills
-  to place hits and rests. Set heads to **BOUNCE** or **CROSS** when paths meet.
+- **Grid.** Choose 8 × 8, 10 × 10, 12 × 12, 14 × 14, or 16 × 16. Use weighted
+  or Euclidean fills to place hits and rests. Set heads to **BOUNCE** or **CROSS** when paths meet.
 - **Sound.** Browse FM, resonator, and wavetable drum presets, or load a WAV
   as a sample or slice map. Edit envelopes and synth parameters, then lock
   individual values to cells.

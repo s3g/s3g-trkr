@@ -6,14 +6,21 @@
 namespace trkr {
 namespace {
 constexpr float tau = 6.2831853f;
+constexpr float c3Frequency = 130.81278265f;
+constexpr float voiceGain = .34f;
 constexpr float outputCeiling = .89125094f;
 constexpr float referencePeak = .12589254f;
 constexpr std::array<float, drumModels> frequency {51, 176, 3011, 813, 98, 637};
-constexpr std::array<int, modelCount> gmNotes {36, 38, 42, 51, 45, 39, 36, 36, 36, 36, 36, 36, 42, 36};
+constexpr std::array<int, modelCount> gmNotes {36, 38, 42, 51, 45, 39, 36, 36, 36, 36, 36, 36, 42, 36, 42};
 constexpr std::array<int, planes> limits {127, 127, 100, glitchFx};
+constexpr int defaultVelocity = 100, defaultChance = 100;
+
+// Match the saved rate IDs in Pattern.
+constexpr std::array<int, 9> rateStepTicks {48, 24, 12, 96, 72, 16, 8, 6, 3};
+constexpr std::array<int, 5> gridSizesByCode {16, 8, 12, 10, 14}; // Pattern.GRID_SIZES_BY_CODE
 
 int scaledTicks(int ticks, int rate) {
-    return std::max(1, ticks * (rate == 0 ? 2 : 1) / (rate == 2 ? 2 : 1));
+    return std::max(1, ticks * rateStepTicks[rate] / stepTicks);
 }
 
 int64_t warpTime(const std::vector<int>* offsets, int64_t time) {
@@ -27,6 +34,8 @@ int64_t warpTime(const std::vector<int>* offsets, int64_t time) {
 }
 
 Engine::Engine(int rate) : rate_(rate), waves_(TableWaves::get()) {
+    s3g_thru_fm::Instrument{}.prepare();
+    grainWindow(0, 0.f);
     patternWarp_.reserve(maxWarpTicks + 1);
     for (auto& warp : patternHeadWarps_) warp.reserve(maxWarpTicks + 1);
     for (int i = 0; i < 128; ++i) ratios_[i] = std::exp2((i - 48) / 12.f);
@@ -61,6 +70,7 @@ void Engine::reopen(int rate) {
     rate_ = rate;
     mixFx_.prepare(rate_);
     priorityDuck_.prepare(rate_);
+    for (auto& density : resonDensity_) density.prepare(rate_);
     for (auto& effect : glitches_) {
         effect.clear();
         effect.buffer.resize(rate_ * maxGlitchMs / 1000);
@@ -68,7 +78,12 @@ void Engine::reopen(int rate) {
     loadFadeFrame_ = loadFadeLength_ = 0;
     mixerReady_ = false;
     voices_ = {};
-    filterReadouts_ = {};
+    collisionVoices_ = {};
+    voiceTails_ = {};
+    collisionTails_ = {};
+    stealFadeFrames_ = std::max(2, rate_ / 250);
+    collisionFlashes_ = {};
+    hitReadouts_ = {};
     slicePreview_ = {};
     presetPreview_ = {};
     repeat_ = {};
@@ -199,14 +214,26 @@ void Engine::applyWorkingLoad(int64_t nextTick) {
             auto* old = workingSamples_[g];
             if (old) {
                 // Render a short ramp from outgoing WAV voices before releasing their memory.
-                for (auto& voice : voices_[g]) {
+                const auto addSample = [&](int i, const MixFx::Stereo& sample, float gain) {
+                    loadFade_[i][0] += sample[0] * group_[g].left * gain;
+                    loadFade_[i][1] += sample[1] * group_[g].right * gain;
+                };
+                for (Voice* active : {&voices_[g][0], &voices_[g][1], &collisionVoices_[g]}) {
+                    auto& voice = *active;
                     if (voice.sample != old || voice.level <= 0) continue;
                     loadFadeLength_ = fade;
                     for (int i = 0; i < fade; ++i) {
                         auto sample = sound(voice);
                         float gain = 1.f - float(i) / fade;
-                        loadFade_[i][0] += sample[0] * group_[g].left * gain;
-                        loadFade_[i][1] += sample[1] * group_[g].right * gain;
+                        addSample(i, sample, gain);
+                    }
+                }
+                for (auto* tails : {&voiceTails_[g], &collisionTails_[g]}) {
+                    for (auto& tail : tails->voices) {
+                        if (!tail.remaining || tail.voice.sample != old) continue;
+                        loadFadeLength_ = fade;
+                        for (int i = 0; i < fade && tail.remaining; ++i)
+                            addSample(i, soundTail(tail), 1.f - float(i) / fade);
                     }
                 }
             }
@@ -252,11 +279,16 @@ void Engine::bindSample(int group, Sample* next) {
     if (old == next) return;
     group_[group].sample = next;
     cutPaths_[group] = {};
+    collisionCuts_[group] = {};
     glitches_[group].clear();
     if (old) {
-        if (voices_[group][filterReadouts_[group].voice].sample == old) filterReadouts_[group] = {};
+        if (voices_[group][hitReadouts_[group].voice].sample == old) hitReadouts_[group] = {};
         for (auto& voice : voices_[group])
             if (voice.sample == old) voice = {};
+        if (collisionVoices_[group].sample == old) collisionVoices_[group] = {};
+        for (auto* tails : {&voiceTails_[group], &collisionTails_[group]})
+            for (auto& tail : tails->voices)
+                if (tail.voice.sample == old) tail = {};
     }
     if (old && slicePreview_.sample == old) slicePreview_ = {};
     if (old && presetPreview_.sample == old) presetPreview_ = {};
@@ -290,7 +322,7 @@ void Engine::previewSlice(int group, int start, int end) {
 }
 
 int Engine::Head::duration() const {
-    if (count == 1) return scaledTicks(time[0], rate);
+    if (count <= 1) return scaledTicks(time[0], rate);
     return straight ? scaledTicks(stepTicks, rate) : warped[index];
 }
 
@@ -308,6 +340,7 @@ void Engine::Head::setWarpDurations(int recordedTicks) {
 }
 
 bool Engine::Head::advance() {
+    if (count == 0) return false;
     if (!fresh) {
         if (--remaining > 0) return false;
         index = (index + direction + count) % count;
@@ -322,7 +355,8 @@ void Engine::configure(const int* words) {
     mixFx_.setTempo(bpm_);
     bounce_ = words[1] & 15;
     int gridCode = words[gridSizeOffset];
-    int gridSize = gridCode == 1 ? 8 : gridCode == 2 ? 12 : 16;
+    int gridSize = gridCode >= 0 && gridCode < int(gridSizesByCode.size())
+        ? gridSizesByCode[gridCode] : gridSizesByCode.front();
     bool resized = gridSize != gridSize_;
     gridSize_ = gridSize;
     if (resized) {
@@ -341,8 +375,8 @@ void Engine::configure(const int* words) {
         for (int g = 0; g < groups; ++g) {
             auto& head = heads_[p][g];
             auto* data = words + headOffset + (p * groups + g) * headWords;
-            int stored = std::clamp(data[0], 1, maxPoints), count = 0;
-            int rate = std::clamp(data[1], 0, 2);
+            int stored = std::clamp(data[0], 0, maxPoints), count = 0;
+            int rate = std::clamp(data[1], 0, int(rateStepTicks.size()) - 1);
             int previousDuration = head.duration();
             bool changed = resized;
             int recordedTicks = 0;
@@ -362,8 +396,10 @@ void Engine::configure(const int* words) {
                 changed |= cell != head.cell[0] || time != head.time[0];
                 head.cell[0] = cell;
                 head.time[0] = time;
-                count = 1;
+                // Stored visits outside the active grid retain their temporary pin.
+                count = stored == 0 ? 0 : 1;
             }
+            if (p == 0 && count == 0 && head.count > 0) repeat_[g] = {};
             changed |= count != head.count;
             bool straight = (words[straightOffset] & (1 << (p * groups + g))) != 0;
             bool speedChanged = rate != head.rate || straight != head.straight;
@@ -402,8 +438,13 @@ void Engine::configureVoices(const int* words, bool updateSliceMap) {
         const auto* patch = words + voicePatchOffset(g, model);
         std::copy_n(words + glitchOffset + g * glitchWords, glitchWords, group.glitch.begin());
         std::copy_n(patch, voiceWords, group.patch.begin());
-        group.synthesis = static_cast<Synthesis>(std::clamp(words[synthesisOffset + g], 0, 2));
-        if (group.model < drumModels) {
+        group.synthesis = static_cast<Synthesis>(std::clamp(words[synthesisOffset + g], 0, int(Synthesis::FullTable)));
+        if (model == fullNoiseModel) {
+            std::copy_n(patch + voiceWords, fullNoiseWords, group.extendedTone.begin());
+        } else if (model < drumModels && fullSynthesis(group.synthesis)) {
+            const int offset = extendedPatchOffset(group.synthesis, g, model);
+            std::copy_n(words + offset, extendedToneWords(group.synthesis), group.extendedTone.begin());
+        } else if (model < drumModels) {
             int address = g * drumModels + group.model;
             const int* tone = group.synthesis == Synthesis::FM ? words + drumOffset + address * drumWords
                 : words + synthesisPatchOffset + (address * 2 + int(group.synthesis) - 1) * synthesisWords;
@@ -411,10 +452,60 @@ void Engine::configureVoices(const int* words, bool updateSliceMap) {
         } else if (model >= cutModel) {
             std::copy_n(patch + voiceWords, synthesisWords, group.tone.begin());
         }
+        if (model == grainModel)
+            std::copy_n(words + grainControlsOffset + g * grainControlWords, grainControlWords, group.grains.begin());
+        if (model == weaveModel) {
+            const int* controls = words + weaveControlsOffset + g * weaveControlWords;
+            if (controls[WeavePitch] > 0) std::copy_n(controls, weaveControlWords, group.weave.begin());
+            else group.weave = weaveDefaults;
+        }
+        if (sampleEngineLayout(model).words) {
+            const int* controls = words + sampleEngineOffset + g * sampleEngineWords;
+            if (controls[SampleField] > 0) std::copy_n(controls, sampleEngineWords, group.sampleEngine.begin());
+            else group.sampleEngine = sampleEngineDefaults;
+        }
+        group.filterPeak = words[filterPeakOffset + g * modelCount + model];
         prepareVoice(group);
+        const int* alternate = words + collisionOffset + g * collisionWords;
+        for (int other = 0; other < groups; ++other)
+            collisionWeights_[g][other] = g == other ? 0 :
+                std::clamp(words[collisionPairOffset + g * groups + other], 0, 100);
+        auto& collision = collisionGroups_[g];
+        int collisionModel = std::clamp(alternate[1], 0, modelCount - 1);
+        if (collision.model != collisionModel) collisionCuts_[g] = {};
+        collision.model = collisionModel;
+        collision.synthesis = static_cast<Synthesis>(std::clamp(alternate[2], 0, int(Synthesis::FullTable)));
+        if (collisionModel == fullNoiseModel) {
+            std::copy_n(words + collisionNoiseOffset + g * fullNoiseWords, fullNoiseWords, collision.extendedTone.begin());
+        } else if (collisionModel < drumModels && fullSynthesis(collision.synthesis)) {
+            const int offset = extendedPatchOffset(collision.synthesis, g, -1);
+            std::copy_n(words + offset, extendedToneWords(collision.synthesis), collision.extendedTone.begin());
+        }
+        collision.mode = std::clamp(alternate[3], 0, 2);
+        collision.slices = group.slices;
+        if (collisionModel == grainModel)
+            std::copy_n(words + collisionGrainOffset + g * grainControlWords, grainControlWords, collision.grains.begin());
+        if (collision.model == weaveModel) {
+            const int* controls = words + collisionWeaveOffset + g * weaveControlWords;
+            if (controls[WeavePitch] > 0) std::copy_n(controls, weaveControlWords, collision.weave.begin());
+            else collision.weave = weaveDefaults;
+        }
+        if (sampleEngineLayout(collision.model).words) {
+            const int* controls = words + collisionSampleEngineOffset + g * sampleEngineWords;
+            if (controls[SampleField] > 0) std::copy_n(controls, sampleEngineWords, collision.sampleEngine.begin());
+            else collision.sampleEngine = sampleEngineDefaults;
+        }
+        collision.filterPeak = words[collisionPeakOffset + g];
+        std::copy_n(alternate + collisionHeader, voiceWords, collision.patch.begin());
+        std::copy_n(alternate + collisionHeader + voiceWords, synthesisWords, collision.tone.begin());
+        if (std::any_of(collisionWeights_[g].begin(), collisionWeights_[g].end(), [](int weight) { return weight > 0; }))
+            prepareVoice(collision);
         levelsAndPans[2 * g] = data[1];
         levelsAndPans[2 * g + 1] = words[panOffset + g];
     }
+    collisionsEnabled_ = std::any_of(collisionWeights_.begin(), collisionWeights_.end(), [](const auto& row) {
+        return std::any_of(row.begin(), row.end(), [](int weight) { return weight > 0; });
+    });
     configureMix(levelsAndPans.data(), words + mixFxOffset);
 }
 
@@ -456,7 +547,12 @@ void Engine::prepareVoice(Group& group) const {
     group.tune = ratios_[48 + std::clamp(patch[Tune], -24, 24)];
     group.cutoff = float(std::clamp(patch[Cutoff], 40, 18000));
     group.damping = 2.f - .017f * std::clamp(patch[Resonance], 0, 100);
-    group.amount = .04f * std::clamp(patch[FilterAmount], -100, 100);
+    if (group.filterPeak > 0) {
+        const float peak = std::clamp(float(group.filterPeak), 40.f, std::min(20000.f, .43f * rate_));
+        group.amount = std::log2(peak / group.cutoff);
+    } else {
+        group.amount = .04f * std::clamp(patch[FilterAmount], -100, 100);
+    }
     if (group.model >= drumModels) return;
     const auto* tone = group.tone.data();
     if (group.synthesis == Synthesis::FM) {
@@ -466,7 +562,7 @@ void Engine::prepareVoice(Group& group) const {
             .01f * std::clamp(tone[3], 0, 600) / tau, decay(tone[4], 1500),
             .01f * std::clamp(tone[5], 0, 100), .01f * std::clamp(tone[6], 0, 100), decay(tone[7], 2000)};
     } else if (group.synthesis == Synthesis::Reson) group.reson = ResonPatch::prepare(tone, rate_);
-    else group.table = TablePatch::prepare(tone, rate_);
+    else if (group.synthesis == Synthesis::Table) group.table = TablePatch::prepare(tone, rate_);
 }
 
 void Engine::setMixer(int muted, int soloed) {
@@ -505,6 +601,7 @@ void Engine::reset() {
     phase_ = 0;
     loadAt_ = 0;
     seed_ = 0xf67c924bu;
+    collisionSeed_ = 0x54a36c1bu;
     songRow_ = queuedRow_ = -1;
     songFinished_ = false;
     rowStart_ = rowEnd_ = warpStart_ = loopAt_ = 0;
@@ -522,7 +619,10 @@ void Engine::reset() {
 
 void Engine::resetHeads() {
     cutPaths_ = {};
-    filterReadouts_ = {};
+    collisionCuts_ = {};
+    collisionArrivals_ = scheduledHits_ = manualHits_ = 0;
+    collisionFlashes_ = {};
+    hitReadouts_ = {};
     for (auto& effect : glitches_) effect.clear();
     contacts_ = {};
     flashes_ = {};
@@ -751,7 +851,18 @@ void Engine::step(int groupsToAdvance, int pads, int offset, MidiBlock& midi, bo
         std::bitset<cells> seen, contact;
         for (int g = 0; g < groups; ++g) {
             auto& head = heads_[p][g];
-            if ((groupsToAdvance & (1 << g)) && head.advance() && p == 0) triggered |= 1 << g;
+            if (groupsToAdvance & (1 << g)) {
+                const int previous = head.position();
+                const bool fresh = head.fresh;
+                if (head.advance() && p == 0) {
+                    triggered |= 1 << g;
+                    if (collisionsEnabled_ && !positionOnly && head.count > 1
+                            && (fresh || head.position() != previous)) {
+                        collisionCells_[g] = head.position();
+                        collisionArrivals_ |= 1 << g;
+                    }
+                }
+            }
             if (head.count > 1) {
                 auto position = head.position();
                 if (seen.test(position)) contact.set(position);
@@ -763,25 +874,77 @@ void Engine::step(int groupsToAdvance, int pads, int offset, MidiBlock& midi, bo
         if (entered.none()) continue;
         for (auto& head : heads_[p]) {
             int cell = head.position();
-            if (head.count == 1 || !entered.test(cell)) continue;
+            if (head.count <= 1 || !entered.test(cell)) continue;
             if (bounce_ & (1 << p)) head.direction *= -1;
             flashes_[p][cell] = frame_ + rate_ / 5;
         }
     }
-    if (!positionOnly)
+    if (positionOnly) return;
+    if (collisionsEnabled_) {
+        scheduledHits_ |= triggered;
+        manualHits_ |= pads;
+    } else {
         for (int g = 0; g < groups; ++g)
             if (triggered & (1 << g)) hit(g, offset, midi, pads & (1 << g));
+    }
+}
+
+int Engine::fireCollisions() {
+    int arrivals = collisionArrivals_, replaced = 0;
+    collisionArrivals_ = 0;
+    for (int first = 0; first < groups; ++first) {
+        if (!(arrivals & (1 << first))) continue;
+        int cell = collisionCells_[first], contact = 0;
+        for (int g = first; g < groups; ++g)
+            if ((arrivals & (1 << g)) && collisionCells_[g] == cell) contact |= 1 << g;
+        arrivals &= ~contact;
+        if ((contact & (contact - 1)) == 0) continue;
+        std::array<int, groups> weights {};
+        int total = 0;
+        for (int g = first; g < groups; ++g) {
+            const auto& mix = group_[g];
+            if (!(contact & (1 << g)) || (mix.targetLeft == 0.f && mix.targetRight == 0.f)
+                    || (usesSample(collisionGroups_[g].model) && !mix.sample)) continue;
+            for (int other = first; other < groups; ++other)
+                if (contact & (1 << other)) weights[g] += collisionWeights_[g][other];
+            total += weights[g];
+        }
+        while (total > 0) {
+            int draw = int(random(collisionSeed_) % uint32_t(total));
+            int winner = first;
+            while ((draw -= weights[winner]) >= 0) ++winner;
+            auto& config = collisionGroups_[winner];
+            config.sample = group_[winner].sample;
+            Strike strike {table_[0][cell], 112, 0};
+            if (config.model == sliceModel) strike.slice = slices_[winner][cell];
+            int note = config.mode == 2 ? config.drumNote : strike.note;
+            if (startVoice(collisionVoices_[winner], config, strike, winner, note, -1,
+                           &collisionCuts_[winner], &collisionTails_[winner])) {
+                collisionFlashes_[winner] = frame_ + rate_ / 5;
+                replaced |= contact;
+                break;
+            }
+            total -= weights[winner];
+            weights[winner] = 0;
+        }
+    }
+    return replaced;
 }
 
 void Engine::hit(int g, int offset, MidiBlock& midi, bool manual, int previewCell) {
-    int cell = previewCell < 0 ? heads_[0][g].position() : previewCell;
+    const auto& path = heads_[0][g];
+    if (previewCell < 0 && path.count == 0) return;
+    int cell = previewCell < 0 ? path.position() : previewCell;
     if (cell % 16 >= gridSize_ || cell / 16 >= gridSize_) return;
     if (!hitsEnabled_.test(cell)) return;
-    auto read = [&](int p) { return table_[p][heads_[p][g].position()]; };
-    Strike strike {table_[0][cell], read(1), read(3)};
+    auto read = [&](int p, int fallback) {
+        const auto& head = heads_[p][g];
+        return head.count > 0 ? table_[p][head.position()] : fallback;
+    };
+    Strike strike {table_[0][cell], read(1, defaultVelocity), read(3, 0)};
     strike.cell = cell;
-    if (!manual && (!strike.velocity || int(random(seed_) % 100) >= read(2))) return;
-    if (!strike.velocity) strike.velocity = 100;
+    if (!manual && (!strike.velocity || int(random(seed_) % 100) >= read(2, defaultChance))) return;
+    if (!strike.velocity) strike.velocity = defaultVelocity;
     if (group_[g].mode == sliceMode) strike.slice = slices_[g][cell];
     int route = (g * cells + cell) * lockFields;
     auto end = locks_.begin() + lockCount_;
@@ -830,7 +993,8 @@ void Engine::fire(int g, const Strike& strike, int offset, MidiBlock& midi) {
         midi.hits[midi.count++] = {offset, config.channel, note, strike.velocity};
     if (!(config.output & 1) || (usesSample(config.model) && !config.sample)) return;
     if (strike.lockMask.any()) {
-        bool changed = false;
+        bool changed = strike.lockMask[filterPeakField];
+        if (changed) config.filterPeak = strike.locked[filterPeakField];
         for (int field = 1; field < voiceWords; ++field) {
             if (!strike.lockMask[field]) continue;
             config.patch[field] = strike.locked[field];
@@ -839,17 +1003,46 @@ void Engine::fire(int g, const Strike& strike, int offset, MidiBlock& midi) {
         constexpr int starts[] {cutField, textureField, grainField, weaveField, noiseField, wavesetField, glitchField};
         int toneOffset = voiceWords + int(config.synthesis) * synthesisWords;
         int toneFields = config.model < drumModels ? synthesisWords : 0;
-        if (config.model >= cutModel) {
+        if (config.model >= cutModel && config.model < fullNoiseModel) {
             int index = config.model - cutModel;
             toneOffset = starts[index];
             toneFields = starts[index + 1] - toneOffset;
         }
-        for (int i = 0; i < toneFields; ++i) {
-            if (strike.lockMask[toneOffset + i]) {
-                config.tone[i] = strike.locked[toneOffset + i];
-                changed = true;
+        if (config.model == fullNoiseModel) {
+            auto* tone = config.extendedTone.data();
+            for (int i = 0; i < fullNoiseWords; ++i) {
+                if (!strike.lockMask[fullNoiseField + i]) continue;
+                if (i >= s3g_thru_noise::ratios) customizeNoiseGrid(tone);
+                tone[i] = strike.locked[fullNoiseField + i];
+            }
+        } else if (config.model < drumModels && fullSynthesis(config.synthesis)) {
+            const int first = extendedToneField(config.synthesis);
+            if (config.synthesis == Synthesis::FullTable) {
+                using namespace s3g_thru_table;
+                if (strike.lockMask[first + model])
+                    applyTableDrumStart(config.extendedTone.data(), strike.locked[first + model]);
+                if (strike.lockMask[first + type] && strike.locked[first + type] != config.extendedTone[type])
+                    config.extendedTone[art] = strike.locked[first + type] == 2;
+            }
+            for (int i = 0; i < extendedToneWords(config.synthesis); ++i)
+                if (strike.lockMask[first + i]) config.extendedTone[i] = strike.locked[first + i];
+        } else {
+            for (int i = 0; i < toneFields; ++i) {
+                if (strike.lockMask[toneOffset + i]) {
+                    config.tone[i] = strike.locked[toneOffset + i];
+                    changed = true;
+                }
             }
         }
+        if (config.model == grainModel)
+            for (int i = 0; i < grainControlWords; ++i)
+                if (strike.lockMask[grainControlsField + i]) config.grains[i] = strike.locked[grainControlsField + i];
+        if (config.model == weaveModel)
+            for (int i = 0; i < weaveControlWords; ++i)
+                if (strike.lockMask[weaveControlsField + i]) config.weave[i] = strike.locked[weaveControlsField + i];
+        const auto layout = sampleEngineLayout(config.model);
+        for (int i = layout.first; i < layout.first + layout.words; ++i)
+            if (strike.lockMask[sampleEngineField + i]) config.sampleEngine[i] = strike.locked[sampleEngineField + i];
         if (changed) prepareVoice(config);
     }
     if (strike.fx == glitchFx) {
@@ -861,29 +1054,37 @@ void Engine::fire(int g, const Strike& strike, int offset, MidiBlock& midi) {
     }
     glitches_[g].trigger(config.glitch, rate_);
     auto& pair = voices_[g];
-    const int slot = pair[0].lastAmp <= pair[1].lastAmp ? 0 : 1;
-    if (!startVoice(pair[slot], config, strike, g, note)) {
-        if (pair[slot].level == 0 && filterReadouts_[g].voice == slot) filterReadouts_[g] = {};
+    int slot = 0;
+    if (pair[0].level > 0.f && (pair[1].level <= 0.f || pair[1].lastAmp < pair[0].lastAmp)) slot = 1;
+    if (!startVoice(pair[slot], config, strike, g, note, -1, nullptr, &voiceTails_[g])) {
+        if (pair[slot].level == 0 && hitReadouts_[g].voice == slot) hitReadouts_[g] = {};
         return;
     }
-    auto& readout = filterReadouts_[g];
+    auto& readout = hitReadouts_[g];
     readout = {};
     readout.frame = frame_;
     readout.voice = slot;
     readout.cell = strike.cell;
-    constexpr std::array<VoiceField, 8> fields {
+    constexpr std::array<VoiceField, 8> filterFields {
         FilterAttack, FilterDecay, FilterSustain, FilterRelease, Gate, Cutoff, Resonance, FilterAmount
     };
-    for (int i = 0; i < int(fields.size()); ++i) {
-        int field = fields[i];
-        uint64_t value = uint16_t(config.patch[field]);
-        if (i < 4) readout.timing |= value << (16 * i);
-        else readout.tone |= value << (16 * (i - 4));
-        if (strike.lockMask[field]) readout.locks |= 1 << i;
-    }
+    constexpr std::array<VoiceField, 6> ampFields {AmpAttack, AmpDecay, AmpSustain, AmpRelease, Gate, Tune};
+    auto recordEnvelope = [&](EnvelopeReadout& envelope, const auto& fields) {
+        for (int i = 0; i < int(fields.size()); ++i) {
+            int field = fields[i];
+            uint64_t value = uint16_t(config.patch[field]);
+            if (i < 4) envelope.timing |= value << (16 * i);
+            else envelope.other |= value << (16 * (i - 4));
+            if (strike.lockMask[field]) envelope.locks |= 1 << i;
+        }
+    };
+    recordEnvelope(readout.filter, filterFields);
+    readout.filterPeak = config.filterPeak;
+    if (strike.lockMask[filterPeakField]) readout.filter.locks |= 1 << filterFields.size();
+    recordEnvelope(readout.amp, ampFields);
 }
 
-void Engine::previewPreset(int g, int model, int synthesis, int mode, int slices, int cueEnd, const int* patch) {
+void Engine::previewPreset(int g, int model, int synthesis, int mode, int slices, int cueEnd, const int* patch, int filterPeak) {
     if (g < 0) {
         auto& envelope = presetPreview_.amplitude;
         envelope.atRelease = envelope.at(presetPreview_.age);
@@ -895,28 +1096,58 @@ void Engine::previewPreset(int g, int model, int synthesis, int mode, int slices
     Group config;
     config.model = model;
     config.mode = mode;
+    config.filterPeak = filterPeak;
     config.slices = std::clamp(slices, 2, 16);
-    config.synthesis = static_cast<Synthesis>(std::clamp(synthesis, 0, 2));
+    config.synthesis = static_cast<Synthesis>(std::clamp(synthesis, 0, int(Synthesis::FullTable)));
     config.sample = usesSample(model) ? group_[g].sample : nullptr;
     if (usesSample(model) && !config.sample) return;
     std::copy_n(patch, voiceWords, config.patch.begin());
-    std::copy_n(patch + voiceWords, synthesisWords, config.tone.begin());
+    const auto sampleLayout = sampleEngineLayout(model);
+    if (sampleLayout.words) {
+        std::copy_n(patch + voiceWords, sampleLayout.base, config.tone.begin());
+        std::copy_n(patch + voiceWords + sampleLayout.base, sampleLayout.words, config.sampleEngine.begin() + sampleLayout.first);
+    } else if (model == grainModel) {
+        std::copy_n(patch + voiceWords, grainBaseWords, config.tone.begin());
+        std::copy_n(patch + voiceWords + grainBaseWords, grainControlWords, config.grains.begin());
+    } else if (model == weaveModel) {
+        std::copy_n(patch + voiceWords, weaveBaseWords, config.tone.begin());
+        std::copy_n(patch + voiceWords + weaveBaseWords, weaveControlWords, config.weave.begin());
+    } else if (model == fullNoiseModel || fullSynthesis(config.synthesis))
+        std::copy_n(patch + voiceWords, previewToneWords(model, config.synthesis), config.extendedTone.begin());
+    else std::copy_n(patch + voiceWords, synthesisWords, config.tone.begin());
     prepareVoice(config);
     Strike strike {48, 112, 0};
     if (model == sliceModel || (model == wavesetModel && cueEnd > 0)) strike.slice = 0;
-    startVoice(presetPreview_, config, strike, g, 48, cueEnd);
+    const bool pitched = model == fullNoiseModel || fullSynthesis(config.synthesis);
+    const int note = pitched && config.mode == 2 ? config.drumNote : strike.note;
+    startVoice(presetPreview_, config, strike, g, note, cueEnd);
 }
 
-bool Engine::startVoice(Voice& voice, const Group& config, const Strike& strike, int g, int note, int cueEnd) {
+bool Engine::startVoice(Voice& voice, const Group& config, const Strike& strike, int g, int note,
+                        int cueEnd, CutPath* collisionCut, VoiceTails* tails) {
     bool drum = config.mode == 2;
     bool addressed = usesRegions(config.model) && strike.slice >= 0;
     int length = config.sample ? int(config.sample->stereo.size() / 2) : 0;
     bool marked = usesRegions(config.model) && (cueEnd < 0 || (config.model >= cutModel && cueEnd > 0))
         && config.sample && !config.sample->cuts.empty();
     int count = marked ? int(config.sample->cuts.size()) : usesRegions(config.model) ? std::min(config.slices, length) : 1;
-    if (addressed && strike.slice >= count) return false;
+    Regions regions;
+    if (length > 0) {
+        const auto& options = config.sampleEngine;
+        if (config.model == sliceModel)
+            regions = engineRegions(*config.sample, options[SliceMap], options[SliceMap] ? options[SliceCount] : config.slices,
+                marked, options[SlicePosition], options[SliceField]);
+        else if (config.model == cutModel)
+            regions = engineRegions(*config.sample, options[CutMap], options[CutMap] ? options[CutRegions] : config.slices,
+                marked, options[CutPosition], options[CutField]);
+        else if (config.model == textureModel)
+            regions = engineRegions(*config.sample, options[TextureMap], options[TextureMap] ? options[TextureRegions] : config.slices,
+                marked, options[TexturePosition], options[TextureField]);
+    }
+    if (addressed && strike.slice >= (regions.count > 0 ? regions.count : count)) return false;
+    if (tails && voice.level > 0.f && voice.lastAmp > 0.f) retireVoice(*tails, voice, g);
     voice = {};
-    voice.level = .34f * strike.velocity / 127.f;
+    voice.level = voiceGain * strike.velocity / 127.f;
     voice.model = config.model;
     voice.amplitude = config.amplitude;
     voice.filter = config.filter;
@@ -932,8 +1163,24 @@ bool Engine::startVoice(Voice& voice, const Group& config, const Strike& strike,
         voice.synthesis = config.synthesis;
         if (config.synthesis == Synthesis::FM) voice.drum = config.drum;
         else if (config.synthesis == Synthesis::Reson) voice.reson = config.reson;
-        else voice.table = config.table;
-        voice.step = pitchStep_[config.model] * ratio * config.tune;
+        else if (config.synthesis == Synthesis::Table) voice.table = config.table;
+        if (fullSynthesis(config.synthesis)) {
+            const auto* tone = config.extendedTone.data();
+            switch (config.synthesis) {
+                case Synthesis::FullFm: voice.fullSynth.emplace<FullFmVoice>().start(tone, voice.noise); break;
+                case Synthesis::FullReson: voice.fullSynth.emplace<FullResonVoice>().start(tone, voice.noise); break;
+                case Synthesis::FullTable: voice.fullSynth.emplace<FullTableVoice>().start(tone, voice.noise); break;
+                default: break;
+            }
+            voice.step = c3Frequency * ratios_[note] * config.tune;
+        } else {
+            voice.step = pitchStep_[config.model] * ratio * config.tune;
+        }
+        return voice.level > 0;
+    }
+    if (config.model == fullNoiseModel) {
+        voice.step = c3Frequency * ratios_[note] * config.tune;
+        voice.fullSynth.emplace<FullNoiseVoice>().start(config.extendedTone.data(), voice.noise, voice.step, rate_);
         return voice.level > 0;
     }
     if (config.model == noiseModel) {
@@ -949,28 +1196,86 @@ bool Engine::startVoice(Voice& voice, const Group& config, const Strike& strike,
         return voice.level > 0;
     }
     if (config.model >= textureModel) {
-        preparePhrase(voice, config, g, note, addressed ? strike.slice : -1, count, marked);
+        preparePhrase(voice, config, g, note, addressed ? strike.slice : -1, count, marked, regions);
+        return voice.level > 0;
+    }
+    if (config.model == sliceModel && cueEnd > 0 && config.sampleEngine[SliceMap] == 0) {
+        regions.start = 0;
+        regions.end = voice.sample->frameAt(cueEnd);
+        regions.count = 1;
+        regions.markers = nullptr;
+    }
+    if (config.model == cutModel && config.sampleEngine[CutClock] != 0) {
+        prepareCutPhrase(voice, config, regions, addressed ? strike.slice : -1, g);
         return voice.level > 0;
     }
     int slice = addressed ? strike.slice : drum ? 0 : (note - 48 + 64 * count) % count;
     if (config.model == cutModel) {
         CutPath previewPath;
-        auto& path = cueEnd < 0 ? cutPaths_[g] : previewPath;
+        auto& path = collisionCut ? *collisionCut : cueEnd < 0 ? cutPaths_[g] : previewPath;
         if (!path.seed) path.seed = 0x9e3779b9u + g * 977u;
-        slice = chooseCut(voice, path, config, count, addressed ? strike.slice : -1);
-    }
-    auto bounds = sampleRegion(*voice.sample, slice, count, marked);
-    voice.start = bounds[0];
-    voice.end = bounds[1];
-    if (config.model == sliceModel && cueEnd > 0) voice.end = voice.sample->frameAt(cueEnd);
-    if (voice.end <= voice.start) { voice.level = 0; return false; }
-    if (config.model == cutModel) {
+        slice = nextCut(path, config.tone, regions.count, addressed ? strike.slice : -1);
+        voice.speed *= .01 * std::clamp(config.sampleEngine[CutSpeed], 5, 400);
+        voice.speed = varyCut(voice.speed, voice.level, config.tone, path.seed);
+        const auto bounds = regions.bounds(slice);
+        voice.start = bounds[0];
+        voice.end = bounds[1];
+        if (voice.end <= voice.start) { voice.level = 0; return false; }
         int join = int(int64_t(std::clamp(config.tone[5], 0, 100)) * rate_ / 1000);
         int half = int(.5 * (voice.end - voice.start) / std::abs(voice.speed));
         voice.edgeFade = std::max(1, std::min(std::max(8, join), half));
+        voice.position = voice.speed < 0 ? voice.end - 1 : voice.start;
+        return true;
     }
-    voice.position = voice.speed < 0 ? voice.end - 1 : voice.start;
-    return true;
+    if (config.model == sliceModel && !addressed && !drum) slice = (note - 48 + 64 * regions.count) % regions.count;
+    prepareDirect(voice, config, regions, slice, cueEnd > 0);
+    return voice.level > 0;
+}
+
+float Engine::tailGain(int remaining) const {
+    const float t = float(remaining - 1) / (stealFadeFrames_ - 1);
+    return t * t * (3.f - 2.f * t);
+}
+
+void Engine::retireVoice(VoiceTails& tails, Voice& voice, int group) {
+    auto& tail = tails.voices[tails.voices[0].remaining <= tails.voices[1].remaining ? 0 : 1];
+    if (tail.remaining) {
+        // A dense burst can fill both fade slots. Carry the displaced tail's last
+        // sample forward with a ramp so reusing the slot cannot create a step.
+        const float gain = tails.residualFrames ? tailGain(tails.residualFrames) : 0.f;
+        for (int ch = 0; ch < 2; ++ch) tails.residual[ch] = tails.residual[ch] * gain + tail.last[ch];
+        tails.residualFrames = stealFadeFrames_;
+    }
+    tail.gain = std::holds_alternative<FullResonVoice>(voice.fullSynth) ? resonDensity_[group].gain : 1.f;
+    tail.voice = std::move(voice);
+    tail.remaining = stealFadeFrames_;
+    tail.last = {};
+}
+
+MixFx::Stereo Engine::soundTail(VoiceTail& tail) {
+    auto signal = sound(tail.voice);
+    const float gain = tail.gain * tailGain(tail.remaining);
+    for (auto& channel : signal) channel *= gain;
+    tail.last = signal;
+    if (--tail.remaining == 0 || tail.voice.level <= 0.f) {
+        tail.remaining = 0;
+        tail.voice.sample = nullptr;
+    }
+    return signal;
+}
+
+MixFx::Stereo Engine::soundTails(VoiceTails& tails) {
+    MixFx::Stereo sum {};
+    for (auto& tail : tails.voices) {
+        if (!tail.remaining) continue;
+        const auto signal = soundTail(tail);
+        for (int ch = 0; ch < 2; ++ch) sum[ch] += signal[ch];
+    }
+    if (tails.residualFrames) {
+        const float gain = tailGain(tails.residualFrames--);
+        for (int ch = 0; ch < 2; ++ch) sum[ch] += tails.residual[ch] * gain;
+    }
+    return sum;
 }
 
 std::array<float, 2> Engine::sound(Voice& v) {
@@ -981,12 +1286,28 @@ std::array<float, 2> Engine::sound(Voice& v) {
     int age = v.age++;
     float amplitude = v.level * v.amplitude.at(age);
     std::array<float, 2> signal;
-    if (v.model == noiseModel) {
+    if (v.model == fullNoiseModel) {
+        signal = std::get<FullNoiseVoice>(v.fullSynth).tick(v.step, rate_);
+    } else if (v.model == noiseModel) {
         signal = playNoise(v);
     } else if (v.model == wavesetModel) {
         signal = playWaveset(v);
-    } else if (v.sample && v.model >= textureModel) {
+    } else if (v.synthesis == Synthesis::FullFm) {
+        signal = std::get<FullFmVoice>(v.fullSynth).tick(v.step, rate_);
+    } else if (v.synthesis == Synthesis::FullReson) {
+        auto& reson = std::get<FullResonVoice>(v.fullSynth);
+        signal = reson.tick(v.step, rate_);
+        if (reson.instrument.finished) v.level = 0;
+    } else if (v.synthesis == Synthesis::FullTable) {
+        signal = std::get<FullTableVoice>(v.fullSynth).tick(v.step, rate_);
+    } else if (v.sample && (v.model >= textureModel || v.cutPhrase.regions.count > 0)) {
         signal = playPhrase(v, age);
+    } else if (v.sample && v.model != cutModel) {
+        if (!v.direct.stretchWindow && (v.position < v.start || v.position >= v.end)) {
+            v.lastAmp = v.level = 0;
+            return {};
+        }
+        signal = v.direct.stretchWindow ? playStretched(v) : playDirect(v);
     } else if (v.sample) {
         if (v.position < v.start || v.position >= v.end) { v.lastAmp = v.level = 0; return {}; }
         float end = float(v.speed > 0 ? v.end - v.position : v.position - v.start + 1);
@@ -1005,8 +1326,28 @@ std::array<float, 2> Engine::sound(Voice& v) {
         signal = {mono, mono};
     }
     if (v.filtered) filter(v, signal, age);
-    v.lastAmp = amplitude;
+    v.lastAmp = v.level > 0 ? amplitude : 0;
     return {signal[0] * amplitude, signal[1] * amplitude};
+}
+
+void Engine::applyResonDensity(int group, const Voice& a, const Voice& b, const Voice& collision,
+                               MixFx::Stereo& signalA, MixFx::Stereo& signalB, MixFx::Stereo& collisionSignal) {
+    const auto* resonA = a.level > 0 ? std::get_if<FullResonVoice>(&a.fullSynth) : nullptr;
+    const auto* resonB = b.level > 0 ? std::get_if<FullResonVoice>(&b.fullSynth) : nullptr;
+    const auto* resonCollision = collision.level > 0 ? std::get_if<FullResonVoice>(&collision.fullSynth) : nullptr;
+    auto& detector = resonDensity_[group];
+    const float amount = std::max({resonA ? resonA->density : 0, resonB ? resonB->density : 0,
+                                   resonCollision ? resonCollision->density : 0});
+    if (amount == 0 && detector.amount == 0 && detector.gain == 1.f) return;
+    MixFx::Stereo sum {};
+    if (resonA) sum = signalA;
+    if (resonB) for (int channel = 0; channel < 2; ++channel) sum[channel] += signalB[channel];
+    if (resonCollision) for (int channel = 0; channel < 2; ++channel) sum[channel] += collisionSignal[channel];
+    // The detector uses the resonator's level before TRKR's common voice headroom.
+    const float gain = detector.process(sum[0] / voiceGain, sum[1] / voiceGain, amount);
+    if (resonA) for (auto& sample : signalA) sample *= gain;
+    if (resonB) for (auto& sample : signalB) sample *= gain;
+    if (resonCollision) for (auto& sample : collisionSignal) sample *= gain;
 }
 
 void Engine::filter(Voice& v, std::array<float, 2>& signal, int age) const {
@@ -1151,6 +1492,14 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
                 if (pads & (1 << g)) hit(g, i, midi, true);
         }
         pads = 0;
+        // All clocks that landed in this audio frame can contribute to a collision.
+        if (scheduledHits_) {
+            int replaced = collisionArrivals_ ? fireCollisions() : 0;
+            int remainingHits = (scheduledHits_ & ~replaced) | manualHits_;
+            for (int g = 0; g < groups; ++g)
+                if (remainingHits & (1 << g)) hit(g, i, midi, (manualHits_ & (1 << g)) != 0);
+            scheduledHits_ = manualHits_ = 0;
+        }
         if (playing) phase_ += int64_t(bpm_) * ppqn * clockOne;
         float left = 0, right = 0;
         MixFx::Sends sends {};
@@ -1170,7 +1519,19 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
                 mix.right = mix.mixFrames ? mix.right + mix.deltaRight : mix.targetRight;
             }
             auto& lane = strips[g];
-            const auto voiceA = sound(voices_[g][0]), voiceB = sound(voices_[g][1]);
+            auto& a = voices_[g][0];
+            auto& b = voices_[g][1];
+            auto& collision = collisionVoices_[g];
+            auto voiceA = sound(a), voiceB = sound(b);
+            const bool collisionActive = collision.level > 0;
+            auto collisionSound = collisionActive ? sound(collision) : MixFx::Stereo {};
+            applyResonDensity(g, a, b, collision, voiceA, voiceB, collisionSound);
+            const auto retiring = soundTails(voiceTails_[g]);
+            const auto retiringCollision = soundTails(collisionTails_[g]);
+            for (int ch = 0; ch < 2; ++ch) {
+                voiceA[ch] += retiring[ch];
+                collisionSound[ch] += retiringCollision[ch];
+            }
             if (glitches_[g].remaining || glitches_[g].transition) {
                 const auto signal = glitches_[g].process({voiceA[0] + voiceB[0], voiceA[1] + voiceB[1]});
                 lane = {signal[0] * mix.left, signal[1] * mix.right};
@@ -1184,6 +1545,13 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
                 right += aRight;
                 right += bRight;
                 if (mixSends_ || ducking) lane = {aLeft + bLeft, aRight + bRight};
+            }
+            if (collisionActive || retiringCollision[0] != 0.f || retiringCollision[1] != 0.f) {
+                const float l = collisionSound[0] * mix.left, r = collisionSound[1] * mix.right;
+                left += l;
+                right += r;
+                lane[0] += l;
+                lane[1] += r;
             }
             if (mixSends_) {
                 if (mix.sendFrames > 0) {
@@ -1279,16 +1647,27 @@ void Engine::describe(int64_t* display, bool playing) const {
     display[displayPeak] = int(outputPeak_ * 32767.f);
     display[displayRms] = int(std::sqrt(outputPower_) * 32767.f);
     display[displayDuck] = priorityDuck_.reductionTenths();
+    display[displayCollision] = 0;
+    for (int g = 0; g < groups; ++g)
+        if (collisionFlashes_[g] > frame_) display[displayCollision] |= 1 << g;
     for (int g = 0; g < groups; ++g) {
-        const auto& readout = filterReadouts_[g];
+        const auto& readout = hitReadouts_[g];
         const auto& voice = voices_[g][readout.voice];
         const bool show = readout.frame >= 0 && (voice.level > 0 || frame_ - readout.frame < rate_ / 8);
+        // Age + 1, cutoff in Hz or amp envelope in hundredths of a percent,
+        // cell + 1, and the applied lock bits.
+        int64_t stamp = (1 + int64_t(voice.age) * 1000 / rate_) | (int64_t(readout.cell + 1) << 32);
+        auto describeEnvelope = [&](int64_t* words, const EnvelopeReadout& envelope, int value) {
+            words[0] = show ? stamp | (int64_t(value) << 16) | (int64_t(envelope.locks) << 48) : 0;
+            words[1] = static_cast<int64_t>(envelope.timing);
+            words[2] = static_cast<int64_t>(envelope.other);
+        };
         auto* filter = display + displayFilter + g * displayFilterWords;
-        // Age + 1, cutoff in Hz, cell + 1, and the applied lock bits.
-        filter[0] = show ? (1 + int64_t(voice.age) * 1000 / rate_) | (int64_t(voice.filterHz) << 16)
-            | (int64_t(readout.cell + 1) << 32) | (int64_t(readout.locks) << 48) : 0;
-        filter[1] = static_cast<int64_t>(readout.timing);
-        filter[2] = static_cast<int64_t>(readout.tone);
+        describeEnvelope(filter, readout.filter, int(voice.filterHz));
+        filter[3] = readout.filterPeak;
+        float level = show ? voice.amplitude.at(std::max(0, voice.age - 1)) : 0.f;
+        describeEnvelope(display + displayAmp + g * displayAmpWords, readout.amp,
+            int(std::clamp(level, 0.f, 1.f) * 10000.f));
     }
 }
 }

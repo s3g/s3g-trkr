@@ -92,7 +92,7 @@ final class TableWorkbook {
     }
 
     private static final Table[] TABLES = Table.values();
-    private static final String SETUP = "Setup";
+    private static final String SETUP = "Setup", GRID_OPTIONS = "8, 10, 12, 14, or 16";
 
     static final class Edit {
         private final int[][] values = new int[TABLES.length][Pattern.CELLS];
@@ -172,7 +172,7 @@ final class TableWorkbook {
         cell(xml, "B1", size);
         xml.append("</row>");
         String[] help = {
-            "B1 accepts 8, 12, or 16. Excel cell addresses match the TRKR grid.",
+            "B1 accepts " + GRID_OPTIONS + ". Excel cell addresses match the TRKR grid.",
             "In Rhythm, X plays a hit and --- writes a rest. Pitch and Velocity use 0-127.",
             "Chance uses 0-100. FX takes ---, REV, RPT2, RPT3, CUT or B01-B08. Slices use 1-128.",
             "Blank cells are skipped on import. Enter --- on Rhythm to write a rest.",
@@ -239,7 +239,7 @@ final class TableWorkbook {
             if (value != null && !value.isEmpty()) {
                 try { size = integer(value); }
                 catch (NumberFormatException | ArithmeticException invalid) { size = 0; }
-                if (size != 8 && size != 12 && size != 16) throw new IOException("Setup!B1 must be 8, 12, or 16");
+                if (!Pattern.supportsGridSize(size)) throw new IOException("Setup!B1 must be " + GRID_OPTIONS);
             }
         }
         Edit edit = new Edit(size);

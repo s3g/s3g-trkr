@@ -3,66 +3,84 @@ package com.s3g.trkr;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Typeface;
+import android.view.InputDevice;
 import android.view.MotionEvent;
-import android.view.View;
 import android.view.ViewConfiguration;
 import java.util.Arrays;
 
-final class TrkrView extends View {
-    static final int BACK = 0xff131614;
-    private static final int PANEL = 0xff1d231e, LINE = 0xff3a453b, DIM = 0xffa4b1a5;
-    private static final int TEXT = 0xffeaf0e5, HIT = 0xffd8f1a6;
-    private static final int[] COLORS = {0xffef6d66, 0xffffd166, 0xff76a9fa, 0xff70cf8e};
-    private static final String[] PAGES = {"HEAD", "TABLE", "ENGINE", "EDIT", "MIX", "SONG"};
-    private static final int TAB_WIDTH = 88, TAB_STRIDE = 96;
+final class TrkrView extends PanelView {
+    private static final String[] PAGES = {"HEAD", "TABLE", "ENGINE", "EDIT", "MIX", "TIMING", "PROJECT"};
+    private static final int TAB_TOP = 7, TAB_BOTTOM = 64, PRIMARY_TAB_SIZE = 17;
+    private static final int UPPER_LEFT = 24, UPPER_RIGHT = 936, UPPER_CONTROL_Y = 495, UPPER_CONTROL_H = 38;
+    private static final int UPPER_GRID_X = 56, UPPER_GRID_Y = 77, UPPER_GRID_W = 880, UPPER_GRID_H = 378;
+    private static final int UPPER_STATUS_BASELINE = UPPER_CONTROL_Y + 24;
+    private static final int UPPER_CONTROL_GAP = 12;
+    private static final int UPPER_BEAT_W = 94, UPPER_BEAT_X = UPPER_RIGHT - UPPER_BEAT_W;
+    private static final int UPPER_BPM_W = 87, UPPER_BPM_X = UPPER_BEAT_X - UPPER_CONTROL_GAP - UPPER_BPM_W;
+    private static final int UPPER_SIZE_W = 126, UPPER_SIZE_X = UPPER_BPM_X - UPPER_CONTROL_GAP - UPPER_SIZE_W;
+    private static final int UPPER_LOCK_W = 105, UPPER_LOCK_X = UPPER_SIZE_X - UPPER_CONTROL_GAP - UPPER_LOCK_W;
+    private static final int UPPER_CLEAR_CELL_W = 114, UPPER_CLEAR_CELL_X = UPPER_LOCK_X - UPPER_CONTROL_GAP - UPPER_CLEAR_CELL_W;
+    private static final int UPPER_FILTER_W = 109, UPPER_FILTER_X = UPPER_CLEAR_CELL_X - UPPER_CONTROL_GAP - UPPER_FILTER_W;
+    private static final int PLANE_Y = 7, PLANE_BOTTOM = 54, PLANE_PITCH = 230;
+    private static final int DECK_HEAD_LEFT = 320, DECK_HEAD_WIDTH = 70;
+    private static final int DECK_HEAD_BOTTOM = 122, ROW_HEIGHT = 56;
+    private static final int FIRST_ROW = 128, SECOND_ROW = 196, THIRD_ROW = 264, FOURTH_ROW = 332;
+    private static final int ENGINE_COUNT_Y = 398;
+    private static final int TABLE_FILL_Y = 209, TABLE_PARAM_Y = 274, TABLE_CONTEXT_Y = 350;
+    private static final int EDIT_MODE_TOP = DECK_HEAD_BOTTOM, EDIT_MODE_BOTTOM = 180;
+    private static final int EDIT_PAGE_TOP = 183, EDIT_PAGE_BOTTOM = 241, EDIT_PAGE_ARROW = 58;
+    private static final int EDIT_FIELD_STRIDE = 144, EDIT_FIELD_WIDTH = 138, EDIT_TRACK_INSET = 9;
+    private static final int EDIT_PLOT_TOP = 185, EDIT_PLOT_BOTTOM = 289, EDIT_TRACE_HEIGHT = 82;
+    private static final String[] AMP_LABELS = {"Attack", "Decay", "Sustain", "Release", "Gate", "Tune"};
+    private static final String[] FILTER_LABELS = {"Attack", "Decay", "Sustain", "Release", "Cutoff", "Resonance", "Peak Cutoff", "Env amount"};
     private static final int MIX_WIDTH = 132, MIX_STRIDE = 145;
-    private static final int OUTPUT_Y = 124, OUTPUT_HEIGHT = 34, OUTPUT_WIDTH = 218;
-    private static final int LEVEL_TOP = 232, LEVEL_BOTTOM = 311, PAN_TOP = 326, PAN_BOTTOM = 405;
-    private static final int MIX_BUTTON_TOP = 416, MIX_BUTTON_HEIGHT = 36;
+    private static final int OUTPUT_Y = 122, OUTPUT_HEIGHT = 56, OUTPUT_WIDTH = 218;
+    private static final int LEVEL_TOP = 239, LEVEL_BOTTOM = 311, PAN_TOP = 326, PAN_BOTTOM = 405;
+    private static final int MIX_STRIP_TOP = 180, MIX_STRIP_HEIGHT = 56, MIX_BUTTON_TOP = 413;
     private static final String[] MIX_VIEWS = {"LEVELS", "SENDS", "EFFECTS"};
     private static final int MIX_LEVEL = 0, MIX_PAN = 1, MIX_SEND = 2, MIX_EFFECT = 3;
-    private static final int SEND_TOP = 219, SEND_STRIDE = 75, SEND_HEIGHT = 54;
-    private static final int EFFECT_TOP = 228, EFFECT_STRIDE = 78, EFFECT_HEIGHT = 70;
-    private static final String[] RATES = {"½×", "1×", "2×"};
-    private static final String[] STEP_LABELS = {"1/8 STEP", "1/16 STEP", "1/32 STEP"};
-    private static final String TABLE_CONTROLS = "D-PAD SELECT  ·  STICK EDIT  ·  L1 + D-PAD NUDGE";
-    private static final int BROWSER_ENGINE = 117, BROWSER_ENGINE_HEIGHT = 48, BROWSER_TYPE = 188, BROWSER_FILTER_HEIGHT = 36;
-    private static final int ENGINE_PICKER_TOP = 172, ENGINE_PICKER_STRIDE = 50, ENGINE_PICKER_GAP = 7;
+    private static final int SEND_TOP = 236, SEND_STRIDE = 72, SEND_HEIGHT = 56;
+    private static final int EFFECT_TOP = 236, EFFECT_STRIDE = 76, EFFECT_HEIGHT = 68;
+    private static final int[] HEAD_RATE_ORDER = {3, 4, 0, 1, 5, 2, 6, 7, 8};
+    private static final String[] HEAD_RATE_LABELS = {
+        "¼×  ·  1/4", "⅓×  ·  3/16", "½×  ·  1/8", "1×  ·  1/16", "1½×  ·  1/16T",
+        "2×  ·  1/32", "3×  ·  1/32T", "4×  ·  1/64", "8×  ·  1/128"
+    };
+    private static final int RATE_COLUMN = 1, RATE_COLUMNS = 3;
+    private static final int TOOLS_SCOPE_Y = 78, TOOLS_HISTORY_Y = 370;
+    private static final int HISTORY_BUTTON_Y = TOOLS_HISTORY_Y + 18;
+    private static final int TOOLS_CLOSE_X = 414, TOOLS_CLOSE_Y = 11;
+    private static final String TABLE_CONTROLS = "D-pad selects  ·  Left stick edits";
+    private static final int BROWSER_ENGINE = 70, BROWSER_ENGINE_HEIGHT = 56, BROWSER_TYPE = 126, BROWSER_FILTER_HEIGHT = 56;
+    private static final int ENGINE_PICKER_TOP = 127, ENGINE_PICKER_STRIDE = 57, ENGINE_PICKER_GAP = 5;
     private static final int ENGINE_PICKER_COLUMNS = (SoundPresets.ENGINES.length + SoundBrowser.ENGINE_ROWS - 1) / SoundBrowser.ENGINE_ROWS;
     private static final int ENGINE_PICKER_WIDTH = (567 + ENGINE_PICKER_GAP) / ENGINE_PICKER_COLUMNS;
-    private static final int BROWSER_PRESETS = 245, BROWSER_ROW = 40, BROWSER_LIST_RIGHT = 536;
+    private static final int BROWSER_PRESETS = 194, BROWSER_ROW = 64, BROWSER_LIST_RIGHT = 536;
     private static final int BROWSER_END = BROWSER_PRESETS + SoundBrowser.VISIBLE_ROWS * BROWSER_ROW;
-    private static final int SONG_VIEW_Y = 66, SONG_VIEW_HEIGHT = 46;
-    private static final int PATTERN_ACTION_Y = 145, PATTERN_TOOLS_Y = 205;
-    private static final int PATTERN_WARP_Y = 263, PATTERN_WARP_HEIGHT = 37, SONG_FILE_Y = 343, FILES_Y = 441;
-    private static final int MANAGE_ACTION_HEIGHT = 48;
-    private static final int SONG_ROW_ACTION_Y = 133, SONG_ROW_ACTION_HEIGHT = 44;
-    private static final int SONG_ROWS_Y = 194, SONG_ROW_STRIDE = 43;
-    private static final int HEAD_TIMING_Y = 372, HEAD_TIMING_STRIDE = 33, HEAD_TIMING_HEIGHT = 29;
+    private static final int BROWSER_SCROLL_MID = (BROWSER_PRESETS + BROWSER_END) / 2;
+    private static final int SONG_ROW_ACTION_Y = 126;
+    private static final int SONG_ROWS_Y = 200, SONG_ROW_STRIDE = 43, SONG_NAV_Y = 418;
+    private static final int HEAD_TIMING_Y = 218, HEAD_TIMING_STRIDE = 81, HEAD_TIMING_HEIGHT = 75;
     private static final int HEAD_BYPASS_X = 484;
     private static final String[] HEAD_TIMING_MODES = {"STRAIGHT", "DRAWN", "WARP"};
-    private static final int WARP_PLOT_Y = 207, WARP_PLOT_HEIGHT = 91, WARP_PASS_Y = 310;
-    private static final int WARP_FIELD_Y = 364, WARP_DETAIL_Y = 416, WARP_BUTTON_HEIGHT = 38;
+    private static final int WARP_PLOT_Y = 205, WARP_PLOT_HEIGHT = 87, WARP_PASS_Y = 294;
+    private static final int WARP_FIELD_Y = 354, WARP_DETAIL_Y = 414;
     private static final int[] WARP_FIELDS = {SongWarps.TYPE, SongWarps.FROM, SongWarps.TO, SongWarps.MIX};
-    private static final String[] SONG_VIEWS = {"MANAGE", "ARRANGE", "WARPS"};
+    private static final String[] PROJECT_VIEWS = {"Patterns", "Kits", "Song", "Files"}, TIMING_VIEWS = {"Clock", "Warps"};
+    private static final int FILE_PROJECT_Y = 153, FILE_PACK_Y = 234, FILE_SHEET_Y = 315, FILE_SHARE_Y = 396;
+    private static final int CLOCK_BPM_Y = 154, CLOCK_WARP_Y = 289;
+    private static final int CLOCK_BPM_HEIGHT = 92, BPM_DRAG_DISTANCE = 2;
     private final TrkrActivity owner;
+    private final float[] pageTabLeft = new float[PAGES.length];
+    private float pageTabGap;
     private final boolean upper;
     private final int touchSlopSquared;
     private final Runnable cellHold = this::editHeldCell;
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint cellInk = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint titleInk = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path envelopeTrace = new Path();
     private final Path warpTrace = new Path();
-    private final DashPathEffect envelopeDashes = new DashPathEffect(new float[]{5, 4}, 0);
-    private static final int[] FILTER_TRACE_FIELDS = {
-        VoicePatch.F_ATTACK, VoicePatch.F_DECAY, VoicePatch.F_SUSTAIN, VoicePatch.F_RELEASE,
-        VoicePatch.GATE, VoicePatch.CUTOFF, VoicePatch.RESONANCE, VoicePatch.AMOUNT
-    };
     private final int[] baseEnvelope = new int[FILTER_TRACE_FIELDS.length], cellEnvelope = new int[FILTER_TRACE_FIELDS.length];
     private final int[] path = new int[Pattern.POINTS];
     private final long[] time = new long[Pattern.POINTS];
@@ -70,18 +88,24 @@ final class TrkrView extends View {
     private final int[] headPositions = new int[Pattern.GROUPS], timingVisits = new int[Pattern.POINTS];
     private final String[] labels = new String[Pattern.CELLS];
     private final boolean[] lockLabels = new boolean[Pattern.CELLS];
-    private int capturePlane, captureGroup, count, capturePointer = -1;
+    private int capturePlane, captureGroup, count, capturePointer = -1, clipboardPointer = -1;
     private int mixPointer = -1, mixGroup, mixControl, mixTarget;
     private int mixView, effectBus;
     private boolean mixDirty;
     private int envelopePointer = -1, dragField, dragGroup, dragModel, dragInitial, dragCell;
-    private boolean envelopeDirty, dragLock;
+    private boolean envelopeDirty, dragLock, dragTrack, dragThumb;
+    private int dragIndex;
+    private float dragThumbOffset;
     private SoundBrowser browserTouch;
     private int browserScroll;
     private float browserDownY;
     private boolean browserDragging;
     private float paramX, paramY;
     private Pattern dragPattern;
+    private Pattern tempoPattern;
+    private int tempoPointer = -1, startBpm;
+    private float tempoX, tempoY;
+    private boolean tempoDragging, tempoVertical;
     private int lastPlane = -1, lastGroup = -1, lastEdit = -1, lastLockField = Pattern.NO_LOCK;
     private boolean lastLocksView;
     private Pattern lastPattern;
@@ -89,11 +113,11 @@ final class TrkrView extends View {
     private boolean holdingCell, holdConsumed;
     private Pattern capturePattern;
     private float downX, downY;
-    private float scale, x0, y0, previousX, previousY;
+    private float previousX, previousY;
     private long previousTime;
     private long lastPreview;
     private int lastBpm, lastBeat = -1, lastBuffer, lastRate, lastXruns, lastP99;
-    private String status = "", meter = "";
+    private String bpmText = "", beatText = "", rateText = "", meter = "";
 
     TrkrView(Context context, TrkrActivity owner, boolean upper) {
         super(context);
@@ -101,120 +125,149 @@ final class TrkrView extends View {
         this.upper = upper;
         int touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         touchSlopSquared = touchSlop * touchSlop;
-        paint.setTypeface(Typeface.create("monospace", Typeface.NORMAL));
+        useDeckTypography();
+        if (!upper) layoutPageTabs();
         if (upper) {
             cellInk.setTypeface(Typeface.createFromAsset(context.getAssets(), "fonts/IBMPlexMono-Medium.ttf"));
             cellInk.setTextAlign(Paint.Align.CENTER);
-            titleInk.setTypeface(Typeface.createFromAsset(context.getAssets(), "fonts/IBMPlexMono-Regular.ttf"));
-            titleInk.setColor(TEXT);
-            titleInk.setTextSize(32);
         }
-        setBackgroundColor(BACK);
         setContentDescription(upper ? "TRKR value table. Drag to record a path."
             : "TRKR head, table, engine, sound editor and mixer controls");
     }
 
     @Override protected void onDraw(Canvas canvas) {
-        int width = upper ? 960 : 620;
-        scale = Math.min(getWidth() / (float) width, getHeight() / 540f);
-        x0 = (getWidth() - width * scale) / 2;
-        y0 = (getHeight() - 540 * scale) / 2;
-        canvas.save();
-        canvas.translate(x0, y0);
-        canvas.scale(scale, scale);
+        beginPanel(canvas, upper ? 960 : WIDTH);
         if (upper) drawUpper(canvas);
         else drawLower(canvas);
         canvas.restore();
     }
 
-    private void fill(Canvas c, float x, float y, float w, float h, int color) {
-        paint.setColor(color);
-        c.drawRect(x, y, x + w, y + h, paint);
-    }
-
-    private void box(Canvas c, float x, float y, float w, float h, int color, float stroke) {
-        paint.setColor(color);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(stroke);
-        c.drawRect(x, y, x + w, y + h, paint);
-        paint.setStyle(Paint.Style.FILL);
-    }
-
-    private void text(Canvas c, String text, float x, float y, float size, int color) {
-        paint.setColor(color);
-        paint.setTextSize(size);
-        c.drawText(text, x, y, paint);
-    }
-
-    private void centered(Canvas c, String text, float x, float y, float width, float size, int color) {
-        paint.setTextSize(size);
-        text(c, text, x + (width - paint.measureText(text)) / 2, y, size, color);
-    }
-
-    private void button(Canvas c, String title, int x, int y, int w, int h, boolean active) {
-        fill(c, x, y, w, h, active ? HIT : PANEL);
-        if (!active) box(c, x, y, w, h, LINE, 1);
-        centered(c, title, x, y + h * .5f + 6, w, w < 124 ? 15 : 17, active ? BACK : TEXT);
-    }
-
     private void drawUpper(Canvas c) {
-        int p = owner.plane;
         Pattern pattern = owner.song.shownPattern();
-        TrkrAudio audio = owner.audio;
-        c.drawText("s3g TRKR", 24, 41, titleInk);
-        int beat = (int) ((owner.readout[0] & 0xffffffffL) + Pattern.PPQN - 1) / Pattern.PPQN;
-        int tempo = owner.song.shownTempo();
-        if (beat != lastBeat || lastBpm != tempo) {
-            lastBeat = beat;
-            lastBpm = tempo;
-            status = lastBpm + " BPM   BEAT " + Math.max(1, beat);
-        }
-        text(c, status, 538, 38, 18, DIM);
-        boolean locks = owner.editingLocks();
-        button(c, "LOCKS", 237, 13, 116, 32, locks);
-        if (locks)
-            button(c, owner.lockValueView ? VoicePatch.LOCK_LABELS[owner.focusedEnvelopeField()] : "ALL",
-                369, 13, 132, 32, owner.lockValueView);
-        int size = pattern.gridSize();
-        button(c, size + " × " + size, 804, 13, 132, 32, false);
-        for (int i = 0; i < Pattern.PLANES; i++) {
-            String label = pattern.role(i, owner.group);
-            button(c, label, 24 + 230 * i, 54, 222, 42, p == i);
-        }
-        drawGrid(c, 56, 122, 880, 351);
+        fill(c, UPPER_LEFT, PLANE_BOTTOM - 1, UPPER_RIGHT - UPPER_LEFT, 1, LINE);
+        for (int i = 0; i < Pattern.PLANES; ++i)
+            deckTab(c, pattern.role(i, owner.group), UPPER_LEFT + PLANE_PITCH * i, PLANE_PITCH - 8,
+                PLANE_Y + 30, PLANE_BOTTOM, owner.plane == i);
+
+        drawGrid(c, UPPER_GRID_X, UPPER_GRID_Y, UPPER_GRID_W, UPPER_GRID_H);
+        if (owner.clipboardOpen) drawClipboardOverlay(c, pattern.gridSize());
+        drawUpperFooter(c, pattern, owner.editingLocks());
+    }
+
+    private void drawUpperFooter(Canvas c, Pattern pattern, boolean locks) {
+        final int top = 464, bottom = 490, stride = UPPER_GRID_W / Pattern.GROUPS;
         for (int g = 0; g < Pattern.GROUPS; ++g) {
-            float x = 56 + g * 220;
-            text(c, Pattern.PADS[g], x, 500, 17, COLORS[g]);
+            int x = UPPER_GRID_X + g * stride, width = stride - 8;
+            boolean selected = owner.group == g;
+            if (selected) fill(c, x, top, width, bottom - top, PANEL);
+            fill(c, x, top, width, selected ? 2 : 1, selected ? COLORS[g] : LINE);
+            text(c, Pattern.PADS[g], x + 9, top + 18, 16, COLORS[g]);
             int hit = 1 + Pattern.DISPLAY_STRIDE * Pattern.PLANES + g;
-            if (owner.readout[hit] != 0) fill(c, x + 18, 485, 5, 17, COLORS[g]);
-            text(c, Pattern.MODELS[pattern.group(g, 0)], x + 31, 500, 16, TEXT);
+            if (owner.readout[hit] != 0) fill(c, x + width - 15, top + 9, 7, 7, COLORS[g]);
+            fittedText(c, Pattern.MODELS[pattern.group(g, 0)], x + 34, top + 18, 15, width - 58, TEXT);
         }
+        drawUpperStatus(c, pattern, locks);
+
+        if (locks) {
+            deckAction(c, owner.lockValueView ? VoicePatch.lockLabel(owner.focusedEnvelopeField()) : "All",
+                UPPER_FILTER_X, UPPER_CONTROL_Y, UPPER_FILTER_W, UPPER_CONTROL_H, owner.lockValueView, TEXT);
+            deckAction(c, "Clear cell", UPPER_CLEAR_CELL_X, UPPER_CONTROL_Y, UPPER_CLEAR_CELL_W, UPPER_CONTROL_H,
+                false, owner.canClearCellLocks() ? TEXT : DIM);
+        }
+        deckAction(c, "Locks", UPPER_LOCK_X, UPPER_CONTROL_Y, UPPER_LOCK_W, UPPER_CONTROL_H, locks, TEXT);
+        int size = pattern.gridSize();
+        deckAction(c, size + " × " + size, UPPER_SIZE_X, UPPER_CONTROL_Y, UPPER_SIZE_W, UPPER_CONTROL_H, false, TEXT);
+        int beat = Math.max(1, (int) (((owner.readout[0] & 0xffffffffL) + Pattern.PPQN - 1) / Pattern.PPQN));
+        int tempo = owner.song.shownTempo();
+        if (lastBpm != tempo) {
+            lastBpm = tempo;
+            bpmText = Integer.toString(tempo);
+        }
+        if (lastBeat != beat) {
+            lastBeat = beat;
+            beatText = Integer.toString(beat);
+        }
+        drawUpperReadout(c, "BPM", bpmText, UPPER_BPM_X, UPPER_BPM_W);
+        drawUpperReadout(c, "BEAT", beatText, UPPER_BEAT_X, UPPER_BEAT_W);
+    }
+
+    private void drawUpperReadout(Canvas c, String label, String value, int x, int width) {
+        fill(c, x, UPPER_CONTROL_Y, width, 1, LINE);
+        rightText(c, label, x + width - 8, UPPER_CONTROL_Y + 13, 12, DIM);
+        rightText(c, value, x + width - 8, UPPER_CONTROL_Y + 32, 19, TEXT);
+    }
+
+    private void rightText(Canvas c, String label, int right, int baseline, int size, int ink) {
+        paint.setTextSize(size);
+        text(c, label, right - paint.measureText(label), baseline, size, ink);
+    }
+
+    private void drawUpperStatus(Canvas c, Pattern pattern, boolean locks) {
+        TrkrAudio audio = owner.audio;
         if (lastBuffer != audio.bufferFrames || lastRate != audio.sampleRate()
-            || lastXruns != audio.underruns || lastP99 != audio.p99Micros) {
+                || lastXruns != audio.underruns || lastP99 != audio.p99Micros) {
             lastBuffer = audio.bufferFrames;
             lastRate = audio.sampleRate();
             lastXruns = audio.underruns;
             lastP99 = audio.p99Micros;
-            meter = lastRate + " Hz   " + lastBuffer + "f   XRUN " + lastXruns + "   P99 ≤" + lastP99 + "µs";
+            rateText = TrkrActivity.outputRateLabel(lastRate);
+            meter = rateText + " · " + lastBuffer + "f · XRUN " + lastXruns + " · P99 ≤" + lastP99 + " µs";
         }
-        text(c, audio.error.isEmpty() ? meter : audio.error, 56, 525, 13,
-            audio.error.isEmpty() && lastXruns == 0 ? DIM : COLORS[1]);
-        if (owner.song.active()) {
+
+        String status;
+        int ink = HIT;
+        if (!audio.error.isEmpty()) {
+            status = audio.error;
+            ink = COLORS[1];
+        } else if (owner.song.active()) {
             int row = owner.song.activeRow();
-            text(c, "SONG  " + (row >= 0 ? "ROW " + (row + 1) : ""), 624, 525, 14, HIT);
-        } else if (locks) text(c, "LOCK " + Pattern.PADS[owner.group] + " " + coordinate(owner.cell)
-            + (pattern.locksBypassed() ? "  ·  BYPASSED" : "  ·  EDIT PARAM"), 624, 525, 14, HIT);
-        else if (count > 0 && capturePointer != -1 && !holdingCell)
-            text(c, "REC  " + count + " CELLS", 624, 525, 14, HIT);
-        else if (p == 3) text(c, owner.page == TrkrActivity.TABLE ? "TAP SELECT  ·  HOLD FX"
-            : "DRAG PATH  ·  HOLD BURST", 624, 525, 14, DIM);
-        else if (owner.page == TrkrActivity.TABLE) text(c, p == 0 ? "TAP HIT / REST  ·  HOLD VALUE"
-            : "TAP SELECT  ·  HOLD VALUE", 624, 525, 14, DIM);
-        else text(c, "TAP PIN  ·  DRAG RECORD", 624, 525, 14, DIM);
+            status = rateText + (row >= 0 ? " · SONG ROW " + (row + 1) : " · SONG");
+        } else if (owner.clipboardOpen) {
+            status = rateText + (owner.clipboardPlacing ? " · Select destination" : " · Drag to select");
+        } else if (locks) {
+            String selection = Pattern.PADS[owner.group] + " " + coordinate(owner.cell);
+            status = pattern.locksBypassed() ? selection + " · BYPASS" : "LOCK " + selection;
+        } else if (count > 0 && capturePointer != -1 && !holdingCell) {
+            status = rateText + " · REC " + count + " CELLS";
+        } else {
+            status = meter;
+            ink = lastXruns == 0 ? DIM : COLORS[1];
+        }
+        text(c, "s3g TRKR", UPPER_GRID_X, UPPER_STATUS_BASELINE, 13, DIM);
+        int left = UPPER_GRID_X + 76, right = locks ? UPPER_FILTER_X : UPPER_LOCK_X;
+        fittedText(c, status, left, UPPER_STATUS_BASELINE, locks ? 12 : 13, right - left - 12, ink);
+    }
+
+    private void drawClipboardOverlay(Canvas c, int size) {
+        if (!owner.clipboardPlacing) {
+            GridClipboard.Area area = owner.clipboardSelection;
+            if (area != null) drawRegion(c, size, area.x, area.y, area.width, area.height, HIT);
+        } else {
+            GridClipboard clip = owner.clipboard;
+            if (clip == null || !clip.includes(owner.plane)) return;
+            if (clip.from(owner.pattern)) {
+                GridClipboard.Area area = clip.area;
+                drawRegion(c, size, area.x, area.y, area.width, area.height, clip.cut ? COLORS[1] : DIM);
+            }
+            int target = owner.clipboardTarget;
+            if (target >= 0) drawRegion(c, size, target % Pattern.COLS, target / Pattern.COLS,
+                clip.area.width, clip.area.height, clip.fits(owner.pattern, target) ? HIT : COLORS[0]);
+        }
+    }
+
+    private void drawRegion(Canvas c, int size, int x, int y, int w, int h, int color) {
+        if (x >= size || y >= size) return;
+        float cw = UPPER_GRID_W / (float) size, ch = UPPER_GRID_H / (float) size;
+        float left = UPPER_GRID_X + x * cw + 1, top = UPPER_GRID_Y + y * ch + 1;
+        float wide = Math.min(w, size - x) * cw - 2, tall = Math.min(h, size - y) * ch - 2;
+        fill(c, left, top, wide, tall, (color & 0x00ffffff) | 0x20000000);
+        box(c, left, top, wide, tall, color, 2);
     }
 
     private int position(int p, int g) {
-        return owner.readout[0] == 0 ? owner.song.shownPattern().firstPlayableCell(p, g)
+        Pattern pattern = owner.song.shownPattern();
+        if (pattern.length(p, g) == 0) return -1;
+        return owner.readout[0] == 0 ? pattern.firstPlayableCell(p, g)
             : (int) (owner.readout[1 + Pattern.DISPLAY_STRIDE * p] >>> (g * 8)) & 255;
     }
 
@@ -241,7 +294,7 @@ final class TrkrView extends View {
         int reverse = (int) owner.readout[display + Pattern.DISPLAY_STRIDE - 1];
         int size = pattern.gridSize();
         float cw = width / (float) size, ch = height / (float) size;
-        cellInk.setTextSize(size == 8 ? 21 : size == 12 ? 17 : 14);
+        cellInk.setTextSize(size <= 12 ? 21 - (size - 8) : 17 - .75f * (size - 12));
         Arrays.fill(pathGroups, 0);
         for (int g = 0; g < Pattern.GROUPS; ++g) {
             headPositions[g] = position(p, g);
@@ -254,7 +307,7 @@ final class TrkrView extends View {
                 pathGroups[cell] |= 1 << g;
                 visible = true;
             }
-            if (!visible && !capturing) pathGroups[pattern.firstPlayableCell(p, g)] |= 1 << g;
+            if (!visible && !capturing && n > 0) pathGroups[pattern.firstPlayableCell(p, g)] |= 1 << g;
         }
         for (int row = 0; row < size; ++row) {
             for (int col = 0; col < size; ++col) {
@@ -299,7 +352,7 @@ final class TrkrView extends View {
             }
         }
         for (int i = 0; i < size; ++i)
-            centered(c, String.valueOf((char) ('A' + i)), x + i * cw, 114, cw, 13, DIM);
+            centered(c, String.valueOf((char) ('A' + i)), x + i * cw, y - 8, cw, 13, DIM);
         for (int i = 0; i < size; ++i)
             text(c, Integer.toString(i + 1), 27, y + (i + .77f) * ch, 13, DIM);
     }
@@ -316,207 +369,404 @@ final class TrkrView extends View {
             (Color.blue(PANEL) * (100 - alpha) + Color.blue(c) * alpha) / 100);
     }
 
-    private void drawLower(Canvas c) {
+    private void layoutPageTabs() {
+        paint.setTextSize(PRIMARY_TAB_SIZE);
+        float freeWidth = DECK_WIDTH;
+        for (String label : PAGES) freeWidth -= paint.measureText(label);
+        pageTabGap = freeWidth / (PAGES.length + 1);
+        float x = DECK_LEFT + pageTabGap;
         for (int i = 0; i < PAGES.length; ++i) {
-            button(c, PAGES[i], 24 + i * TAB_STRIDE, 16, TAB_WIDTH, 44, owner.page == i);
+            pageTabLeft[i] = x;
+            x += paint.measureText(PAGES[i]) + pageTabGap;
         }
+    }
+
+    private int pageTabAt(float x) {
+        for (int i = 1; i < PAGES.length; ++i)
+            if (x < pageTabLeft[i] - pageTabGap / 2) return i - 1;
+        return PAGES.length - 1;
+    }
+
+    private void drawLower(Canvas c) {
+        footerRule(c);
+        if (owner.clipboardOpen) {
+            drawClipboard(c);
+            return;
+        }
+        fill(c, DECK_LEFT, TAB_BOTTOM - 1, DECK_WIDTH, 1, LINE);
+        for (int i = 0; i < PAGES.length; ++i)
+            primaryTab(c, PAGES[i], pageTabLeft[i], 43, PRIMARY_TAB_SIZE, i == owner.page);
         if (owner.soundBrowser != null) { drawSoundBrowser(c, owner.soundBrowser); return; }
-        if (owner.page == TrkrActivity.SONG) { drawSong(c); return; }
-        if (owner.page == TrkrActivity.MIXER) mixTabs(c, MIX_VIEWS, mixView, 66, 48);
-        else for (int i = 0; i < Pattern.GROUPS; ++i) {
-            int x = 24 + i * 145;
-            boolean selected = owner.group == i;
-            fill(c, x, 66, 137, 48, selected ? COLORS[i] : PANEL);
-            if (!selected) box(c, x, 66, 137, 48, LINE, 1);
-            centered(c, Pattern.PADS[i], x, 96, 137, 18, selected ? BACK : COLORS[i]);
-        }
+        if (owner.page == TrkrActivity.PROJECT) { drawProject(c); return; }
+        if (owner.page == TrkrActivity.TIMING) { drawTimingDesk(c); return; }
+        if (owner.page == TrkrActivity.EDIT) { drawEnvelope(c, owner.pattern, owner.group); return; }
         Pattern p = owner.pattern;
         int plane = owner.plane, g = owner.group;
         switch (owner.page) {
             case TrkrActivity.HEAD:
-                text(c, Pattern.PADS[g] + "  /  " + p.role(plane, g), 24, 153, 24, COLORS[g]);
-                int size = p.activeVisits(plane, g, null);
-                text(c, size == 1 ? "PINNED" : size + " CELLS", 425, 152, 17, DIM);
-                int rate = p.rate(plane, g);
-                if (size > 1) centered(c, STEP_LABELS[rate], 24, 203, 175, 17, DIM);
-                button(c, "RATE " + RATES[rate], 220, 172, 175, 50, false);
-                button(c, p.bounce(plane) ? "BOUNCE" : "CROSS", 416, 172, 175, 50, p.bounce(plane));
-                button(c, "PLAY HIT", 24, 234, 273, 50, false);
-                button(c, "REWIND", 316, 234, 275, 50, false);
-                button(c, "−", 24, 296, 83, 50, false);
-                centered(c, p.tempo() + " BPM", 113, 327, 182, 20, TEXT);
-                button(c, "+", 302, 296, 83, 50, false);
-                button(c, "BURST", 416, 296, 175, 50, false);
-                drawTiming(c, p, plane, g);
-                break;
+                drawHead(c, p, plane, g);
+                return;
             case TrkrActivity.TABLE:
-                if (plane == 0) { drawRhythm(c); break; }
-                text(c, Pattern.ROLES[plane] + "  " + coordinate(owner.cell), 24, 149, 22, COLORS[g]);
-                text(c, p.label(plane, owner.cell, g), 24, 208, 23, TEXT);
-                if (plane == 3) button(c, "BURST", 196, 172, 175, 54, true);
-                button(c, "LOCK CELL", 391, 172, 200, 54, p.locked(plane, owner.cell));
-                button(c, "FILL VALUES", 24, 244, 175, 52, false);
-                button(c, "SHUFFLE", 220, 244, 175, 52, false);
-                button(c, "EUCLID", 416, 244, 175, 52, false);
-                button(c, "PULSES " + p.pulses, 24, 313, 175, 51, false);
-                if (plane == 3) button(c, "CELL FX", 220, 313, 175, 51, false);
-                button(c, "SPREADSHEET", 24, 376, 175, 50, false);
-                text(c, TABLE_CONTROLS, 24, 448, 13, DIM);
+                drawTable(c, p, plane, g);
                 break;
             case TrkrActivity.ENGINE:
-                int model = p.group(g, 0);
-                int soundEngine = SoundPresets.engine(p, g);
-                SoundLibrary.Selection sound = owner.sounds.active(p, g, soundEngine, owner.fileSlices(g));
-                button(c, "BROWSE", 24, 135, 273, 54, false);
-                button(c, "OUT " + Pattern.OUTPUTS[p.group(g, 2) - 1], 316, 135, 275, 54, false);
-                button(c, "MIDI CH " + (p.group(g, 3) + 1), 24, 204, 273, 52, false);
-                button(c, "MODE " + Pattern.MODES[p.group(g, 4)], 316, 204, 275, 52, false);
-                button(c, "LOAD WAV", 24, 275, 175, 52, false);
-                button(c, "MIDI PORT", 220, 275, 175, 52, false);
-                button(c, Pattern.usesRegions(model) ? "SLICE EDIT" : "EDIT SOUND", 416, 275, 175, 52, false);
-                String drums = p.voice(g, model, VoicePatch.NOTE) < 0 ? "GM NOTE " : "MIDI NOTE ";
-                if (p.slices(g)) text(c, "S01 → MIDI 48", 30, 370, 15, DIM);
-                else button(c, drums + p.drumNote(g), 24, 340, 175, 48, false);
-                button(c, "AUDITION", 220, 340, 175, 48, false);
-                if (Pattern.usesRegions(model)) button(c, owner.fileSlices(g) ? "MAP FILE" : "MAP EQUAL", 416, 340, 175, 48, false);
-                if (Pattern.usesRegions(model) && !owner.fileSlices(g))
-                    button(c, "COUNT " + p.group(g, 5), 416, 401, 175, 46, false);
-                String category = SoundPresets.ENGINES[soundEngine] + "  ·  " + SoundPresets.types(soundEngine)[sound.type];
-                text(c, category, 24, 411, 14, DIM);
-                text(c, crop(sound.name, 36), 24, 437, 17, COLORS[g]);
-                String media = !Pattern.usesSample(model) ? "" : (owner.sampleName[g].isEmpty() ? "NO WAV" : owner.sampleName[g]) + "  ·  ";
-                text(c, crop(media + owner.audio.midi.name, 52), 24, 459, 13, DIM);
-                break;
-            case TrkrActivity.EDIT:
-                drawEnvelope(c, p, g);
+                drawEngine(c, p, g);
                 break;
             case TrkrActivity.MIXER:
+                drawSectionTabs(c, MIX_VIEWS, mixView);
                 drawMixer(c, p);
                 break;
         }
-        button(c, owner.audio.playing ? "PAUSE" : "PLAY", 24, 475, 567, 48, true);
+        drawPatternTransport(c, true);
+        if (owner.page == TrkrActivity.ENGINE) footer(c, FOOT_AUDITION, "Audition", false);
+    }
+
+    private void drawPatternTransport(Canvas c, boolean primary) {
+        footer(c, FOOT_PLAY, playbackLabel(owner.audio.playing), primary);
+    }
+
+    private void drawHead(Canvas c, Pattern p, int plane, int g) {
+        drawDeckHead(c, g, p.role(plane, g));
+        int size = p.activeVisits(plane, g, null);
+        boolean collision = (owner.readout[Pattern.DISPLAY_COLLISION] & (1 << g)) != 0;
+        deckField(c, "Collision", p.collisionEnabled(g) ? "ON" : "OFF", columnX(0, 3), FIRST_ROW, columnWidth(3),
+            ROW_HEIGHT, collision ? COLORS[g] : TEXT);
+        int rateColumn = columnX(RATE_COLUMN, RATE_COLUMNS), rateWidth = columnWidth(RATE_COLUMNS);
+        deckField(c, "Rate", HEAD_RATE_LABELS[headRateIndex(p.rate(plane, g))], rateColumn, FIRST_ROW, rateWidth, ROW_HEIGHT, TEXT);
+        text(c, "▾", rateColumn + rateWidth - 18, FIRST_ROW + 17, 13, HIT);
+        rowField(c, "At crossing", p.bounce(plane) ? "Bounce" : "Cross", 2, 3, FIRST_ROW);
+        String pathStatus = size == 0 ? "NO PATH" : size == 1 ? "PINNED" : size + " CELLS";
+        text(c, "PATH TIMING", DECK_LEFT, 207, 15, TEXT);
+        text(c, pathStatus, 161, 207, 14, DIM);
+        drawTiming(c, p, plane, g);
+        drawPatternTransport(c, true);
+        footer(c, FOOT_AUDITION, "Audition", false);
+        footer(c, FOOT_LEFT, "Rewind", false);
+    }
+
+    private void drawTable(Canvas c, Pattern p, int plane, int g) {
+        int cell = owner.cell;
+        drawDeckHead(c, g, (plane == 0 ? p.role(plane, g) : Pattern.ROLES[plane]) + "  " + coordinate(cell));
+        boolean pitch = plane == 0;
+        String value = pitch && !p.gate(cell) && p.group(g, 4) != 2
+            ? p.valueLabel(0, cell, g) + "  Rest" : p.label(plane, cell, g);
+        deckField(c, "Cell value", caps(value), DECK_LEFT, FIRST_ROW, columnX(2, 3) - DECK_LEFT - 6, ROW_HEIGHT,
+            !pitch || p.gate(cell) ? COLORS[g] : DIM);
+        boolean locked = p.locked(plane, cell);
+        rowAction(c, locked ? "Cell locked" : "Lock cell", 2, 3, FIRST_ROW, locked);
+
+        text(c, pitch ? "FILL RHYTHM" : "FILL " + Pattern.ROLES[plane], DECK_LEFT, 201, 13, DIM);
+        rowAction(c, "Randomize", 0, 3, TABLE_FILL_Y, false);
+        rowAction(c, "Euclid", 1, 3, TABLE_FILL_Y, false);
+        rowAction(c, pitch ? (p.slices(g) ? "Set slice" : "Pitch fill") : "Default values", 2, 3, TABLE_FILL_Y, false);
+        int pulses = pitch ? Math.min(p.rhythmPulses, p.rhythmSize(g)) : p.pulses;
+        rowField(c, "Pulses", Integer.toString(pulses), 2, 3, TABLE_PARAM_Y);
+        if (pitch) {
+            rowField(c, "Density", p.density + "%", 0, 3, TABLE_PARAM_Y);
+            rowField(c, "Bias", p.bias + "%", 1, 3, TABLE_PARAM_Y);
+            rowField(c, "Scope", p.pathScope ? "Path" : "Table", 0, 3, TABLE_CONTEXT_Y);
+            text(c, p.rhythmHits(g) + " / " + p.rhythmSize(g) + " HITS", columnX(1, 3), 384, 16, TEXT);
+            if (p.slices(g)) {
+                int slice = p.slice(g, cell);
+                fittedText(c, Pattern.sliceLabel(slice) + (slice >= owner.sliceCount(g) ? " · Out of map" : ""),
+                    columnX(2, 3), 384, 15, columnWidth(3), slice >= owner.sliceCount(g) ? DIM : COLORS[g]);
+            }
+        } else if (plane == 3) {
+            text(c, "FX EDITORS", DECK_LEFT, TABLE_CONTEXT_Y - 7, 13, DIM);
+            rowAction(c, "Cell FX", 0, 3, TABLE_CONTEXT_Y, false);
+            rowAction(c, "Burst", 1, 3, TABLE_CONTEXT_Y, false);
+            rowAction(c, "Glitch", 2, 3, TABLE_CONTEXT_Y, false);
+        }
+        text(c, TABLE_CONTROLS, DECK_LEFT, 455, 13, DIM);
+        footer(c, FOOT_MIDDLE, "Tools", false);
+    }
+
+    private void drawEngine(Canvas c, Pattern p, int g) {
+        int model = p.group(g, 0), engine = SoundPresets.engine(p, g);
+        SoundLibrary.Selection sound = owner.sounds.active(p, g, engine, owner.fileSlices(g));
+        drawDeckHead(c, g, editEngineName(p, g, model));
+        rowAction(c, "Browse sounds", 0, 2, FIRST_ROW, false);
+        rowField(c, "Output", Pattern.OUTPUTS[p.group(g, 2) - 1], 1, 2, FIRST_ROW);
+        rowField(c, "MIDI channel", Integer.toString(p.group(g, 3) + 1), 0, 2, SECOND_ROW);
+        rowField(c, "Mode", Pattern.MODES[p.group(g, 4)], 1, 2, SECOND_ROW);
+        boolean regions = Pattern.usesRegions(model);
+        int columns = regions ? 3 : 2;
+        rowAction(c, "Load WAV", 0, columns, THIRD_ROW, false);
+        rowAction(c, "MIDI port", 1, columns, THIRD_ROW, false);
+        if (regions) rowAction(c, "Slice edit", 2, columns, THIRD_ROW, false);
+        String note = p.slices(g) ? "S01 → 48" : Integer.toString(p.drumNote(g));
+        rowField(c, p.slices(g) ? "MIDI slice" : p.voice(g, model, VoicePatch.NOTE) < 0 ? "GM note" : "MIDI note",
+            note, 0, columns, FOURTH_ROW);
+        if (owner.usesHeadMap(g)) {
+            rowField(c, "Slice map", owner.fileSlices(g) ? "File" : "Equal", 2, 3, FOURTH_ROW);
+            if (!owner.fileSlices(g)) rowField(c, "Slice count", Integer.toString(p.group(g, 5)), 2, 3, ENGINE_COUNT_Y);
+        }
+        String category = SoundPresets.ENGINES[engine] + " · " + SoundPresets.types(engine)[sound.type];
+        text(c, category, DECK_LEFT, 411, 13, DIM);
+        fittedText(c, sound.name, DECK_LEFT, 434, 18, 372, COLORS[g]);
+        String media = !Pattern.usesSample(model) ? "" : (owner.sampleName[g].isEmpty() ? "No WAV" : owner.sampleName[g]) + " · ";
+        fittedText(c, media + owner.audio.midi.name, DECK_LEFT, 456, 13, 372, DIM);
+    }
+
+    private void drawDeckHead(Canvas c, int g, String label) {
+        fill(c, DECK_LEFT, 85, 4, 22, COLORS[g]);
+        fittedText(c, caps(label), DECK_LEFT + 12, 102, 22, DECK_HEAD_LEFT - DECK_LEFT - 24, TEXT);
+        for (int i = 0; i < Pattern.GROUPS; ++i) {
+            int x = DECK_HEAD_LEFT + i * DECK_HEAD_WIDTH;
+            centered(c, Pattern.PADS[i], x, 102, DECK_HEAD_WIDTH, 19, COLORS[i]);
+            if (i == g) fill(c, x + 12, DECK_HEAD_BOTTOM - 4, DECK_HEAD_WIDTH - 24, 3, COLORS[i]);
+        }
+    }
+
+    private static boolean rowAt(float y, int top) { return y >= top && y < top + ROW_HEIGHT; }
+
+    private void rowField(Canvas c, String label, String value, int column, int count, int y) {
+        deckField(c, label, caps(value), columnX(column, count), y, columnWidth(count), ROW_HEIGHT, TEXT);
+    }
+
+    private void rowAction(Canvas c, String label, int column, int count, int y, boolean selected) {
+        deckAction(c, label, columnX(column, count), y, columnWidth(count), ROW_HEIGHT, selected, TEXT);
+    }
+
+    private void drawSectionTabs(Canvas c, String[] labels, int selected) {
+        fill(c, DECK_LEFT, DECK_HEAD_BOTTOM - 1, DECK_WIDTH, 1, LINE);
+        for (int i = 0; i < labels.length; ++i)
+            deckTab(c, labels[i], columnX(i, labels.length), DECK_WIDTH / labels.length,
+                101, DECK_HEAD_BOTTOM, i == selected);
+    }
+
+    private void drawClipboard(Canvas c) {
+        text(c, "TABLE TOOLS", DECK_LEFT, 49, 26, TEXT);
+        deckAction(c, "Close", TOOLS_CLOSE_X, TOOLS_CLOSE_Y, DECK_RIGHT - TOOLS_CLOSE_X - 6, ROW_HEIGHT, false, TEXT);
+        fill(c, DECK_LEFT, 74, DECK_WIDTH, 1, LINE);
+        boolean placing = owner.clipboardPlacing;
+        GridClipboard.Area selection = placing ? owner.clipboard.area : owner.clipboardSelection;
+        if (!placing) {
+            deckTab(c, "Current plane", DECK_LEFT, DECK_WIDTH / 2, 113, TOOLS_SCOPE_Y + ROW_HEIGHT,
+                !owner.clipboardAllPlanes);
+            deckTab(c, "All planes", columnX(1, 2), DECK_WIDTH / 2, 113, TOOLS_SCOPE_Y + ROW_HEIGHT,
+                owner.clipboardAllPlanes);
+        }
+        int planes = placing ? owner.clipboard.planes : owner.clipboardAllPlanes ? GridClipboard.ALL_PLANES : 1 << owner.plane;
+        fill(c, DECK_LEFT, 149, DECK_WIDTH - 6, 198, DECK_PLOT_BG);
+        text(c, placing ? owner.clipboard.cut ? "CUT REGION" : "COPIED REGION" : "SELECTION", DECK_LEFT + 14, 178, 14, DIM);
+        text(c, selection == null ? "Drag a rectangle on the grid" : areaLabel(selection), DECK_LEFT + 14, 224,
+            selection == null ? 21 : 28, selection == null ? DIM : HIT);
+        text(c, scopeLabel(planes), DECK_LEFT + 14, 253, 14, DIM);
+        if (placing) {
+            boolean fits = owner.clipboardTarget >= 0 && owner.clipboard.fits(owner.pattern, owner.clipboardTarget);
+            String destination = owner.clipboardTarget < 0 ? "Select the top-left destination cell"
+                : "DESTINATION  " + coordinate(owner.clipboardTarget);
+            text(c, destination, DECK_LEFT + 14, 303, 17, fits ? HIT : TEXT);
+            if (owner.clipboardTarget >= 0 && !fits)
+                text(c, "Region extends outside the grid", DECK_LEFT + 14, 329, 14, COLORS[0]);
+            footer(c, FOOT_MIDDLE, "New area", false);
+            footer(c, FOOT_RIGHT, "Paste", fits, fits ? TEXT : DIM);
+        } else {
+            int ink = selection != null ? TEXT : DIM;
+            footer(c, FOOT_LEFT, "Copy", selection != null, ink);
+            footer(c, FOOT_MIDDLE, "Cut", false, ink);
+            footer(c, FOOT_RIGHT, "Delete", false, selection != null ? COLORS[0] : DIM);
+        }
+        drawPatternTransport(c, false);
+        ProjectLibrary.Entry saved = owner.song.selectedPattern();
+        text(c, "HISTORY", DECK_LEFT, TOOLS_HISTORY_Y, 15, TEXT);
+        if (saved != null) fittedText(c, "SAVED · " + saved.name, columnX(1, 3), TOOLS_HISTORY_Y, 14, 377, DIM);
+        historyButton(c, "L1  Undo", 0, owner.tableHistory.canUndo());
+        historyButton(c, "R1  Redo", 1, owner.tableHistory.canRedo());
+        historyButton(c, "Y  Restore saved", 2, saved != null);
+    }
+
+    private void historyButton(Canvas c, String label, int column, boolean available) {
+        deckAction(c, label, columnX(column, 3), HISTORY_BUTTON_Y, columnWidth(3), ROW_HEIGHT, false, available ? TEXT : DIM);
+    }
+
+    private static String areaLabel(GridClipboard.Area area) {
+        return coordinate(area.first()) + "–" + coordinate(area.last()) + "  ·  " + area.width + " × " + area.height;
+    }
+
+    private static String scopeLabel(int planes) {
+        if (planes == GridClipboard.ALL_PLANES) return "ALL PLANES  ·  PATHS";
+        return Pattern.ROLES[Integer.numberOfTrailingZeros(planes)] + "  ·  PATHS";
+    }
+
+    private void tapClipboard(float x, float y) {
+        if (x < DECK_LEFT || x >= DECK_RIGHT) return;
+        int column = columnAt(x, 3);
+        if (x >= TOOLS_CLOSE_X && rowAt(y, TOOLS_CLOSE_Y)) {
+            owner.toggleClipboard();
+        } else if (rowAt(y, HISTORY_BUTTON_Y)) {
+            if (column == 2) owner.restoreSavedTables();
+            else owner.changeTableHistory(column == 1);
+        } else if (footerSlot(x, y) >= 0) {
+            tapFooter(footerSlot(x, y));
+        } else if (!owner.clipboardPlacing && rowAt(y, TOOLS_SCOPE_Y)) {
+            owner.clipboardAllPlanes = columnAt(x, 2) == 1;
+            invalidate();
+        }
+    }
+
+    private void tapClipboardFooter(int slot) {
+        if (owner.clipboardPlacing) {
+            if (slot == FOOT_MIDDLE) owner.newClipboardSelection();
+            else if (slot == FOOT_RIGHT) owner.pasteClipboard();
+        } else if (slot == FOOT_RIGHT) owner.deleteClipboardSelection();
+        else if (slot == FOOT_LEFT || slot == FOOT_MIDDLE) owner.captureClipboard(slot == FOOT_MIDDLE);
+    }
+
+    private boolean touchClipboardGrid(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            int address = atGrid((event.getX() - x0) / scale, (event.getY() - y0) / scale);
+            clipboardPointer = address < 0 ? -1 : event.getPointerId(0);
+            if (address < 0) return false;
+            owner.selectClipboardCell(address, true);
+        } else if (clipboardPointer >= 0) {
+            int pointer = event.findPointerIndex(clipboardPointer);
+            if (pointer < 0 || action == MotionEvent.ACTION_CANCEL) { clipboardPointer = -1; return true; }
+            if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP
+                    || (action == MotionEvent.ACTION_POINTER_UP && event.getActionIndex() == pointer)) {
+                int address = atGrid((event.getX(pointer) - x0) / scale, (event.getY(pointer) - y0) / scale);
+                if (address >= 0) owner.selectClipboardCell(address, false);
+                if (action != MotionEvent.ACTION_MOVE) clipboardPointer = -1;
+            }
+        } else return false;
+        return true;
     }
 
     private void drawSoundBrowser(Canvas c, SoundBrowser browser) {
-        text(c, "BROWSE  ·  " + Pattern.PADS[browser.head], 24, 96, 24, COLORS[browser.head]);
         boolean choosing = browser.choosingEngine();
-        fill(c, 24, BROWSER_ENGINE, 567, BROWSER_ENGINE_HEIGHT, PANEL);
-        box(c, 24, BROWSER_ENGINE, 567, BROWSER_ENGINE_HEIGHT, choosing ? HIT : LINE, 1);
-        text(c, "ENGINE", 40, BROWSER_ENGINE + 30, 14, DIM);
-        text(c, SoundPresets.ENGINES[browser.engine], 129, BROWSER_ENGINE + 31, 21, TEXT);
-        text(c, choosing ? "▴" : "▾", 557, BROWSER_ENGINE + 32, 23, HIT);
+        deckField(c, "Sound browser · " + Pattern.PADS[browser.head], SoundPresets.ENGINES[browser.engine],
+            DECK_LEFT, BROWSER_ENGINE, DECK_WIDTH - 6, BROWSER_ENGINE_HEIGHT, COLORS[browser.head]);
+        text(c, choosing ? "▴" : "▾", DECK_RIGHT - 38, BROWSER_ENGINE + 42, 22, HIT);
         if (choosing) {
             drawEnginePicker(c, browser);
             return;
         }
-        text(c, browser.engine == SoundPresets.SAMPLE ? "PLAYBACK" : SoundPresets.usesRegions(browser.engine)
-            ? "REGIONS" : "DRUM TYPE", 24, 181, 13, DIM);
-        soundFilters(c, browser.types(), browser.type(), BROWSER_TYPE);
+        String[] types = browser.types();
+        if (types.length > 1) {
+            fill(c, DECK_LEFT, BROWSER_TYPE + BROWSER_FILTER_HEIGHT - 1, DECK_WIDTH, 1, LINE);
+            for (int i = 0; i < types.length; ++i)
+                deckTab(c, types[i], columnX(i, types.length), DECK_WIDTH / types.length,
+                    BROWSER_TYPE + 34, BROWSER_TYPE + BROWSER_FILTER_HEIGHT, i == browser.type());
+        }
         int first = browser.scroll(), end = Math.min(first + SoundBrowser.VISIBLE_ROWS, browser.rows());
-        text(c, "PRESETS  " + (first + 1) + "–" + end + "/" + browser.rows(), 24, 240, 13, DIM);
+        text(c, "PRESETS  " + (first + 1) + "–" + end + "/" + browser.rows(), DECK_LEFT, 190, 12, DIM);
         String media = owner.browserMediaHint(browser);
-        if (!media.isEmpty()) text(c, crop(media, 32), 326, 240, 12, DIM);
+        if (!media.isEmpty()) fittedText(c, media, 326, 190, 12, 266, DIM);
         for (int i = first; i < end; ++i) {
             boolean selected = i == browser.cursor;
             int y = BROWSER_PRESETS + BROWSER_ROW * (i - first);
-            fill(c, 24, y, BROWSER_LIST_RIGHT - 24, BROWSER_ROW - 4, selected ? HIT : PANEL);
+            fill(c, DECK_LEFT, y, BROWSER_LIST_RIGHT - DECK_LEFT, BROWSER_ROW - 1, selected ? PANEL : DECK_PLOT_BG);
+            fill(c, DECK_LEFT, y, BROWSER_LIST_RIGHT - DECK_LEFT, 1, LINE);
+            if (selected) fill(c, DECK_LEFT, y, 3, BROWSER_ROW - 1, HIT);
             SoundPresets.Preset preset = browser.preset(i);
-            String name = preset == null ? "Keep settings" : preset.name;
+            String name = preset == null ? "KEEP SETTINGS" : preset.name;
             String detail = preset == null ? "Stored voice parameters" : preset.detail;
-            text(c, name, 36, y + 24, 15, selected ? BACK : TEXT);
-            text(c, crop(detail, 28), 321, y + 24, 12, selected ? BACK : DIM);
+            fittedText(c, name, DECK_LEFT + 13, y + 23, 16, 484, selected ? HIT : TEXT);
+            fittedText(c, detail, DECK_LEFT + 13, y + 43, 12, 484, DIM);
         }
-        scrollButton(c, "↑", 245, first > 0);
-        scrollButton(c, "↓", 325, first < browser.lastScroll());
-        button(c, "X  AUDITION", 24, 415, 273, 30, false);
-        button(c, browser.autoplay ? "Y  AUTO ON" : "Y  AUTO OFF", 316, 415, 275, 30, browser.autoplay);
-        text(c, "SELECT PICK ENGINE  ·  L1/R1 CYCLE  ·  ←→ FILTER  ·  ↑↓ PRESET", 24, 465, 12, DIM);
-        button(c, "CANCEL", 24, 475, 175, 48, false);
-        button(c, "USE SOUND", 220, 475, 371, 48, true);
+        scrollButton(c, "↑", BROWSER_PRESETS, first > 0);
+        scrollButton(c, "↓", BROWSER_SCROLL_MID, first < browser.lastScroll());
+        text(c, "X auditions  ·  Y toggles auto", DECK_LEFT, 469, 13, DIM);
+        drawPatternTransport(c, false);
+        footer(c, FOOT_AUDITION, "Audition", false);
+        footer(c, FOOT_LEFT, browser.autoplay ? "Auto on" : "Auto off", false, browser.autoplay ? HIT : DIM);
+        footer(c, FOOT_MIDDLE, "Cancel", false);
+        footer(c, FOOT_RIGHT, "Load", true);
     }
 
     private void drawEnginePicker(Canvas c, SoundBrowser browser) {
         int width = ENGINE_PICKER_WIDTH - ENGINE_PICKER_GAP, height = ENGINE_PICKER_STRIDE - ENGINE_PICKER_GAP;
         for (int i = 0; i < SoundPresets.ENGINES.length; ++i) {
-            int x = 24 + i / SoundBrowser.ENGINE_ROWS * ENGINE_PICKER_WIDTH;
+            int x = DECK_LEFT + i / SoundBrowser.ENGINE_ROWS * ENGINE_PICKER_WIDTH;
             int y = ENGINE_PICKER_TOP + i % SoundBrowser.ENGINE_ROWS * ENGINE_PICKER_STRIDE;
             boolean focused = i == browser.engineFocus();
-            fill(c, x, y, width, height, focused ? HIT : PANEL);
-            if (!focused) box(c, x, y, width, height, i == browser.engine ? HIT : LINE, 1);
-            text(c, SoundPresets.ENGINES[i], x + 16, y + 28, 18, focused ? BACK : TEXT);
+            if (focused) fill(c, x, y, width, height, PANEL);
+            fill(c, x, y, width, focused ? 2 : 1, focused ? HIT : LINE);
+            fittedText(c, SoundPresets.ENGINES[i], x + 10, y + 32, 17, width - 20, i == browser.engine ? HIT : TEXT);
         }
-        button(c, "CANCEL", 24, 475, 175, 48, false);
-        text(c, "D-PAD SELECT  ·  A CHOOSE  ·  B BACK", 220, 505, 13, DIM);
+        text(c, "D-pad selects  ·  A chooses  ·  B goes back", DECK_LEFT, 469, 13, DIM);
+        drawPatternTransport(c, true);
+        footer(c, FOOT_MIDDLE, "Cancel", false);
     }
 
     private void scrollButton(Canvas c, String label, int y, boolean enabled) {
-        if (enabled) button(c, label, 545, y, 46, 76, false);
-        else centered(c, label, 545, y + 40, 46, 17, DIM);
+        deckAction(c, label, 544, y, DECK_RIGHT - 544 - 1, BROWSER_SCROLL_MID - BROWSER_PRESETS - 3,
+            false, enabled ? TEXT : DIM);
     }
 
-    private void soundFilters(Canvas c, String[] labels, int selected, int y) {
-        int stride = 567 / labels.length;
-        for (int i = 0; i < labels.length; ++i)
-            button(c, labels[i], 24 + i * stride, y, stride - 5, BROWSER_FILTER_HEIGHT, i == selected);
-    }
-
-    private static int soundFilterAt(float x, int count) {
-        int stride = 567 / count, index = (int) (x - 24) / stride;
-        return index < count && x - 24 - index * stride < stride - 5 ? index : -1;
-    }
-
-    private void drawSong(Canvas c) {
+    private void drawProject(Canvas c) {
         SongDesk desk = owner.song;
-        for (int i = 0; i < SONG_VIEWS.length; ++i) {
-            int x = 24 + i * 196;
-            if (desk.active() && i == SongDesk.MANAGE) centered(c, SONG_VIEWS[i], x, 95, 175, 17, DIM);
-            else button(c, SONG_VIEWS[i], x, SONG_VIEW_Y, 175, SONG_VIEW_HEIGHT, desk.view() == i);
+        drawSectionTabs(c, PROJECT_VIEWS, desk.view());
+        switch (desk.view()) {
+            case SongDesk.PATTERNS:
+                drawProjectPatterns(c, desk);
+                break;
+            case SongDesk.KITS:
+                drawProjectKits(c, desk);
+                break;
+            case SongDesk.SONG:
+                drawArrangement(c, desk);
+                return;
+            case SongDesk.FILES:
+                drawProjectFiles(c);
+                break;
         }
-        if (desk.arrangement()) drawArrangement(c, desk);
-        else if (desk.view() == SongDesk.WARPS) drawWarps(c, desk);
-        else drawSongManagement(c, desk);
+        drawPatternTransport(c, true);
     }
 
-    private void drawSongManagement(Canvas c, SongDesk desk) {
-        text(c, "PATTERN", 24, 135, 13, DIM);
+    private void drawProjectPatterns(Canvas c, SongDesk desk) {
         boolean loading = !owner.loadStatus.isEmpty();
-        text(c, crop(loading ? owner.loadStatus : desk.selectedLabel(), 43), 124, 135, 14, loading ? HIT : TEXT);
-        button(c, "LOAD PATTERN", 24, PATTERN_ACTION_Y, 273, MANAGE_ACTION_HEIGHT, false);
-        button(c, "SAVE PATTERN", 316, PATTERN_ACTION_Y, 275, MANAGE_ACTION_HEIGHT, false);
-        button(c, "UPDATE PATTERN", 24, PATTERN_TOOLS_Y, 273, MANAGE_ACTION_HEIGHT, false);
-        button(c, "PATTERN TOOLS", 316, PATTERN_TOOLS_Y, 275, MANAGE_ACTION_HEIGHT, false);
-        button(c, crop("PATTERN WARP  ·  " + desk.warpLabel(owner.pattern.warpRefs[0]), 25),
-            24, PATTERN_WARP_Y, 273, PATTERN_WARP_HEIGHT, false);
-        button(c, crop(desk.selectedKitLabel(), 24), 316, PATTERN_WARP_Y, 275, PATTERN_WARP_HEIGHT, false);
+        deckField(c, "Selected pattern", loading ? owner.loadStatus : desk.selectedLabel(),
+            DECK_LEFT, FIRST_ROW, columnWidth(1), ROW_HEIGHT, loading ? HIT : TEXT);
+        rowAction(c, "Load pattern", 0, 2, SECOND_ROW, false);
+        rowAction(c, "Save pattern", 1, 2, SECOND_ROW, false);
+        rowAction(c, "Update pattern", 0, 2, THIRD_ROW, false);
+        rowAction(c, "Pattern tools", 1, 2, THIRD_ROW, false);
+    }
 
-        fill(c, 24, 315, 567, 1, LINE);
-        text(c, "SONG", 24, 333, 13, DIM);
-        button(c, "LOAD SONG", 24, SONG_FILE_Y, 273, MANAGE_ACTION_HEIGHT, false);
-        button(c, "SAVE SONG", 316, SONG_FILE_Y, 275, MANAGE_ACTION_HEIGHT, false);
+    private void drawProjectKits(Canvas c, SongDesk desk) {
+        String kit = owner.loadStatus.isEmpty() ? desk.selectedKitLabel() : owner.loadStatus;
+        deckField(c, "Selected pattern", desk.selectedLabel(), DECK_LEFT, FIRST_ROW, columnWidth(2), ROW_HEIGHT, TEXT);
+        deckField(c, "Assigned kit", kit, columnX(1, 2), FIRST_ROW, columnWidth(2), ROW_HEIGHT,
+            owner.loadStatus.isEmpty() ? TEXT : HIT);
+        rowAction(c, "Factory kits", 0, 2, SECOND_ROW, false);
+        rowAction(c, "Load kit", 1, 2, SECOND_ROW, false);
+        rowAction(c, "Save kit", 0, 2, THIRD_ROW, false);
+        rowAction(c, "Assign kit", 1, 2, THIRD_ROW, false);
+        rowAction(c, "Delete unused kit", 0, 2, FOURTH_ROW, false);
+    }
 
-        fill(c, 24, 413, 567, 1, LINE);
-        text(c, "FILES", 24, 431, 13, DIM);
-        button(c, "WEB SHARING", 24, FILES_Y, 175, MANAGE_ACTION_HEIGHT, false);
-        button(c, "PATTERN PACKS", 220, FILES_Y, 175, MANAGE_ACTION_HEIGHT, false);
-        button(c, "SPREADSHEETS", 416, FILES_Y, 175, MANAGE_ACTION_HEIGHT, false);
-        button(c, owner.audio.playing ? "PAUSE PATTERN" : "PLAY PATTERN", 24, 496, 567, 32, false);
+    private void drawProjectFiles(Canvas c) {
+        text(c, "PROJECT BACKUP  ·  .trkr", DECK_LEFT, FILE_PROJECT_Y - 7, 14, DIM);
+        rowAction(c, "Load project", 0, 2, FILE_PROJECT_Y, false);
+        rowAction(c, "Save project", 1, 2, FILE_PROJECT_Y, false);
+        text(c, "PATTERN PACK  ·  .trkrpack", DECK_LEFT, FILE_PACK_Y - 6, 14, DIM);
+        rowAction(c, "Import pattern pack", 0, 2, FILE_PACK_Y, false);
+        rowAction(c, "Export pattern pack", 1, 2, FILE_PACK_Y, false);
+        text(c, "SPREADSHEET  ·  .xlsx", DECK_LEFT, FILE_SHEET_Y - 6, 14, DIM);
+        rowAction(c, "Import tables", 0, 2, FILE_SHEET_Y, false);
+        rowAction(c, "Export tables", 1, 2, FILE_SHEET_Y, false);
+        text(c, "WEB SHARING", DECK_LEFT, FILE_SHARE_Y - 6, 14, DIM);
+        rowAction(c, "Open sharing", 0, 2, FILE_SHARE_Y, false);
     }
 
     private void drawArrangement(Canvas c, SongDesk desk) {
         ProjectLibrary library = desk.library;
         if (!desk.active()) {
-            button(c, "+ ROW", 24, SONG_ROW_ACTION_Y, 130, SONG_ROW_ACTION_HEIGHT, false);
-            button(c, "MOVE ↑", 170, SONG_ROW_ACTION_Y, 130, SONG_ROW_ACTION_HEIGHT, false);
-            button(c, "MOVE ↓", 316, SONG_ROW_ACTION_Y, 130, SONG_ROW_ACTION_HEIGHT, false);
-            button(c, "LOOP", 462, SONG_ROW_ACTION_Y, 129, SONG_ROW_ACTION_HEIGHT, library.loop);
+            rowAction(c, "+ Row", 0, 4, SONG_ROW_ACTION_Y, false);
+            rowAction(c, "Move ↑", 1, 4, SONG_ROW_ACTION_Y, false);
+            rowAction(c, "Move ↓", 2, 4, SONG_ROW_ACTION_Y, false);
+            rowAction(c, "Loop", 3, 4, SONG_ROW_ACTION_Y, library.loop);
         } else {
             int row = desk.activeRow(), queued = desk.queuedRow();
             String label = row < 0 ? "STARTING SONG" : library.label(library.index(library.song.get(row).pattern));
             text(c, crop(label, 43), 24, 145, 23, HIT);
             if (queued >= 0) text(c, "QUEUED ROW " + (queued + 1) + "  ·  NEXT BAR", 24, 173, 15, COLORS[1]);
-            else text(c, desk.ended() ? "SONG COMPLETE" : "TAP A ROW TO QUEUE THE NEXT BAR", 24, 173, 15, DIM);
+            else text(c, desk.ended() ? "SONG COMPLETE" : "Tap a row to queue the next bar", 24, 173, 15, DIM);
         }
-        if (library.song.isEmpty()) text(c, "Use + ROW to arrange saved patterns.", 24, 249, 16, DIM);
+        if (library.song.isEmpty()) text(c, "Use + Row to arrange saved patterns.", 24, 249, 16, DIM);
         else {
             text(c, "PATTERN", 74, 190, 12, DIM);
             text(c, "SPAN / LOOP", 226, 190, 12, DIM);
@@ -527,28 +777,54 @@ final class TrkrView extends View {
             int index = i + desk.scroll, y = SONG_ROWS_Y + i * SONG_ROW_STRIDE;
             ProjectLibrary.Row row = library.song.get(index);
             boolean playing = index == desk.activeRow(), queued = index == desk.queuedRow();
-            int ink = playing ? BACK : TEXT;
-            fill(c, 24, y, 567, 38, playing ? HIT : PANEL);
-            if (queued || index == desk.cursor) box(c, 24, y, 567, 38, queued ? COLORS[1] : DIM, 1);
+            int ink = playing ? HIT : TEXT;
+            if (playing || index == desk.cursor) fill(c, DECK_LEFT, y, DECK_WIDTH - 6, SONG_ROW_STRIDE, PANEL);
+            fill(c, DECK_LEFT, y, DECK_WIDTH - 6, 1, LINE);
+            if (playing || queued || index == desk.cursor)
+                fill(c, DECK_LEFT, y, 3, SONG_ROW_STRIDE, queued ? COLORS[1] : playing ? HIT : DIM);
             text(c, Integer.toString(index + 1), 37, y + 25, 16, ink);
             text(c, crop(library.label(library.index(row.pattern)), 17), 74, y + 25, 14, ink);
-            text(c, row.bars + "B  ×" + row.repeats, 233, y + (row.loops() ? 16 : 25), 13, ink);
-            if (row.loops()) text(c, row.loopIn + "–" + row.loopOut, 233, y + 31, 12, playing ? BACK : HIT);
+            text(c, row.bars + "B  ×" + row.repeats, 233, y + (row.loops() ? 18 : 25), 13, ink);
+            if (row.loops()) text(c, row.loopIn + "–" + row.loopOut, 233, y + 34, 12, HIT);
             text(c, Integer.toString(row.tempo(owner.pattern.tempo())), 328, y + 25, 15, row.bpm == 0 && !playing ? DIM : ink);
             text(c, crop(desk.warpLabel(row.warp), 18), 412, y + 25, 14, ink);
         }
         if (library.song.size() > SongDesk.VISIBLE_ROWS) {
-            button(c, "PREV", 24, 423, 130, 38, false);
-            button(c, "NEXT", 462, 423, 129, 38, false);
+            rowAction(c, "Previous", 0, 4, SONG_NAV_Y, false);
+            rowAction(c, "Next", 3, 4, SONG_NAV_Y, false);
         }
         drawSongTransport(c, desk);
     }
 
     private void drawSongTransport(Canvas c, SongDesk desk) {
-        if (desk.active()) {
-            button(c, owner.audio.playing ? "PAUSE SONG" : "PLAY SONG", 24, 475, 367, 48, true);
-            button(c, "EXIT SONG", 410, 475, 181, 48, false);
-        } else button(c, "PLAY SONG", 24, 475, 567, 48, true);
+        footer(c, FOOT_PLAY, playbackLabel(desk.active() && owner.audio.playing) + " song", true);
+        if (desk.active()) footer(c, FOOT_RIGHT, "Exit song", false);
+    }
+
+    private void drawTimingDesk(Canvas c) {
+        SongDesk desk = owner.song;
+        drawSectionTabs(c, TIMING_VIEWS, owner.timingWarps ? 1 : 0);
+        if (owner.timingWarps) {
+            drawWarps(c, desk);
+        } else if (desk.active()) {
+            drawClockBpm(c, "Row BPM", desk.shownTempo(), 0, 1);
+        } else {
+            deckAction(c, "−", DECK_LEFT, CLOCK_BPM_Y, columnWidth(3), CLOCK_BPM_HEIGHT, false, TEXT);
+            drawClockBpm(c, "Project BPM", owner.pattern.tempo(), 1, 3);
+            deckAction(c, "+", columnX(2, 3), CLOCK_BPM_Y, columnWidth(3), CLOCK_BPM_HEIGHT, false, TEXT);
+            text(c, "Drag the BPM to adjust.", DECK_LEFT, 268, 13, DIM);
+            deckField(c, "Pattern warp", desk.workingWarpLabel(0), DECK_LEFT, CLOCK_WARP_Y, columnWidth(2), ROW_HEIGHT, TEXT);
+            rowField(c, "Global song warp", desk.warpLabel(desk.library.defaultWarp), 1, 2, CLOCK_WARP_Y);
+        }
+        if (desk.active()) drawSongTransport(c, desk);
+        else drawPatternTransport(c, true);
+    }
+
+    private void drawClockBpm(Canvas c, String label, int bpm, int column, int count) {
+        int x = columnX(column, count), width = columnWidth(count);
+        fill(c, x, CLOCK_BPM_Y, width, CLOCK_BPM_HEIGHT, tempoPointer >= 0 ? PANEL : DECK_PLOT_BG);
+        centered(c, caps(label), x, CLOCK_BPM_Y + 25, width, 14, DIM);
+        centered(c, Integer.toString(bpm), x, CLOCK_BPM_Y + 69, width, 40, HIT);
     }
 
     private void drawWarps(Canvas c, SongDesk desk) {
@@ -556,13 +832,10 @@ final class TrkrView extends View {
         int pass = desk.warpPass;
         int ticks = shape == null ? Pattern.PPQN * 4 : shape.cycleTicks(desk.warpReferencePattern());
         if (!desk.active()) {
-            button(c, "LIBRARY", 24, SONG_ROW_ACTION_Y, 130, SONG_ROW_ACTION_HEIGHT, false);
-            button(c, "SAVE WARP", 170, SONG_ROW_ACTION_Y, 130, SONG_ROW_ACTION_HEIGHT, false);
-            button(c, shape.followsHead() ? shape.shortCycle() : "CYCLE " + shape.shortCycle(),
-                316, SONG_ROW_ACTION_Y, 130, SONG_ROW_ACTION_HEIGHT, false);
-            button(c, "GLOBAL WARP", 462, SONG_ROW_ACTION_Y, 129, SONG_ROW_ACTION_HEIGHT, false);
+            rowAction(c, "Library", 0, 3, SONG_ROW_ACTION_Y, false);
+            rowAction(c, "Save warp", 1, 3, SONG_ROW_ACTION_Y, false);
+            rowField(c, "Cycle", shape.shortCycle(), 2, 3, SONG_ROW_ACTION_Y);
             text(c, crop(desk.shownWarpLabel(), 31), 24, 196, 13, TEXT);
-            text(c, crop("GLOBAL  ·  " + desk.warpLabel(desk.library.defaultWarp), 32), 316, 196, 13, DIM);
         } else {
             text(c, crop(desk.shownWarpLabel(), 42), 24, 158, 20, HIT);
             if (shape != null) text(c, "CYCLE  ·  " + shape.shortCycle(), 24, 190, 13, DIM);
@@ -575,8 +848,8 @@ final class TrkrView extends View {
         if (shape != null) {
             for (int i = 0; i < SongWarps.PASSES; ++i) {
                 String type = SongWarps.format(SongWarps.TYPE, shape.value(i, SongWarps.TYPE));
-                button(c, (i + 1) + "  " + type.toUpperCase(java.util.Locale.ROOT),
-                    24 + i * 146, WARP_PASS_Y, 129, WARP_BUTTON_HEIGHT, i == pass);
+                deckTab(c, (i + 1) + "  " + type, columnX(i, SongWarps.PASSES), DECK_WIDTH / SongWarps.PASSES,
+                    WARP_PASS_Y + 34, WARP_PASS_Y + ROW_HEIGHT, i == pass);
             }
             for (int i = 0; i < WARP_FIELDS.length; ++i)
                 drawWarpField(c, shape, pass, WARP_FIELDS[i], i, WARP_FIELD_Y, desk.active());
@@ -589,20 +862,16 @@ final class TrkrView extends View {
                     drawWarpField(c, shape, pass, SongWarps.PULSES, 2, WARP_DETAIL_Y, desk.active());
             }
         }
-        drawSongTransport(c, desk);
     }
 
     private void drawWarpField(Canvas c, SongWarps shape, int pass, int field, int column, int y, boolean playing) {
-        String value = SongWarps.format(field, shape.value(pass, field)).toUpperCase(java.util.Locale.ROOT);
-        String label = (field == SongWarps.TYPE ? "" : SongWarps.FIELDS[field].toUpperCase(java.util.Locale.ROOT) + " ") + value;
-        int x = 24 + column * 146;
-        if (playing) centered(c, label, x, y + 25, 129, 14, DIM);
-        else button(c, label, x, y, 129, WARP_BUTTON_HEIGHT, false);
+        String value = SongWarps.format(field, shape.value(pass, field));
+        deckField(c, SongWarps.FIELDS[field], caps(value), columnX(column, 4), y, columnWidth(4), ROW_HEIGHT, playing ? DIM : TEXT);
     }
 
     private void drawWarpGraph(Canvas c, SongWarps shape, int pass, int period, boolean playing) {
-        int left = 24, width = 567, bottom = WARP_PLOT_Y + WARP_PLOT_HEIGHT;
-        fill(c, left, WARP_PLOT_Y, width, WARP_PLOT_HEIGHT, PANEL);
+        int left = DECK_LEFT, width = DECK_WIDTH - 6, bottom = WARP_PLOT_Y + WARP_PLOT_HEIGHT;
+        fill(c, left, WARP_PLOT_Y, width, WARP_PLOT_HEIGHT, DECK_PLOT_BG);
         if (shape != null && shape.value(pass, SongWarps.TYPE) != SongWarps.BYPASS) {
             float from = shape.value(pass, SongWarps.FROM) / 100f, to = shape.value(pass, SongWarps.TO) / 100f;
             fill(c, left + from * width, WARP_PLOT_Y, (to - from) * width, WARP_PLOT_HEIGHT, 0xff29342a);
@@ -633,93 +902,160 @@ final class TrkrView extends View {
         }
     }
 
-    private void tapSong(float x, float y) {
+    private void tapProject(float x, float y) {
         SongDesk desk = owner.song;
-        if (y >= SONG_VIEW_Y && y < SONG_VIEW_Y + SONG_VIEW_HEIGHT) {
-            if (x < 199) desk.selectView(SongDesk.MANAGE);
-            else if (x >= 220 && x < 395) desk.selectView(SongDesk.ARRANGE);
-            else if (x >= 416) desk.selectView(SongDesk.WARPS);
+        if (y >= TAB_BOTTOM && y < DECK_HEAD_BOTTOM) {
+            desk.selectView(columnAt(x, PROJECT_VIEWS.length));
             return;
         }
-        if (desk.view() == SongDesk.MANAGE) {
-            if (y >= 496 && y < 528) owner.togglePlay();
-            else tapSongManagement(desk, x, y);
-            return;
+        boolean left = columnAt(x, 2) == 0;
+        switch (desk.view()) {
+            case SongDesk.PATTERNS:
+                if (rowAt(y, SECOND_ROW)) {
+                    if (left) desk.loadPattern();
+                    else desk.savePattern();
+                } else if (rowAt(y, THIRD_ROW)) {
+                    if (left) desk.update();
+                    else desk.patternTools();
+                }
+                break;
+            case SongDesk.KITS:
+                if (rowAt(y, SECOND_ROW)) {
+                    if (left) desk.chooseFactoryKit(false);
+                    else desk.chooseSavedKit(false);
+                } else if (rowAt(y, THIRD_ROW)) {
+                    if (left) desk.saveNamedKit();
+                    else desk.chooseSavedKit(true);
+                } else if (left && rowAt(y, FOURTH_ROW)) {
+                    desk.deleteUnusedKit();
+                }
+                break;
+            case SongDesk.SONG:
+                tapArrangement(desk, x, y);
+                break;
+            case SongDesk.FILES:
+                if (rowAt(y, FILE_PROJECT_Y)) {
+                    if (left) desk.loadProjectFile();
+                    else desk.saveProjectFile();
+                } else if (rowAt(y, FILE_PACK_Y)) {
+                    if (left) desk.importPatterns();
+                    else desk.exportPatterns();
+                } else if (rowAt(y, FILE_SHEET_Y)) {
+                    desk.openWorkbook(!left);
+                } else if (left && rowAt(y, FILE_SHARE_Y)) {
+                    desk.webShareMenu();
+                }
+                break;
         }
+    }
+
+    private void tapArrangement(SongDesk desk, float x, float y) {
         boolean active = desk.active();
-        if (y >= 475 && y < 523) {
-            if (active && x >= 410) desk.exit();
-            else if (!active || x < 391) desk.togglePlay();
-        } else if (desk.view() == SongDesk.WARPS) tapWarps(desk, x, y);
-        else if (!active && y >= SONG_ROW_ACTION_Y && y < SONG_ROW_ACTION_Y + SONG_ROW_ACTION_HEIGHT) {
-            int column = (int) (x - 24) / 146;
-            if (x - 24 - column * 146 >= 130) return;
+        if (!active && rowAt(y, SONG_ROW_ACTION_Y)) {
+            int column = columnAt(x, 4);
             if (column == 0) desk.addRow();
             else if (column == 1) desk.moveRow(-1);
             else if (column == 2) desk.moveRow(1);
             else desk.toggleLoop();
         } else if (y >= SONG_ROWS_Y && y < SONG_ROWS_Y + SONG_ROW_STRIDE * SongDesk.VISIBLE_ROWS) {
-            int offset = (int) (y - SONG_ROWS_Y);
-            if (offset % SONG_ROW_STRIDE < 38) {
-                int row = desk.scroll + offset / SONG_ROW_STRIDE;
-                if (!active && x >= 404) desk.chooseRowWarp(row);
-                else if (!active && x >= 313) desk.chooseBpm(row);
-                else if (!active && x >= 223) desk.chooseRowLoop(row);
-                else desk.chooseRow(row);
-            }
-        } else if (y >= 423 && y < 461 && desk.library.song.size() > SongDesk.VISIBLE_ROWS) {
-            if (x < 154) desk.moveCursor(desk.scroll - 1);
-            else if (x >= 462) desk.moveCursor(desk.scroll + SongDesk.VISIBLE_ROWS);
+            int row = desk.scroll + (int) (y - SONG_ROWS_Y) / SONG_ROW_STRIDE;
+            if (!active && x >= 404) desk.chooseRowWarp(row);
+            else if (!active && x >= 313) desk.chooseBpm(row);
+            else if (!active && x >= 223) desk.chooseRowLoop(row);
+            else desk.chooseRow(row);
+        } else if (rowAt(y, SONG_NAV_Y) && desk.library.song.size() > SongDesk.VISIBLE_ROWS) {
+            int column = columnAt(x, 4);
+            if (column == 0) desk.moveCursor(desk.scroll - 1);
+            else if (column == 3) desk.moveCursor(desk.scroll + SongDesk.VISIBLE_ROWS);
         }
     }
 
+    private void tapTimingDesk(float x, float y) {
+        SongDesk desk = owner.song;
+        if (y >= TAB_BOTTOM && y < DECK_HEAD_BOTTOM) {
+            owner.timingWarps = columnAt(x, TIMING_VIEWS.length) == 1;
+            owner.invalidateControls();
+        } else if (owner.timingWarps) {
+            tapWarps(desk, x, y);
+        } else if (!desk.active()) {
+            if (bpmRow(y)) {
+                int column = columnAt(x, 3);
+                if (column != 1) owner.setProjectTempo(owner.pattern.tempo() + column - 1, false);
+            } else if (rowAt(y, CLOCK_WARP_Y)) {
+                if (columnAt(x, 2) == 0) desk.choosePatternWarp();
+                else desk.chooseGlobalWarp();
+            }
+        }
+    }
+
+    private static boolean bpmRow(float y) { return y >= CLOCK_BPM_Y && y < CLOCK_BPM_Y + CLOCK_BPM_HEIGHT; }
+
+    private boolean touchTempo(MotionEvent event) {
+        int action = event.getActionMasked();
+        boolean clock = owner.page == TrkrActivity.TIMING && !owner.timingWarps && !owner.song.active();
+        if (action == MotionEvent.ACTION_DOWN) {
+            if (!clock) return false;
+            float x = (event.getX() - x0) / scale, y = (event.getY() - y0) / scale;
+            if (!bpmRow(y) || x < columnX(1, 3) || x >= columnX(1, 3) + columnWidth(3)) return false;
+            tempoPointer = event.getPointerId(0);
+            tempoPattern = owner.pattern;
+            startBpm = tempoPattern.tempo();
+            tempoX = event.getX();
+            tempoY = event.getY();
+            tempoDragging = false;
+            invalidate();
+            return true;
+        }
+        if (tempoPointer < 0) return false;
+        int index = event.findPointerIndex(tempoPointer);
+        if (action == MotionEvent.ACTION_CANCEL || index < 0 || !clock || tempoPattern != owner.pattern) {
+            finishTempo();
+            return true;
+        }
+        boolean released = action == MotionEvent.ACTION_UP
+            || action == MotionEvent.ACTION_POINTER_UP && index == event.getActionIndex();
+        if (action != MotionEvent.ACTION_MOVE && !released) return true;
+        float dx = event.getX(index) - tempoX, dy = tempoY - event.getY(index);
+        if (!tempoDragging && dx * dx + dy * dy > touchSlopSquared) {
+            tempoDragging = true;
+            tempoVertical = Math.abs(dy) > Math.abs(dx);
+        }
+        if (tempoDragging) {
+            float travel = (tempoVertical ? dy : dx) / scale;
+            owner.setProjectTempo(startBpm + Math.round(travel / BPM_DRAG_DISTANCE), true);
+        }
+        if (released) finishTempo();
+        return true;
+    }
+
+    private void finishTempo() {
+        if (tempoPointer < 0) return;
+        tempoPointer = -1;
+        if (tempoPattern == owner.pattern && tempoPattern.tempo() != startBpm) owner.edited();
+        else invalidate();
+        tempoPattern = null;
+    }
+
     private void tapWarps(SongDesk desk, float x, float y) {
-        int column = (int) (x - 24) / 146;
-        if (x - 24 - column * 146 >= 130) return;
-        if (y >= WARP_PASS_Y && y < WARP_PASS_Y + WARP_BUTTON_HEIGHT) {
-            desk.warpPass = column;
+        int column = columnAt(x, 4);
+        if (rowAt(y, WARP_PASS_Y)) {
+            desk.warpPass = columnAt(x, SongWarps.PASSES);
             owner.invalidateControls();
         } else if (!desk.active()) {
-            if (y >= SONG_ROW_ACTION_Y && y < SONG_ROW_ACTION_Y + SONG_ROW_ACTION_HEIGHT) {
-                if (column == 0) desk.openWarpLibrary();
-                else if (column == 1) desk.saveWarp();
-                else if (column == 2) desk.chooseWarpCycle();
-                else desk.chooseGlobalWarp();
-            } else if (y >= WARP_FIELD_Y && y < WARP_FIELD_Y + WARP_BUTTON_HEIGHT) {
+            if (rowAt(y, SONG_ROW_ACTION_Y)) {
+                int action = columnAt(x, 3);
+                if (action == 0) desk.openWarpLibrary();
+                else if (action == 1) desk.saveWarp();
+                else desk.chooseWarpCycle();
+            } else if (rowAt(y, WARP_FIELD_Y)) {
                 desk.chooseWarpField(WARP_FIELDS[column]);
-            } else if (y >= WARP_DETAIL_Y && y < WARP_DETAIL_Y + WARP_BUTTON_HEIGHT) {
+            } else if (rowAt(y, WARP_DETAIL_Y)) {
                 int type = desk.library.warpDraft.value(desk.warpPass, SongWarps.TYPE);
                 if (type == SongWarps.BYPASS) return;
                 if (column == 0) desk.chooseWarpField(SongWarps.REPEAT);
                 else if (column == 1) desk.chooseWarpField(type == SongWarps.CURVE ? SongWarps.SHAPE : SongWarps.GRID);
                 else if (column == 2 && type == SongWarps.EUCLID) desk.chooseWarpField(SongWarps.PULSES);
             }
-        }
-    }
-
-    private void tapSongManagement(SongDesk desk, float x, float y) {
-        if (x >= 24 && x < 591 && y >= PATTERN_WARP_Y && y < PATTERN_WARP_Y + PATTERN_WARP_HEIGHT) {
-            if (x < 297) desk.choosePatternWarp();
-            else if (x >= 316) desk.chooseKits();
-            return;
-        }
-        if (y >= FILES_Y && y < FILES_Y + MANAGE_ACTION_HEIGHT) {
-            if (x < 199) desk.webShareMenu();
-            else if (x >= 220 && x < 395) desk.patternPacks();
-            else if (x >= 416) desk.workbookMenu();
-            return;
-        }
-        if (x >= 297 && x < 316) return;
-        boolean left = x < 297;
-        if (y >= PATTERN_ACTION_Y && y < PATTERN_ACTION_Y + MANAGE_ACTION_HEIGHT) {
-            if (left) desk.loadPattern();
-            else desk.savePattern();
-        } else if (y >= PATTERN_TOOLS_Y && y < PATTERN_TOOLS_Y + MANAGE_ACTION_HEIGHT) {
-            if (left) desk.update();
-            else desk.patternTools();
-        } else if (y >= SONG_FILE_Y && y < SONG_FILE_Y + MANAGE_ACTION_HEIGHT) {
-            if (left) desk.loadSong();
-            else desk.saveSong();
         }
     }
 
@@ -732,26 +1068,25 @@ final class TrkrView extends View {
         boolean bypass = (p.warpBypass & (1 << g)) != 0;
         boolean warped = !bypass && (shared.length > 0 || local.length > 0);
         int playingVisit = (int) (owner.readout[Pattern.DISPLAY_HEADS + plane] >>> (8 * g)) & 255;
-        text(c, "PATH TIMING", 24, 365, 13, DIM);
-        if (warped) {
-            if (local.length > 0)
-                text(c, crop(Pattern.PADS[g] + "  " + owner.song.workingWarpLabel(g + 1), 25), 160, 365, 13, COLORS[g]);
-            if (shared.length > 0)
-                text(c, crop("PAT  " + owner.song.workingWarpLabel(0), 27), 375, 365, 13, DIM);
-        }
+        if (local.length > 0 && warped)
+            fittedText(c, Pattern.PADS[g] + " · " + owner.song.workingWarpLabel(g + 1), 267, 207, 13, 155, COLORS[g]);
+        if (shared.length > 0 && warped)
+            fittedText(c, "Pattern · " + owner.song.workingWarpLabel(0), 429, 207, 13, 171, DIM);
         for (int mode = 0; mode < HEAD_TIMING_MODES.length; ++mode) {
             int y = HEAD_TIMING_Y + mode * HEAD_TIMING_STRIDE;
             boolean active = mode == 2 ? warped : mode == (straight ? 0 : 1);
-            button(c, HEAD_TIMING_MODES[mode], 24, y, 122, HEAD_TIMING_HEIGHT, active);
+            deckAction(c, HEAD_TIMING_MODES[mode], DECK_LEFT, y, 122, HEAD_TIMING_HEIGHT, false, active ? HIT : DIM);
+            if (active) fill(c, DECK_LEFT, y, 3, HEAD_TIMING_HEIGHT, COLORS[g]);
             int x = 160, width = HEAD_BYPASS_X - x - 12;
-            fill(c, x, y, width, HEAD_TIMING_HEIGHT, PANEL);
-            if (mode == 2) button(c, bypass ? "BYPASSED" : "BYPASS", HEAD_BYPASS_X, y, 106, HEAD_TIMING_HEIGHT, bypass);
+            fill(c, x, y, mode == 2 ? width : DECK_RIGHT - x, HEAD_TIMING_HEIGHT, DECK_PLOT_BG);
+            if (mode == 2) deckAction(c, bypass ? "Bypassed" : "Bypass", HEAD_BYPASS_X, y, 110, HEAD_TIMING_HEIGHT, bypass, TEXT);
             if (mode == 2 && !warped) {
-                text(c, bypass ? "HEAD " + Pattern.PADS[g] + " WARPS BYPASSED" : "SELECT PATTERN OR HEAD WARP",
-                    x + 12, y + 19, 12, DIM);
+                text(c, bypass ? "Head " + Pattern.PADS[g] + " warps bypassed" : "Select a head warp",
+                    x + 12, y + 43, 13, DIM);
                 continue;
             }
-            fill(c, x, y + 23, width, 1, LINE);
+            if (mode != 2) width = DECK_RIGHT - x;
+            fill(c, x, y + 49, width, 1, LINE);
             int tick = 0, captured = 0;
             boolean useStraight = mode == 0 || mode == 2 && straight;
             long duration = (long) total * SongWarps.ONE;
@@ -761,10 +1096,10 @@ final class TrkrView extends View {
                 long base = (long) start * SongWarps.ONE;
                 long time = mode == 2 ? warpedTime(warpedTime(base, local), shared) : base;
                 float marker = x + (width - 2) * time / (float) elapsed;
-                fill(c, marker, y + 8, 1, 15, active ? COLORS[g] : DIM);
+                fill(c, marker, y + 23, 1, 26, active ? COLORS[g] : DIM);
                 int address = p.clipCell(p.pathCell(plane, g, timingVisits[i]));
                 if (active && i == playingVisit && address == position(plane, g))
-                    fill(c, marker, y + 4, 3, 22, TEXT);
+                    fill(c, marker, y + 16, 3, 35, TEXT);
                 captured += p.dwell(plane, g, timingVisits[i]);
                 int boundary = (int) (((long) captured * total + recorded / 2) / recorded);
                 tick = Math.max(tick + 1, Math.min(total - (count - i - 1), boundary));
@@ -784,13 +1119,12 @@ final class TrkrView extends View {
     private void drawMixer(Canvas c, Pattern p) {
         TrkrAudio.Output profile = owner.audio.outputProfile();
         int db = owner.audio.outputDb(profile);
-        button(c, "MASTER  " + TrkrActivity.outputDbLabel(db), 24, OUTPUT_Y, OUTPUT_WIDTH, OUTPUT_HEIGHT, false);
+        deckField(c, "Master", caps(TrkrActivity.outputDbLabel(db)), DECK_LEFT, OUTPUT_Y, OUTPUT_WIDTH, OUTPUT_HEIGHT, TEXT);
         String route = profile.label + "  ·  " + TrkrActivity.outputRateLabel(owner.audio.sampleRate());
-        text(c, route.toUpperCase(java.util.Locale.ROOT),
-            258, 146, 13, TEXT);
+        fittedText(c, caps(route), 258, 154, 13, 191, TEXT);
         int rms = (int) owner.readout[Pattern.DISPLAY_RMS], peak = (int) owner.readout[Pattern.DISPLAY_PEAK];
-        text(c, "PEAK " + dbFs(peak), 454, 136, 12, DIM);
-        text(c, "RMS  " + dbFs(rms), 454, 153, 12, DIM);
+        text(c, "PEAK " + dbFs(peak), 460, 143, 12, DIM);
+        text(c, "RMS  " + dbFs(rms), 460, 163, 12, DIM);
         if (mixView == 1) { drawSends(c, p); return; }
         if (mixView == 2) { drawEffects(c, p); return; }
         for (int g = 0; g < Pattern.GROUPS; ++g) {
@@ -798,11 +1132,9 @@ final class TrkrView extends View {
             boolean active = p.internal(g);
             int color = p.heardInMix(g) ? COLORS[g] : DIM;
             int level = p.level(g), pan = p.pan(g);
-            fill(c, x, 172, MIX_WIDTH, 285, PANEL);
-            if (owner.group == g) fill(c, x, 172, MIX_WIDTH, 2, COLORS[g]);
-            centered(c, Pattern.PADS[g] + "  " + Pattern.MODELS[p.group(g, 0)], x, 194, MIX_WIDTH, 15, color);
-            centered(c, active ? "LEVEL " + level : "MIDI ONLY", x, 217, MIX_WIDTH, 14, color);
-            fill(c, x + 52, LEVEL_TOP, 28, LEVEL_BOTTOM - LEVEL_TOP, BACK);
+            mixerHeading(c, p, g, color);
+            centered(c, active ? "LEVEL " + level : "MIDI ONLY", x, 226, MIX_WIDTH, 14, color);
+            fill(c, x + 52, LEVEL_TOP, 28, LEVEL_BOTTOM - LEVEL_TOP, DECK_PLOT_BG);
             if (active) {
                 int y = LEVEL_BOTTOM - Math.round(level * (LEVEL_BOTTOM - LEVEL_TOP) / 100f);
                 fill(c, x + 52, y, 28, LEVEL_BOTTOM - y, p.heardInMix(g) ? pathShade(g, true) : LINE);
@@ -812,19 +1144,21 @@ final class TrkrView extends View {
             centered(c, "PAN " + balance, x, 348, MIX_WIDTH, 14, color);
             fill(c, x + 16, 369, 100, 3, LINE);
             fill(c, x + 65, 365, 2, 11, DIM);
-            if (active) fill(c, x + 62 + pan / 2f, 360, 8, 21, color);
+            if (active) mixBar(c, x + 16, 369, 100, (pan + 100) / 200f, color);
             text(c, "L", x + 13, 402, 12, DIM);
             text(c, "R", x + 111, 402, 12, DIM);
             if (active) {
-                button(c, "MUTE", x + 4, MIX_BUTTON_TOP, 60, MIX_BUTTON_HEIGHT, p.muted(g));
-                button(c, "SOLO", x + 68, MIX_BUTTON_TOP, 60, MIX_BUTTON_HEIGHT, p.soloed(g));
+                deckAction(c, "Mute", x, MIX_BUTTON_TOP, 63, ROW_HEIGHT, p.muted(g), TEXT);
+                deckAction(c, "Solo", x + 69, MIX_BUTTON_TOP, 63, ROW_HEIGHT, p.soloed(g), TEXT);
             }
         }
     }
 
-    private void mixTabs(Canvas c, String[] names, int selected, int y, int height) {
-        for (int i = 0; i < names.length; ++i)
-            button(c, names[i], 24 + i * 196, y, 175, height, selected == i);
+    private void mixerHeading(Canvas c, Pattern p, int g, int ink) {
+        int x = DECK_LEFT + g * MIX_STRIDE;
+        fill(c, x, MIX_STRIP_TOP, MIX_WIDTH, owner.group == g ? 2 : 1, owner.group == g ? COLORS[g] : LINE);
+        fittedText(c, Pattern.PADS[g] + "  " + Pattern.MODELS[p.group(g, 0)], x + 4, MIX_STRIP_TOP + 24,
+            15, MIX_WIDTH - 8, ink);
     }
 
     private void drawSends(Canvas c, Pattern pattern) {
@@ -832,9 +1166,7 @@ final class TrkrView extends View {
             int x = 24 + g * MIX_STRIDE;
             boolean enabled = pattern.internal(g);
             int color = pattern.heardInMix(g) ? COLORS[g] : DIM;
-            fill(c, x, 172, MIX_WIDTH, 285, PANEL);
-            if (owner.group == g) fill(c, x, 172, MIX_WIDTH, 2, COLORS[g]);
-            centered(c, Pattern.PADS[g] + "  " + Pattern.MODELS[pattern.group(g, 0)], x, 196, MIX_WIDTH, 15, color);
+            mixerHeading(c, pattern, g, color);
             if (!enabled) {
                 centered(c, "MIDI ONLY", x, 239, MIX_WIDTH, 14, DIM);
                 continue;
@@ -842,7 +1174,7 @@ final class TrkrView extends View {
             for (int bus = 0; bus < MixEffects.BUSSES; ++bus) {
                 int y = SEND_TOP + bus * SEND_STRIDE;
                 int value = pattern.send(g, bus);
-                box(c, x + 8, y, 116, SEND_HEIGHT, LINE, 1);
+                fill(c, x, y, MIX_WIDTH, 1, LINE);
                 centered(c, MixEffects.SEND_LABELS[bus] + "  " + value + "%", x, y + 22, MIX_WIDTH, 15, color);
                 mixBar(c, x + 16, y + 38, 100, value / 100f, color);
             }
@@ -851,20 +1183,19 @@ final class TrkrView extends View {
 
     private void drawEffects(Canvas c, Pattern pattern) {
         for (int i = 0; i < MixEffects.NAMES.length; ++i)
-            button(c, MixEffects.NAMES[i], 24 + i * MIX_STRIDE, 172, MIX_WIDTH, 46, effectBus == i);
+            deckTab(c, MixEffects.NAMES[i], DECK_LEFT + i * MIX_STRIDE, MIX_WIDTH, 211, MIX_STRIP_TOP + MIX_STRIP_HEIGHT, effectBus == i);
         int[] fields = MixEffects.CONTROLS[effectBus];
         for (int i = 0; i < fields.length; ++i) {
             int field = fields[i], value = pattern.effect(field);
             int x = 24 + (i % 3) * 196, y = EFFECT_TOP + (i / 3) * EFFECT_STRIDE;
-            fill(c, x, y, 175, EFFECT_HEIGHT, PANEL);
-            box(c, x, y, 175, EFFECT_HEIGHT, LINE, 1);
-            text(c, MixEffects.LABELS[field], x + 13, y + 22, 14, DIM);
+            fill(c, x, y, 175, 1, LINE);
+            text(c, MixEffects.LABELS[field], x + 13, y + 17, 14, DIM);
             boolean enabled = effectEnabled(pattern, field);
             int ink = field == MixEffects.DUCK_KEY && value > 0 ? COLORS[value - 1] : TEXT;
-            text(c, enabled ? MixEffects.label(field, value) : "—", x + 13, y + 47, 20, enabled ? ink : DIM);
-            if (MixEffects.cycles(field)) text(c, "›", x + 146, y + 47, 20, HIT);
+            text(c, enabled ? MixEffects.label(field, value) : "—", x + 13, y + 40, 20, enabled ? ink : DIM);
+            if (MixEffects.cycles(field)) text(c, "›", x + 146, y + 40, 20, HIT);
             else if (enabled) {
-                mixBar(c, x + 13, y + 58, 149, MixEffects.sliderPosition(field, value), HIT);
+                mixBar(c, x + 13, y + 54, 149, MixEffects.sliderPosition(field, value), HIT);
             }
         }
         if (effectBus == MixEffects.PRIORITY) {
@@ -879,9 +1210,7 @@ final class TrkrView extends View {
     }
 
     private void mixBar(Canvas c, int x, int y, int width, float amount, int color) {
-        fill(c, x, y, width, 3, LINE);
-        fill(c, x, y, width * amount, 3, color);
-        fill(c, x + width * amount - 2, y - 3, 4, 9, color);
+        slider(c, x, y + 1, width, amount, 0, color);
     }
 
     private static int mixTabAt(float x) {
@@ -908,9 +1237,9 @@ final class TrkrView extends View {
     }
 
     private void tapMixer(float x, float y) {
-        if (y >= 66 && y < 114) {
-            int tab = mixTabAt(x);
-            if (tab >= 0) { mixView = tab; invalidate(); }
+        if (y >= TAB_BOTTOM && y < DECK_HEAD_BOTTOM) {
+            mixView = columnAt(x, MIX_VIEWS.length);
+            invalidate();
             return;
         }
         if (x < 24 + OUTPUT_WIDTH && y >= OUTPUT_Y && y < OUTPUT_Y + OUTPUT_HEIGHT) {
@@ -918,7 +1247,7 @@ final class TrkrView extends View {
             return;
         }
         if (mixView == 2) {
-            if (y >= 172 && y < 218) {
+            if (y >= MIX_STRIP_TOP && y < MIX_STRIP_TOP + MIX_STRIP_HEIGHT) {
                 int tab = mixerStripAt(x);
                 if (tab >= 0) { effectBus = tab; invalidate(); }
             } else {
@@ -934,16 +1263,15 @@ final class TrkrView extends View {
             return;
         }
         int strip = mixerStripAt(x);
-        if (strip >= 0 && y >= 172 && y < 210) {
+        if (strip >= 0 && y >= MIX_STRIP_TOP && y < (mixView == 1 ? SEND_TOP : LEVEL_TOP - 3)) {
             owner.group = strip;
             owner.invalidateControls();
             return;
         }
-        if (mixView != 0 || y < MIX_BUTTON_TOP || y >= MIX_BUTTON_TOP + MIX_BUTTON_HEIGHT) return;
+        if (mixView != 0 || !rowAt(y, MIX_BUTTON_TOP)) return;
         if (strip < 0 || !owner.pattern.internal(strip)) return;
         float local = x - 24 - strip * MIX_STRIDE;
-        if (local >= 4 && local < 64) owner.toggleMixerButton(strip, false);
-        else if (local >= 68 && local < 128) owner.toggleMixerButton(strip, true);
+        owner.toggleMixerButton(strip, local >= MIX_WIDTH / 2);
     }
 
     private boolean touchMixer(MotionEvent event) {
@@ -970,7 +1298,7 @@ final class TrkrView extends View {
                         mixControl = MIX_SEND;
                         mixTarget = bus;
                     } else {
-                        if ((y < LEVEL_TOP - 10 || y >= LEVEL_BOTTOM + 13) && (y < PAN_TOP || y >= PAN_BOTTOM))
+                        if ((y < LEVEL_TOP - 3 || y >= LEVEL_BOTTOM + 13) && (y < PAN_TOP || y >= PAN_BOTTOM))
                             return false;
                         mixControl = y >= PAN_TOP ? MIX_PAN : MIX_LEVEL;
                     }
@@ -1043,163 +1371,225 @@ final class TrkrView extends View {
         cancelCellHold();
         finishMix();
         finishEnvelope();
+        finishTempo();
         super.onDetachedFromWindow();
     }
 
-    private void drawRhythm(Canvas c) {
-        Pattern p = owner.pattern;
-        int g = owner.group, cell = owner.cell;
-        text(c, p.role(0, g) + "  " + coordinate(cell), 24, 146, 22, COLORS[g]);
-        text(c, p.rhythmHits(g) + " / " + p.rhythmSize(g) + " HITS", 393, 145, 15, DIM);
-        boolean hit = p.gate(cell);
-        String value = !hit && p.group(g, 4) != 2 ? p.valueLabel(0, cell, g) + "  REST" : p.label(0, cell, g);
-        text(c, value, 24, 196, 23, hit ? TEXT : DIM);
-        button(c, "MODE " + Pattern.MODES[p.group(g, 4)], 220, 163, 175, 50, false);
-        button(c, "LOCK CELL", 416, 163, 175, 50, p.locked(0, cell));
-        button(c, "RANDOM", 24, 228, 175, 50, false);
-        button(c, "EUCLID", 220, 228, 175, 50, false);
-        button(c, "SCOPE " + (p.pathScope ? "PATH" : "TABLE"), 416, 228, 175, 50, false);
-        button(c, "DENS " + p.density + "%", 24, 292, 175, 50, false);
-        button(c, "BIAS " + p.bias + "%", 220, 292, 175, 50, false);
-        button(c, "PULSES " + Math.min(p.rhythmPulses, p.rhythmSize(g)), 416, 292, 175, 50, false);
-        button(c, "SPREADSHEET", 220, 358, 175, 50, false);
-        button(c, p.slices(g) ? "SET SLICE" : "PITCH FILL", 416, 358, 175, 50, false);
-        if (p.slices(g)) {
-            int slice = p.slice(g, cell);
-            text(c, Pattern.sliceLabel(slice) + (slice >= owner.sliceCount(g) ? "  ·  OUT OF MAP" : ""),
-                24, 392, 18, slice >= owner.sliceCount(g) ? DIM : COLORS[g]);
-        }
-        text(c, TABLE_CONTROLS, 24, 448, 13, DIM);
+    private String editEngineName(Pattern p, int g, int model) {
+        if (model >= VoicePatch.SYNTHS) return Pattern.MODELS[model];
+        return VoicePatch.SYNTH_NAMES[p.synth(g)] + "  ·  " + Pattern.MODELS[model];
     }
 
     private void drawEnvelope(Canvas c, Pattern p, int g) {
         int model = p.group(g, 0);
         int mode = owner.envelopeMode();
         boolean filter = mode == 1;
-        int start = filter ? VoicePatch.F_ATTACK : VoicePatch.ATTACK;
-        button(c, "AMP ADSR", 24, 130, 105, 42, mode == 0);
-        button(c, "FILTER ADSR", 136, 130, 112, 42, filter);
-        if (Pattern.hasEngineControls(model))
-            button(c, model < VoicePatch.SYNTHS ? "HIT" : Pattern.MODELS[model], 255, 130, 112, 42, mode == 2);
-        button(c, "GLITCH", 374, 130, 103, 42, mode == 3);
-        button(c, owner.editingLocks() ? "PLAY CELL" : "AUDITION", 484, 130, 107, 42, false);
+        int[] fields = owner.envelopeFields();
+        int focus = Math.min(owner.envelopeFocus, fields.length - 1);
+        drawDeckHead(c, g, editEngineName(p, g, model));
+        fill(c, DECK_LEFT, EDIT_MODE_BOTTOM - 1, DECK_WIDTH, 1, LINE);
+        drawEditModes(c, p, g, model, mode);
         if (mode >= 2) {
-            drawEngineControls(c, p, g, model);
-            drawEnvelopeHelp(c);
+            drawEngineControls(c, p, g, model, fields, focus);
+            drawEditFooter(c);
             return;
         }
-        int display = Pattern.DISPLAY_FILTER + g * Pattern.DISPLAY_FILTER_WORDS;
-        long live = filter && !owner.song.active() ? owner.readout[display] : 0;
+        int display = Pattern.envelopeDisplay(g, filter);
+        long live = !owner.song.active() ? owner.readout[display] : 0;
         boolean editing = owner.editingLocks();
         int playedCell = (int) (live >>> 32 & 0xffff) - 1;
         if (envelopePointer >= 0 || owner.envelopeEditing || (editing && playedCell != owner.cell)) live = 0;
         int lockedFields = editing ? 0 : (int) (live >>> 48);
         for (int i = 0; i < (filter ? FILTER_TRACE_FIELDS.length : 5); ++i) {
-            int field = filter ? FILTER_TRACE_FIELDS[i] : i == 4 ? VoicePatch.GATE : start + i;
+            int field = filter ? FILTER_TRACE_FIELDS[i] : fields[i];
             baseEnvelope[i] = p.voice(g, model, field);
             cellEnvelope[i] = live != 0 && !editing
                 ? (short) (owner.readout[display + 1 + i / 4] >>> (16 * (i % 4)))
                 : owner.envelopeValue(field);
         }
         drawAdsrCurves(c, g, filter, editing && p.locksBypassed(), live);
-        String[] stages = {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"};
-        for (int stage = 0; stage < stages.length; ++stage) {
-            int left = 24 + stage * 145;
-            text(c, stages[stage], left, 296, 13, DIM);
-            envelopeBox(c, start + stage, "", left, 308, 137, 50, stage, liveLock(lockedFields, stage));
+        String[] labels = filter ? FILTER_LABELS : AMP_LABELS;
+        for (int i = 0; i < fields.length; ++i) {
+            // Gate is part of the shared Filter trace, but edited on the Amp page.
+            int traceIndex = !filter || i < 4 ? i : i < 6 ? i + 1
+                : fields[i] == VoicePatch.PEAK_CUTOFF ? 8 : 7;
+            int locked = (lockedFields & (1 << traceIndex)) != 0
+                ? (short) (owner.readout[display + 1 + traceIndex / 4] >>> (16 * (traceIndex % 4))) : Pattern.NO_LOCK;
+            drawEditField(c, fields[i], labels[i], i, i == focus, locked);
         }
-        if (filter) {
-            envelopeBox(c, VoicePatch.CUTOFF, "CUT ", 24, 397, 175, 51, 4, liveLock(lockedFields, 5));
-            envelopeBox(c, VoicePatch.RESONANCE, "RES ", 220, 397, 175, 51, 5, liveLock(lockedFields, 6));
-            envelopeBox(c, VoicePatch.AMOUNT, "ENV ", 416, 397, 175, 51, 6, liveLock(lockedFields, 7));
-        } else {
-            envelopeBox(c, VoicePatch.GATE, "GATE ", 24, 397, 175, 51, 4);
-            envelopeBox(c, VoicePatch.TUNE, "TUNE ", 220, 397, 175, 51, 5);
-            text(c, Pattern.MODELS[model], 430, 426, 17, COLORS[g]);
-        }
-        drawEnvelopeHelp(c);
+        drawEditFooter(c);
     }
 
-    private void drawEngineControls(Canvas c, Pattern p, int g, int model) {
+    private void drawEditModes(Canvas c, Pattern p, int g, int model, int mode) {
+        int col = DECK_WIDTH / 4;
+        deckTab(c, "Amp ADSR", DECK_LEFT, col, 157, EDIT_MODE_BOTTOM, mode == 0);
+        deckTab(c, "Filter ADSR", DECK_LEFT + col, col, 157, EDIT_MODE_BOTTOM, mode == 1);
+        if (Pattern.hasEngineControls(model)) {
+            int synth = p.synth(g);
+            String engine = model >= VoicePatch.SYNTHS ? Pattern.MODELS[model]
+                : VoicePatch.fullTone(synth) == null ? "Hit" : VoicePatch.SYNTH_NAMES[synth];
+            deckTab(c, engine, DECK_LEFT + 2 * col, col, 157, EDIT_MODE_BOTTOM, mode == 2);
+        }
+        if (owner.canEditGlitch())
+            deckTab(c, "Glitch", DECK_LEFT + 3 * col, col, 157, EDIT_MODE_BOTTOM, mode == 3);
+    }
+
+    private void drawEngineControls(Canvas c, Pattern p, int g, int model, int[] fields, int focus) {
         int synth = p.synth(g);
         boolean glitch = owner.envelopeMode() == 3, phrase = model >= Pattern.CUT_MODEL;
-        String[] labels = glitch ? VoicePatch.GLITCH_LABELS
+        TonePages tone = owner.activeTonePages();
+        String[] labels = tone != null ? null : glitch ? VoicePatch.GLITCH_LABELS
             : phrase ? VoicePatch.PHRASE_LABELS[model - Pattern.CUT_MODEL] : VoicePatch.HIT_LABELS[synth];
-        String title = glitch ? "GLITCH" : phrase ? Pattern.MODELS[model]
-            : VoicePatch.SYNTH_NAMES[synth] + "  ·  " + Pattern.MODELS[model];
-        text(c, title, 24, 211, 23, COLORS[g]);
-        if (glitch) text(c, "FX PLANE  ·  GLT", 415, 211, 13, DIM);
-        int[] fields = owner.envelopeFields();
+        int mapField = SamplePatch.regionSourceField(model);
+        boolean mapPage = mapField >= 0 && fields[0] == mapField;
+        if (glitch) text(c, "CELL FX  ·  GLT", DECK_LEFT, 219, 17, DIM);
+        if (tone != null) {
+            TonePages.Selection selection = owner.activeEngineSelection();
+            int page = owner.enginePage(), position = selection.position(page);
+            centered(c, "‹", DECK_LEFT, 220, EDIT_PAGE_ARROW, 28, position > 0 ? HIT : DIM);
+            centered(c, "›", DECK_RIGHT - EDIT_PAGE_ARROW, 220, EDIT_PAGE_ARROW, 28,
+                position + 1 < selection.count() ? HIT : DIM);
+            String pageName = selection.name(page);
+            text(c, pageName, DECK_LEFT + EDIT_PAGE_ARROW + 8, 220, 19, TEXT);
+            if (mapPage) fittedText(c, owner.regionMapStatus(g, mapField), 196, 220, 15, 288, COLORS[g]);
+            text(c, (position + 1) + " / " + selection.count(), DECK_RIGHT - EDIT_PAGE_ARROW - 66, 220, 13, DIM);
+        }
+        if (noiseBankPage()) drawNoiseBank(c, p, g);
         for (int i = 0; i < fields.length; ++i) {
-            int x = 24 + (i % 4) * 145, y = i < 4 ? 246 : 350;
-            int field = fields[i];
-            text(c, labels[i], x, y, 13, DIM);
-            envelopeBox(c, field, "", x, y + 12, 137, 54, i);
+            String label = tone == null ? labels[i] : VoicePatch.enginePageLabel(tone, model, fields[i]);
+            if (fields[i] == SamplePatch.SLICE_COUNT && p.voice(g, model, SamplePatch.SLICE_MAP) >= 2)
+                label = "Fallback";
+            drawEditField(c, fields[i], label, i, i == focus, Pattern.NO_LOCK);
+        }
+        if (mapPage && owner.envelopeValue(mapField) == SamplePatch.MAP_WAV_CUES)
+            deckField(c, "Cue markers", Integer.toString(owner.embeddedCueCount(g)),
+                editFieldX(fields.length), editFieldY(fields.length), EDIT_FIELD_WIDTH, 54, COLORS[g]);
+        if (mapPage && owner.envelopeValue(mapField) == SamplePatch.MAP_TRANSIENTS) {
+            deckField(c, "Regions", owner.transientRegionCount(g, model, owner::envelopeValue),
+                editFieldX(fields.length), editFieldY(fields.length), EDIT_FIELD_WIDTH, 54, COLORS[g]);
+            if (!owner.editingLocks()) {
+                int index = fields.length + 1;
+                deckAction(c, "Sensitivity " + owner.transientSensitivity(g) + "%", editFieldX(index),
+                    editFieldY(index), EDIT_FIELD_WIDTH, 54, false, TEXT);
+            }
         }
     }
 
-    private int liveLock(int mask, int index) {
-        return (mask & (1 << index)) == 0 ? Pattern.NO_LOCK : cellEnvelope[index];
+    private boolean canTuneTransients(int[] fields) {
+        int map = SamplePatch.regionSourceField(owner.pattern.group(owner.group, 0));
+        return !owner.editingLocks() && map >= 0 && fields[0] == map
+            && owner.envelopeValue(map) == SamplePatch.MAP_TRANSIENTS;
     }
 
-    private void envelopeBox(Canvas c, int field, String prefix, int x, int y, int w, int h, int index) {
-        envelopeBox(c, field, prefix, x, y, w, h, index, Pattern.NO_LOCK);
+    private boolean noiseBankPage() {
+        return owner.activeTonePages() == FullNoisePatch.DEFINITION && owner.enginePage() == 1;
     }
 
-    private void envelopeBox(Canvas c, int field, String prefix, int x, int y, int w, int h, int index, int liveLock) {
+    private void drawNoiseBank(Canvas c, Pattern pattern, int group) {
+        boolean bypassed = owner.editingLocks() && pattern.locksBypassed();
+        int count = bypassed ? pattern.voice(group, VoicePatch.FULL_NOISE_MODEL, FullNoisePatch.COUNT_BANDS)
+            : owner.envelopeValue(FullNoisePatch.COUNT_BANDS);
+        text(c, VoicePatch.display(FullNoisePatch.COUNT_BANDS, count) + " active bands", DECK_LEFT + 8, 251, 13, DIM);
+        fill(c, DECK_LEFT, 258, DECK_WIDTH, 43, DECK_PLOT_BG);
+        fill(c, DECK_LEFT + 8, 279, DECK_WIDTH - 16, 1, LINE);
+        for (int band = 0; band < 32; ++band) {
+            int field = FullNoisePatch.LEVELS + band;
+            int level = bypassed ? pattern.voice(group, VoicePatch.FULL_NOISE_MODEL, field) : owner.envelopeValue(field);
+            int amount = Math.max(0, Math.min(10, count - band * 10));
+            float height = 16f * Math.abs(level) / 100f * amount / 10f;
+            float x = DECK_LEFT + 10 + band * 17.1f;
+            int color = height > 0 ? COLORS[group] : LINE;
+            fill(c, x, level >= 0 ? 279 - height : 279, 12, Math.max(2, height), color);
+        }
+    }
+
+    private static int editFieldX(int index) { return DECK_LEFT + index % 4 * EDIT_FIELD_STRIDE; }
+
+    private int editFieldY(int index) {
+        return editFieldHeight() == 74 ? 306 + index / 4 * 77 : 245 + index / 4 * 107;
+    }
+
+    private int editFieldHeight() { return owner.envelopeMode() < 2 || noiseBankPage() ? 74 : 104; }
+
+    private int editTrackY(int index) { return editFieldY(index) + editFieldHeight() - 16; }
+
+    private static float editHandleX(int index, int field, int value) {
+        return editFieldX(index) + EDIT_TRACK_INSET +
+            (float) VoicePatch.sliderPosition(field, value) * (EDIT_FIELD_WIDTH - 2 * EDIT_TRACK_INSET);
+    }
+
+    private void drawEditField(Canvas c, int field, String label, int index, boolean focused, int liveLock) {
         Pattern pattern = owner.pattern;
         int g = owner.group;
         int base = pattern.voice(g, pattern.group(g, 0), field);
-        int locked = owner.editingLocks() ? pattern.voiceLock(g, owner.cell, field) : liveLock;
-        boolean focused = index == Math.min(owner.envelopeFocus, owner.envelopeFields().length - 1);
-        boolean adjusting = focused && owner.envelopeEditing;
-        if (locked == Pattern.NO_LOCK) {
-            button(c, prefix + VoicePatch.display(field, base), x, y, w, h, adjusting);
-            if (focused && !adjusting) box(c, x, y, w, h, HIT, 1.5f);
-            return;
+        if (field >= FullNoisePatch.RATIOS && field < FullNoisePatch.LEVELS)
+            base = FullNoisePatch.resolved(field, base, pattern.voice(g, VoicePatch.FULL_NOISE_MODEL, FullNoisePatch.STYLE));
+        boolean editing = owner.editingLocks(), bypassed = editing && pattern.locksBypassed();
+        int locked = editing ? pattern.voiceLock(g, owner.cell, field) : liveLock;
+        boolean hasLock = locked != Pattern.NO_LOCK;
+        int value = bypassed ? base : hasLock ? locked : editing ? owner.envelopeValue(field) : base;
+        int x = editFieldX(index), y = editFieldY(index), track = editTrackY(index), height = editFieldHeight();
+        boolean adjusting = focused && (owner.envelopeEditing || envelopePointer >= 0);
+        int valueColor = hasLock && !bypassed ? COLORS[g] : TEXT;
+        int accent = focused ? HIT : hasLock && !bypassed ? COLORS[g] : DIM;
+        if (focused) fill(c, x, y, EDIT_FIELD_WIDTH, height, PANEL);
+        fill(c, x, y, EDIT_FIELD_WIDTH, focused ? 2 : 1, focused ? HIT : LINE);
+        if (adjusting) fill(c, x, y, 3, height, HIT);
+        text(c, caps(label), x + 8, y + 16, 14, DIM);
+        boolean choice = VoicePatch.choices(field).length > 0;
+        String formatted = caps(VoicePatch.display(field, value));
+        editValue(c, formatted, x + 8, y + (hasLock ? 35 : 42), choice ? 118 : 126, valueColor);
+        if (hasLock) {
+            String reference = (bypassed ? "Lock " : "Base ") + VoicePatch.display(field, bypassed ? locked : base);
+            text(c, reference, x + 8, y + 48, 12, DIM);
         }
-        boolean bypassed = owner.editingLocks() && pattern.locksBypassed();
-        int primary = bypassed ? base : locked;
-        String reference = bypassed ? "LOCK " + VoicePatch.display(field, locked)
-            : "BASE " + VoicePatch.display(field, base);
-        fill(c, x, y, w, h, adjusting ? HIT : PANEL);
-        if (!adjusting) box(c, x, y, w, h, focused ? HIT : bypassed ? LINE : COLORS[g], focused ? 1.5f : 1);
-        centered(c, prefix + VoicePatch.display(field, primary), x, y + 21, w, 17,
-            adjusting ? BACK : bypassed ? TEXT : COLORS[g]);
-        centered(c, reference, x, y + 38, w, 12, adjusting ? BACK : DIM);
+        if (choice) {
+            text(c, "▾", x + EDIT_FIELD_WIDTH - 18, y + 42, 15, accent);
+        } else {
+            int start = x + EDIT_TRACK_INSET, end = x + EDIT_FIELD_WIDTH - EDIT_TRACK_INSET;
+            float origin = VoicePatch.min(field) < 0 ? (float) VoicePatch.sliderPosition(field, 0) : 0;
+            slider(c, start, track, end - start, (float) VoicePatch.sliderPosition(field, value), origin, accent);
+            if (hasLock && bypassed) {
+                float ghost = editHandleX(index, field, locked);
+                box(c, ghost - 2.5f, track - 8, 5, 17, COLORS[g], 1);
+            }
+        }
     }
 
-    private void drawEnvelopeHelp(Canvas c) {
+    private void editValue(Canvas c, String value, int x, int y, int maxWidth, int color) {
+        paint.setTextSize(19);
+        float width = paint.measureText(value);
+        text(c, value, x, y, width > maxWidth ? 19 * maxWidth / width : 19, color);
+    }
+
+    private void drawEditFooter(Canvas c) {
         if (owner.editingLocks()) {
             int field = owner.focusedEnvelopeField();
-            text(c, "LOCK " + Pattern.PADS[owner.group] + " " + coordinate(owner.cell)
-                + "  ·  " + VoicePatch.LOCK_LABELS[field], 24, 467, 13, COLORS[owner.group]);
-            if (owner.canUndoLock()) button(c, "UNDO", 282, 451, 91, 21, false);
-            button(c, owner.pattern.locksBypassed() ? "RESTORE" : "BYPASS", 381, 451, 102, 21,
-                owner.pattern.locksBypassed());
-            button(c, "CLEAR", 491, 451, 100, 21, false);
-            return;
+            text(c, "LOCK " + Pattern.PADS[owner.group] + " " + coordinate(owner.cell) + "  ·  "
+                + VoicePatch.lockLabel(field), DECK_LEFT, 471, 12, COLORS[owner.group]);
+        } else {
+            text(c, owner.envelopeEditing ? "D-pad adjust  ·  Select done" : "D-pad focus  ·  Select adjust",
+                DECK_LEFT, 471, 12, DIM);
         }
-        text(c, owner.envelopeEditing ? "D-PAD ADJUST  ·  SELECT DONE" : "DRAG VALUE  ·  SELECT EDIT", 24, 468, 12, DIM);
-        if (owner.envelopeMode() != 3) button(c, "SAVE PRESET", 326, 451, 157, 21, false);
-        button(c, "RESET", 491, 451, 100, 21, false);
+        drawPatternTransport(c, true);
+        footer(c, FOOT_AUDITION, "Audition", false);
+        if (owner.editingLocks()) {
+            footer(c, FOOT_LEFT, "Undo", false, owner.canUndoLock() ? TEXT : DIM);
+            footer(c, FOOT_MIDDLE, owner.pattern.locksBypassed() ? "Restore" : "Bypass", false);
+            footer(c, FOOT_RIGHT, "Clear", false);
+        } else {
+            footer(c, FOOT_LEFT, "Reset", false);
+            if (owner.envelopeMode() != 3) footer(c, FOOT_RIGHT, "Save", false);
+        }
     }
 
     private int envelopeIndexAt(float x, float y) {
-        if (x < 24 || x >= 591) return -1;
-        int col = (int) (x - 24) / 145;
-        boolean inside = (x - 24) % 145 < 137;
-        int mode = owner.envelopeMode();
-        if (mode >= 2) {
-            if (inside && y >= 258 && y < 312 && col < owner.envelopeFields().length) return col;
-            if (inside && y >= 362 && y < 416 && 4 + col < owner.envelopeFields().length) return 4 + col;
-        } else {
-            if (inside && y >= 308 && y < 358) return col;
-            if (y >= 397 && y < 448) {
-                if (x < 199) return 4;
-                if (x >= 220 && x < 395) return 5;
-                if (mode == 1 && x >= 416) return 6;
-            }
+        if (x < DECK_LEFT || x >= DECK_RIGHT) return -1;
+        int col = (int) (x - DECK_LEFT) / EDIT_FIELD_STRIDE;
+        for (int row = 0; row < 2; ++row) {
+            int index = row * 4 + col;
+            int top = editFieldY(index);
+            if (y >= top && y < top + editFieldHeight() && index < owner.envelopeFields().length) return index;
         }
         return -1;
     }
@@ -1208,7 +1598,8 @@ final class TrkrView extends View {
         int action = e.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             if (owner.page != TrkrActivity.EDIT) return false;
-            int index = envelopeIndexAt((e.getX() - x0) / scale, (e.getY() - y0) / scale);
+            float x = (e.getX() - x0) / scale, y = (e.getY() - y0) / scale;
+            int index = envelopeIndexAt(x, y);
             if (index < 0) return false;
             owner.envelopeFocus = index;
             owner.envelopeEditing = false;
@@ -1220,25 +1611,54 @@ final class TrkrView extends View {
             dragCell = owner.cell;
             dragLock = owner.editingLocks();
             dragInitial = owner.envelopeValue(dragField);
+            dragIndex = index;
+            dragTrack = VoicePatch.choices(dragField).length == 0 && Math.abs(y - editTrackY(index)) <= 14;
+            float offset = x - editHandleX(index, dragField, dragInitial);
+            dragThumb = dragTrack && Math.abs(offset) <= 12;
+            dragThumbOffset = dragThumb ? offset : 0;
             paramX = e.getX();
             paramY = e.getY();
             invalidate();
             return true;
         }
         if (envelopePointer < 0) return false;
-        if (action == MotionEvent.ACTION_CANCEL || dragPattern != owner.pattern || dragLock != owner.editingLocks()) {
+        if (action == MotionEvent.ACTION_CANCEL || dragPattern != owner.pattern || owner.page != TrkrActivity.EDIT
+                || dragGroup != owner.group || dragModel != owner.pattern.group(dragGroup, 0)
+                || dragLock != owner.editingLocks() || (dragLock && dragCell != owner.cell)
+                || owner.focusedEnvelopeField() != dragField) {
             finishEnvelope();
             return true;
         }
         int pointer = e.findPointerIndex(envelopePointer);
-        if (pointer < 0) return true;
+        if (pointer < 0) {
+            finishEnvelope();
+            return true;
+        }
         boolean released = action == MotionEvent.ACTION_UP
             || (action == MotionEvent.ACTION_POINTER_UP && pointer == e.getActionIndex());
+        String[] choices = VoicePatch.choices(dragField);
+        if (choices.length != 0) {
+            if (released) {
+                int index = envelopeIndexAt((e.getX(pointer) - x0) / scale, (e.getY(pointer) - y0) / scale);
+                if (index >= 0 && owner.envelopeFields()[index] == dragField && dragGroup == owner.group) {
+                    performClick();
+                    showEnvelopeChoices(index, choices);
+                }
+                finishEnvelope();
+            }
+            return true;
+        }
         if (action == MotionEvent.ACTION_MOVE || released) {
             float dx = e.getX(pointer) - paramX, dy = paramY - e.getY(pointer);
             float delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
             float travel = Math.abs(delta) <= 4 * scale ? 0 : delta / (280 * scale);
             int value = VoicePatch.dragValue(dragField, dragInitial, travel);
+            if (dragTrack) {
+                float x = (e.getX(pointer) - x0) / scale - dragThumbOffset;
+                float position = (x - editFieldX(dragIndex) - EDIT_TRACK_INSET)
+                    / (EDIT_FIELD_WIDTH - 2 * EDIT_TRACK_INSET);
+                value = dragThumb && Math.abs(dx) <= 4 * scale ? dragInitial : VoicePatch.sliderValue(dragField, position);
+            }
             if (dragLock) {
                 int existing = dragPattern.voiceLock(dragGroup, dragCell, dragField);
                 if (value != (existing == Pattern.NO_LOCK ? dragInitial : existing)) {
@@ -1248,8 +1668,9 @@ final class TrkrView extends View {
                     }
                     envelopeDirty = true;
                 }
-            } else if (value != dragPattern.voice(dragGroup, dragModel, dragField)) {
-                dragPattern.setVoice(dragGroup, dragModel, dragField, value);
+            } else if (value != owner.envelopeValue(dragField)) {
+                dragPattern.editVoice(dragGroup, dragModel, dragField, value);
+                owner.retainEnvelopeFocus(dragField);
                 owner.audio.change(dragPattern);
                 envelopeDirty = true;
                 invalidate();
@@ -1257,6 +1678,27 @@ final class TrkrView extends View {
         }
         if (released) finishEnvelope();
         return true;
+    }
+
+    private void showEnvelopeChoices(int index, String[] choices) {
+        Pattern pattern = dragPattern;
+        int group = dragGroup, model = dragModel, address = dragCell, field = dragField, initial = dragInitial;
+        boolean lock = dragLock;
+        int min = VoicePatch.min(field);
+        showFieldChoices(editFieldX(index), editFieldY(index), editFieldHeight(), choices, initial - min, position -> {
+            if (owner.pattern != pattern || owner.group != group || owner.page != TrkrActivity.EDIT
+                    || pattern.group(group, 0) != model || owner.editingLocks() != lock
+                    || (lock && owner.cell != address) || owner.focusedEnvelopeField() != field) return;
+            int value = min + position;
+            if (value == initial && field != FullTablePatch.MODEL) return;
+            if (lock) {
+                if (owner.writeVoiceLock(group, address, field, value, true)) owner.saveWorkspace();
+            } else {
+                pattern.editVoice(group, model, field, value);
+                owner.retainEnvelopeFocus(field);
+                owner.edited();
+            }
+        });
     }
 
     private void finishEnvelope() {
@@ -1275,87 +1717,34 @@ final class TrkrView extends View {
         // Both traces use the same compressed elapsed-time axis.
         int end = Math.max(baseEnvelope[4] + baseEnvelope[3], cellEnvelope[4] + cellEnvelope[3]);
         float timeScale = 564f / (float) Math.sqrt(end);
-        fill(c, 24, 187, 567, 85, PANEL);
-        fill(c, envelopeX(active[4], timeScale), 209, 1, 58, LINE);
-        text(c, filter ? "FILTER CUTOFF" : "AMP ENVELOPE", 34, 203, 12, DIM);
+        fill(c, DECK_LEFT, EDIT_PLOT_TOP, DECK_WIDTH, 118, DECK_PLOT_BG);
+        for (int i = 0; i <= 4; ++i)
+            fill(c, DECK_LEFT + 1, EDIT_PLOT_BOTTOM - i * EDIT_TRACE_HEIGHT / 4f, 565, 1, LINE);
+        fill(c, envelopeX(active[4], timeScale), EDIT_PLOT_BOTTOM - EDIT_TRACE_HEIGHT, 1, EDIT_TRACE_HEIGHT, DIM);
+        text(c, filter ? "FILTER CUTOFF" : "AMPLITUDE", DECK_LEFT + 8, 199, 13, DIM);
+        text(c, end + " ms", DECK_RIGHT - 82, 300, 11, DIM);
         float range = filter ? logOctaves(Math.max(40, .43f * owner.audio.sampleRate())) : 1f;
         if (compare) {
-            drawAdsrTrace(c, reference, timeScale, DIM, true, filter, range);
-            text(c, bypassed ? "BASE" : "LOCK", 406, 203, 12, COLORS[group]);
-            text(c, bypassed ? "LOCK BYPASSED" : "BASE REFERENCE", 466, 203, 12, DIM);
+            drawAdsrTrace(c, reference, timeScale, DIM, true, filter, range, EDIT_PLOT_BOTTOM, EDIT_TRACE_HEIGHT);
+            text(c, bypassed ? "Lock bypassed" : "Base reference", 455, 199, 13, DIM);
         }
-        drawAdsrTrace(c, active, timeScale, COLORS[group], false, filter, range);
+        drawAdsrTrace(c, active, timeScale, COLORS[group], false, filter, range, EDIT_PLOT_BOTTOM, EDIT_TRACE_HEIGHT);
         if (live != 0) {
             int age = (int) (live & 0xffff) - 1;
-            int hz = (int) (live >>> 16 & 0xffff);
+            int value = (int) (live >>> 16 & 0xffff);
             int playedCell = (int) (live >>> 32 & 0xffff) - 1;
             float x = envelopeX(Math.min(age, end), timeScale);
-            float y = envelopeY(logOctaves(hz) / range);
-            fill(c, x, 209, 1, 58, DIM);
+            float level = filter ? logOctaves(value) / range : value / 10000f;
+            float y = envelopeY(level, EDIT_PLOT_BOTTOM, EDIT_TRACE_HEIGHT);
+            fill(c, x, EDIT_PLOT_BOTTOM - EDIT_TRACE_HEIGHT, 1, EDIT_TRACE_HEIGHT, DIM);
             paint.setColor(HIT);
             c.drawCircle(x, y, 3.5f, paint);
-            text(c, (playedCell >= 0 ? "LIVE " + coordinate(playedCell) : "LIVE") + "  ·  " + hz + " Hz",
-                208, 203, 12, HIT);
-        } else if (filter && active[7] == 0) {
-            text(c, "ENV 0  ·  FLAT", 208, 203, 12, DIM);
+            String valueLabel = filter ? value + " Hz" : Math.round(value / 100f) + " %";
+            text(c, (playedCell >= 0 ? "LIVE " + coordinate(playedCell) : "LIVE") + "  ·  " + valueLabel,
+                208, 199, 12, HIT);
+        } else if (filter && active[7] == 0 && active[8] == 0) {
+            text(c, "Env 0  ·  Flat cutoff", 208, 199, 13, DIM);
         }
-    }
-
-    private static float logOctaves(float hz) {
-        return (float) (Math.log(Math.max(20, hz) / 20f) / Math.log(2.0));
-    }
-
-    private static float envelopeY(float fraction) {
-        return 267 - 52 * Math.max(0f, Math.min(1f, fraction));
-    }
-
-    private void drawAdsrTrace(Canvas c, int[] values, float timeScale, int color, boolean reference, boolean filter, float range) {
-        float base = filter ? logOctaves(values[5]) / range : 0f;
-        float amount = filter ? .04f * values[7] / range : 1f;
-        int attack = values[0], decay = values[1], release = values[3], gate = values[4];
-        float sustain = values[2] / 100f;
-        int attackEnd = Math.min(attack, gate), decayEnd = Math.min(attack + decay, gate);
-        float peak = attack == 0 ? 1 : attackEnd / (float) attack;
-        envelopeTrace.rewind();
-        envelopeTrace.moveTo(25, envelopeY(base));
-        for (int i = 1; i <= 12; ++i) {
-            float fraction = i / 12f;
-            envelopePoint(attackEnd * fraction, base + amount * peak * fraction, timeScale);
-        }
-        if (gate >= attack) {
-            if (decay == 0) {
-                envelopePoint(attackEnd, base + amount * sustain, timeScale);
-            } else {
-                for (int i = 1; i <= 12; ++i) {
-                    float elapsed = (decayEnd - attackEnd) * (i / 12f);
-                    float remaining = 1 - elapsed / decay;
-                    float level = sustain + (1 - sustain) * remaining * remaining;
-                    envelopePoint(attackEnd + elapsed, base + amount * level, timeScale);
-                }
-            }
-        }
-        float remaining = decay == 0 ? 0 : Math.max(0, 1 - (gate - attack) / (float) decay);
-        float tail = gate < attack ? peak : sustain + (1 - sustain) * remaining * remaining;
-        envelopePoint(gate, base + amount * tail, timeScale);
-        for (int i = 1; i <= 12; ++i) {
-            float fraction = i / 12f, decayFraction = 1 - fraction;
-            envelopePoint(gate + release * fraction, base + amount * tail * decayFraction * decayFraction, timeScale);
-        }
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(reference ? 1.5f : 2.4f);
-        paint.setPathEffect(reference ? envelopeDashes : null);
-        paint.setColor(color);
-        c.drawPath(envelopeTrace, paint);
-        paint.setPathEffect(null);
-        paint.setStyle(Paint.Style.FILL);
-    }
-
-    private static float envelopeX(float ms, float timeScale) {
-        return 25 + (float) Math.sqrt(ms) * timeScale;
-    }
-
-    private void envelopePoint(float ms, float level, float timeScale) {
-        envelopeTrace.lineTo(envelopeX(ms, timeScale), envelopeY(level));
     }
 
     private static String crop(String text, int length) {
@@ -1367,10 +1756,11 @@ final class TrkrView extends View {
     }
 
     private int atGrid(float x, float y) {
-        float left = 56, top = 122, width = 880, height = 351;
-        if (x < left || y < top || x >= left + width || y >= top + height) return -1;
+        if (x < UPPER_GRID_X || y < UPPER_GRID_Y
+                || x >= UPPER_GRID_X + UPPER_GRID_W || y >= UPPER_GRID_Y + UPPER_GRID_H) return -1;
         int size = owner.pattern.gridSize();
-        int row = (int) ((y - top) * size / height), column = (int) ((x - left) * size / width);
+        int row = (int) ((y - UPPER_GRID_Y) * size / UPPER_GRID_H);
+        int column = (int) ((x - UPPER_GRID_X) * size / UPPER_GRID_W);
         return row * Pattern.COLS + column;
     }
 
@@ -1437,7 +1827,26 @@ final class TrkrView extends View {
     @Override public boolean performClick() { super.performClick(); return true; }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
-        if (scale <= 0) return true;
+        if (!event.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) return false;
+        if (scale <= 0 || owner.modalEditorOpen()) return true;
+        if (owner.clipboardOpen) {
+            if (upper) {
+                if (touchClipboardGrid(event)) return true;
+            } else {
+                int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    downX = event.getX();
+                    downY = event.getY();
+                } else if (action == MotionEvent.ACTION_UP) {
+                    float dx = event.getX() - downX, dy = event.getY() - downY;
+                    if (dx * dx + dy * dy <= touchSlopSquared) {
+                        performClick();
+                        tapClipboard((event.getX() - x0) / scale, (event.getY() - y0) / scale);
+                    }
+                }
+                return true;
+            }
+        }
         if (upper && owner.song.active()) {
             cancelCellHold();
             count = 0;
@@ -1450,11 +1859,13 @@ final class TrkrView extends View {
             holdConsumed = true;
             invalidate();
         }
-        if (!upper && (touchSoundBrowser(event) || touchEnvelope(event) || touchMixer(event))) return true;
+        if (!upper && (touchTempo(event) || touchSoundBrowser(event) || touchEnvelope(event) || touchMixer(event))) return true;
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) holdConsumed = false;
         if (holdConsumed) return true;
         if (action == MotionEvent.ACTION_DOWN) {
+            downX = event.getX();
+            downY = event.getY();
             float x = (event.getX() - x0) / scale, y = (event.getY() - y0) / scale;
             int address = upper ? atGrid(x, y) : -1;
             if (address >= 0 && owner.editingLocks()) {
@@ -1528,23 +1939,36 @@ final class TrkrView extends View {
             performClick();
             float x = (event.getX() - x0) / scale, y = (event.getY() - y0) / scale;
             if (upper) {
-                if (x >= 804 && x < 936 && y >= 13 && y < 45) owner.toggleGridSize();
-                else if (x >= 237 && x < 353 && y >= 13 && y < 45) owner.toggleLocksView();
-                else if (x >= 369 && x < 501 && y >= 13 && y < 45 && owner.editingLocks()) {
-                    owner.lockValueView = !owner.lockValueView;
-                    owner.invalidateControls();
-                }
-                else if (x >= 24 && x < 936 && y >= 54 && y < 96) owner.selectPlane((int) (x - 24) / 230);
-            } else tapLower(x, y);
+                tapUpper(x, y);
+            } else {
+                float dx = event.getX() - downX, dy = event.getY() - downY;
+                if ((owner.page != TrkrActivity.EDIT && owner.page != TrkrActivity.TIMING)
+                        || dx * dx + dy * dy <= touchSlopSquared) tapLower(x, y);
+            }
         }
         return true;
     }
 
+    private void tapUpper(float x, float y) {
+        if (y >= UPPER_CONTROL_Y && y < UPPER_CONTROL_Y + UPPER_CONTROL_H) {
+            if (x >= UPPER_SIZE_X && x < UPPER_SIZE_X + UPPER_SIZE_W) owner.toggleGridSize();
+            else if (x >= UPPER_LOCK_X && x < UPPER_LOCK_X + UPPER_LOCK_W) owner.toggleLocksView();
+            else if (x >= UPPER_CLEAR_CELL_X && x < UPPER_CLEAR_CELL_X + UPPER_CLEAR_CELL_W && owner.editingLocks())
+                owner.clearCellLocks();
+            else if (x >= UPPER_FILTER_X && x < UPPER_FILTER_X + UPPER_FILTER_W && owner.editingLocks()) {
+                owner.lockValueView = !owner.lockValueView;
+                owner.invalidateControls();
+            }
+        } else if (x >= UPPER_LEFT && x < UPPER_RIGHT && y >= PLANE_Y && y < PLANE_BOTTOM) {
+            owner.selectPlane((int) (x - UPPER_LEFT) / PLANE_PITCH);
+        }
+    }
+
     private void tapLower(float x, float y) {
-        if (x < 24 || x >= 591) return;
-        if (y >= 16 && y < 60) {
-            int tab = (int) (x - 24) / TAB_STRIDE;
-            if (owner.song.active() || x - 24 - tab * TAB_STRIDE >= TAB_WIDTH) return;
+        if (x < DECK_LEFT || x >= DECK_RIGHT) return;
+        if (y >= TAB_TOP && y < TAB_BOTTOM) {
+            int tab = pageTabAt(x);
+            if (owner.song.active() && tab != TrkrActivity.PROJECT && tab != TrkrActivity.TIMING) return;
             if (owner.soundBrowser != null) owner.closeSoundBrowser();
             owner.page = tab;
             if (owner.page != TrkrActivity.EDIT) owner.locksView = false;
@@ -1552,97 +1976,145 @@ final class TrkrView extends View {
             owner.invalidateControls();
             return;
         }
+        int slot = footerSlot(x, y);
+        if (slot >= 0) { tapFooter(slot); return; }
         if (owner.soundBrowser != null) { tapSoundBrowser(x, y, owner.soundBrowser); return; }
-        if (owner.page == TrkrActivity.SONG) { tapSong(x, y); return; }
-        if (y >= 475 && y < 523) { owner.togglePlay(); return; }
+        if (owner.page == TrkrActivity.EDIT) { tapEnvelope(x, y); return; }
+        if (owner.page == TrkrActivity.PROJECT) { tapProject(x, y); return; }
+        if (owner.page == TrkrActivity.TIMING) { tapTimingDesk(x, y); return; }
         if (owner.page == TrkrActivity.MIXER) { tapMixer(x, y); return; }
-        if (y >= 66 && y < 114) {
-            owner.group = (int) (x - 24) / 145;
-            owner.invalidateControls();
+        if (y >= TAB_BOTTOM && y < DECK_HEAD_BOTTOM) {
+            if (x >= DECK_HEAD_LEFT) {
+                owner.group = (int) (x - DECK_HEAD_LEFT) / DECK_HEAD_WIDTH;
+                owner.invalidateControls();
+            }
             return;
         }
-        Pattern p = owner.pattern;
-        int plane = owner.plane, g = owner.group;
-        if (owner.page == TrkrActivity.HEAD) {
-            if (y >= 172 && y < 222) {
-                if (x >= 220 && x < 395) p.cycleRate(plane, g);
-                else if (x >= 416) p.toggleBounce(plane);
-                else return;
-            } else if (y >= 234 && y < 284) {
-                if (x < 297) owner.audio.playPad(g);
-                else if (x >= 316) owner.audio.rewind();
-                return;
-            } else if (y >= 296 && y < 346) {
-                if (x < 107) p.setTempo(p.tempo() - 1);
-                else if (x >= 302 && x < 385) p.setTempo(p.tempo() + 1);
-                else if (x >= 416) { owner.openBurst(owner.cell); return; }
-                else return;
-            } else if (y >= HEAD_TIMING_Y && y < HEAD_TIMING_Y + HEAD_TIMING_STRIDE * HEAD_TIMING_MODES.length) {
-                int yOnRow = (int) (y - HEAD_TIMING_Y);
-                if (yOnRow % HEAD_TIMING_STRIDE >= HEAD_TIMING_HEIGHT) return;
-                int mode = yOnRow / HEAD_TIMING_STRIDE;
-                if (mode == 2) {
-                    if (x < HEAD_BYPASS_X) { owner.song.chooseTimingWarps(g); return; }
-                    p.warpBypass ^= 1 << g;
-                } else {
-                    owner.song.endWarpAudition();
-                    p.setStraight(plane, g, mode == 0);
-                }
-            } else return;
+        if (owner.page == TrkrActivity.HEAD) tapHead(x, y);
+        else if (owner.page == TrkrActivity.TABLE) tapTable(x, y);
+        else if (owner.page == TrkrActivity.ENGINE) tapEngine(x, y);
+    }
+
+    private void tapFooter(int slot) {
+        if (slot == FOOT_PLAY) {
+            if (owner.song.active() || owner.page == TrkrActivity.PROJECT && owner.song.arrangement())
+                owner.song.togglePlay();
+            else owner.togglePlay();
+        } else if (owner.clipboardOpen) {
+            tapClipboardFooter(slot);
+        } else if (owner.soundBrowser != null) {
+            tapBrowserFooter(slot, owner.soundBrowser);
+        } else if (owner.page == TrkrActivity.EDIT) {
+            tapEditAction(slot);
+        } else if (owner.page == TrkrActivity.HEAD) {
+            if (slot == FOOT_AUDITION) owner.audio.playPad(owner.group);
+            else if (slot == FOOT_LEFT) owner.audio.rewind();
         } else if (owner.page == TrkrActivity.TABLE) {
-            if (plane == 0) { tapRhythm(x, y); return; }
-            if (y >= 172 && y < 226) {
-                if (x >= 391) p.toggleLock(plane, owner.cell);
-                else if (plane == 3 && x >= 196 && x < 371) { owner.openBurst(owner.cell); return; }
-                else return;
-            } else if (y >= 244 && y < 296) {
-                if (x < 199) owner.fill(false, false);
-                else if (x >= 220 && x < 395) owner.fill(false, true);
-                else if (x >= 416) owner.fill(true, false);
+            if (slot == FOOT_MIDDLE) owner.toggleClipboard();
+        } else if (owner.page == TrkrActivity.ENGINE && slot == FOOT_AUDITION) {
+            owner.audio.auditionEngine(owner.group);
+        } else if (owner.song.active() && slot == FOOT_RIGHT) {
+            owner.song.exit();
+        }
+    }
+
+    private static int headRateIndex(int rate) {
+        for (int i = 0; i < HEAD_RATE_ORDER.length; ++i)
+            if (HEAD_RATE_ORDER[i] == rate) return i;
+        return 3;
+    }
+
+    private void tapHead(float x, float y) {
+        Pattern p = owner.pattern;
+        int plane = owner.plane, g = owner.group, column = columnAt(x, 3);
+        if (rowAt(y, FIRST_ROW)) {
+            if (column == 0) { owner.openCollisionEditor(g); return; }
+            if (column == RATE_COLUMN) {
+                showFieldChoices(columnX(RATE_COLUMN, RATE_COLUMNS), FIRST_ROW, ROW_HEIGHT,
+                    HEAD_RATE_LABELS, headRateIndex(p.rate(plane, g)), selection -> {
+                        if (owner.pattern != p || owner.song.active()) return;
+                        p.setRate(plane, g, HEAD_RATE_ORDER[selection]);
+                        owner.edited();
+                    });
                 return;
-            } else if (y >= 313 && y < 364) {
-                if (x < 199) {
-                    owner.choosePulses();
-                    return;
-                } else if (plane == 3 && x >= 220 && x < 395) {
-                    owner.chooseCellFx(owner.cell);
-                    return;
-                } else return;
-            } else if (y >= 376 && y < 426 && x < 199) { owner.song.workbookMenu(); return; }
-            else return;
-        } else if (owner.page == TrkrActivity.ENGINE) {
-            if (y >= 135 && y < 189) {
-                if (x < 297) { owner.openSoundBrowser(); return; }
-                if (x >= 316) p.setGroup(g, 2, p.group(g, 2) % 3 + 1);
-                else return;
-            } else if (y >= 204 && y < 256) {
-                if (x < 297) p.setGroup(g, 3, (p.group(g, 3) + 1) % 16);
-                else if (x >= 316) p.cycleMode(g);
-                else return;
-            } else if (y >= 275 && y < 327) {
-                if (x < 199) { owner.loadSample(); return; }
-                if (x >= 220 && x < 395) { owner.chooseMidiPort(); return; }
-                if (x >= 416 && Pattern.usesRegions(p.group(g, 0))) { owner.editSlices(); return; }
-                if (x >= 416) {
+            }
+            p.toggleBounce(plane);
+        } else if (y >= HEAD_TIMING_Y && y < HEAD_TIMING_Y + HEAD_TIMING_STRIDE * HEAD_TIMING_MODES.length) {
+            int yOnRow = (int) (y - HEAD_TIMING_Y);
+            if (yOnRow % HEAD_TIMING_STRIDE >= HEAD_TIMING_HEIGHT) return;
+            int mode = yOnRow / HEAD_TIMING_STRIDE;
+            if (mode == 2) {
+                if (x < HEAD_BYPASS_X) { owner.song.chooseHeadWarp(g); return; }
+                p.warpBypass ^= 1 << g;
+            } else {
+                owner.song.endWarpAudition();
+                p.setStraight(plane, g, mode == 0);
+            }
+        } else return;
+        owner.edited();
+    }
+
+    private void tapTable(float x, float y) {
+        Pattern p = owner.pattern;
+        int plane = owner.plane, column = columnAt(x, 3);
+        boolean pitch = plane == 0;
+        if (rowAt(y, FIRST_ROW)) {
+            if (column != 2) return;
+            p.toggleLock(plane, owner.cell);
+            owner.edited();
+        } else if (rowAt(y, TABLE_FILL_Y)) {
+            if (!pitch) owner.fill(column == 1, column == 0);
+            else if (column < 2) owner.rhythmFill(column == 1);
+            else if (p.slices(owner.group)) owner.chooseCellSlice(owner.cell, owner.group);
+            else owner.choosePitchTable();
+        } else if (rowAt(y, TABLE_PARAM_Y)) {
+            if (column == 2) {
+                if (pitch) owner.chooseRhythmPulses();
+                else owner.choosePulses();
+            } else if (pitch) {
+                if (column == 0) owner.chooseDensity();
+                else owner.chooseBias();
+            }
+        } else if (rowAt(y, TABLE_CONTEXT_Y)) {
+            if (pitch && column == 0) {
+                p.pathScope = !p.pathScope;
+                owner.edited();
+            } else if (plane == 3) {
+                if (column == 0) owner.chooseCellFx(owner.cell);
+                else if (column == 1) owner.openBurst(owner.cell);
+                else {
                     owner.page = TrkrActivity.EDIT;
-                    owner.selectEnvelopeMode(Pattern.hasEngineControls(p.group(g, 0)) ? 2 : 0);
+                    owner.selectEnvelopeMode(3);
                     owner.invalidateControls();
                 }
-                return;
-            } else if (y >= 340 && y < 388) {
-                if (x < 199 && !p.slices(g)) owner.chooseVoiceField(VoicePatch.NOTE);
-                else if (x < 199) return;
-                else if (x >= 220 && x < 395) owner.audio.auditionEngine(g);
-                else if (x >= 416 && Pattern.usesRegions(p.group(g, 0))) owner.toggleFileSlices();
-                return;
-            } else if (y >= 401 && y < 447 && x >= 416 && Pattern.usesRegions(p.group(g, 0)) && !owner.fileSlices(g)) {
-                owner.chooseEqualSliceCount();
-                return;
-            } else return;
-        } else {
-            if (owner.page == TrkrActivity.EDIT) tapEnvelope(x, y);
-            return;
+            }
         }
+    }
+
+    private void tapEngine(float x, float y) {
+        Pattern p = owner.pattern;
+        int g = owner.group;
+        boolean regions = Pattern.usesRegions(p.group(g, 0));
+        int column = columnAt(x, regions ? 3 : 2);
+        if (rowAt(y, FIRST_ROW)) {
+            if (columnAt(x, 2) == 0) { owner.openSoundBrowser(); return; }
+            p.setGroup(g, 2, p.group(g, 2) % 3 + 1);
+        } else if (rowAt(y, SECOND_ROW)) {
+            if (columnAt(x, 2) == 0) p.setGroup(g, 3, (p.group(g, 3) + 1) % 16);
+            else p.cycleMode(g);
+        } else if (rowAt(y, THIRD_ROW)) {
+            if (column == 0) owner.loadSample();
+            else if (column == 1) owner.chooseMidiPort();
+            else owner.editSlices();
+            return;
+        } else if (rowAt(y, FOURTH_ROW)) {
+            if (column == 0 && !p.slices(g)) owner.chooseVoiceField(VoicePatch.NOTE);
+            else if (column == 2 && owner.usesHeadMap(g)) owner.toggleFileSlices();
+            return;
+        } else if (rowAt(y, ENGINE_COUNT_Y) && column == 2 && owner.usesHeadMap(g) && !owner.fileSlices(g)) {
+            owner.chooseEqualSliceCount();
+            return;
+        } else return;
         owner.edited();
     }
 
@@ -1675,7 +2147,7 @@ final class TrkrView extends View {
         } else if (action == MotionEvent.ACTION_UP && !browserDragging && x >= 24 && x < BROWSER_LIST_RIGHT) {
             int offset = (int) (y - BROWSER_PRESETS);
             int row = browser.scroll() + offset / BROWSER_ROW;
-            if (y >= BROWSER_PRESETS && y < BROWSER_END && offset % BROWSER_ROW < BROWSER_ROW - 4 && row < browser.rows()) {
+            if (y >= BROWSER_PRESETS && y < BROWSER_END && row < browser.rows()) {
                 performClick();
                 browser.selectPreset(row);
                 owner.soundBrowserChanged(true);
@@ -1697,68 +2169,70 @@ final class TrkrView extends View {
                         && (x - 24) % ENGINE_PICKER_WIDTH < ENGINE_PICKER_WIDTH - ENGINE_PICKER_GAP
                         && (y - ENGINE_PICKER_TOP) % ENGINE_PICKER_STRIDE < ENGINE_PICKER_STRIDE - ENGINE_PICKER_GAP)
                     owner.soundBrowserChanged(browser.selectEngine(engine));
-            } else if (y >= 475 && y < 523 && x < 199) {
-                browser.toggleEnginePicker();
-                invalidate();
             }
         } else if (y >= BROWSER_TYPE && y < BROWSER_TYPE + BROWSER_FILTER_HEIGHT) {
-            int type = soundFilterAt(x, browser.types().length);
-            if (type >= 0) owner.soundBrowserChanged(browser.selectType(type));
-        } else if (y >= BROWSER_PRESETS && y < BROWSER_END && x >= 545) {
-            browser.scrollTo(browser.scroll() + (y < 325 ? -1 : 1));
+            int count = browser.types().length;
+            if (count > 1) owner.soundBrowserChanged(browser.selectType(columnAt(x, count)));
+        } else if (y >= BROWSER_PRESETS && y < BROWSER_END && x >= 544) {
+            browser.scrollTo(browser.scroll() + (y < BROWSER_SCROLL_MID ? -1 : 1));
             invalidate();
-        } else if (y >= 415 && y < 445) {
-            if (x < 297) owner.auditionBrowser(true);
-            else if (x >= 316) owner.toggleBrowserAutoplay();
-        } else if (y >= 475 && y < 523) {
-            if (x < 199) owner.closeSoundBrowser();
-            else if (x >= 220) owner.useBrowserSound();
         }
     }
 
-    private void tapRhythm(float x, float y) {
-        Pattern p = owner.pattern;
-        int column = x < 199 ? 0 : x >= 220 && x < 395 ? 1 : x >= 416 ? 2 : -1;
-        if (column < 0) return;
-        if (y >= 163 && y < 213) {
-            if (column == 0) return;
-            if (column == 1) p.cycleMode(owner.group);
-            else p.toggleLock(0, owner.cell);
-            owner.edited();
-        } else if (y >= 228 && y < 278) {
-            if (column == 2) { p.pathScope = !p.pathScope; owner.edited(); }
-            else owner.rhythmFill(column == 1);
-        } else if (y >= 292 && y < 342) {
-            if (column == 0) owner.chooseDensity();
-            else if (column == 1) owner.chooseBias();
-            else owner.chooseRhythmPulses();
-        } else if (y >= 358 && y < 408) {
-            if (column == 1) owner.song.workbookMenu();
-            else if (column == 2) {
-                if (p.slices(owner.group)) owner.chooseCellSlice(owner.cell, owner.group);
-                else owner.choosePitchTable();
+    private void tapBrowserFooter(int slot, SoundBrowser browser) {
+        if (browser.choosingEngine()) {
+            if (slot == FOOT_MIDDLE) {
+                browser.toggleEnginePicker();
+                invalidate();
             }
+        } else if (slot == FOOT_AUDITION) {
+            owner.auditionBrowser(true);
+        } else if (slot == FOOT_LEFT) {
+            owner.toggleBrowserAutoplay();
+        } else if (slot == FOOT_MIDDLE) {
+            owner.closeSoundBrowser();
+        } else if (slot == FOOT_RIGHT) {
+            owner.useBrowserSound();
         }
     }
 
     private void tapEnvelope(float x, float y) {
-        int model = owner.pattern.group(owner.group, 0);
-        if (y >= 130 && y < 172) {
-            if (x < 129) owner.selectEnvelopeMode(0);
-            else if (x >= 136 && x < 248) owner.selectEnvelopeMode(1);
-            else if (x >= 255 && x < 367 && Pattern.hasEngineControls(model)) owner.selectEnvelopeMode(2);
-            else if (x >= 374 && x < 477) owner.selectEnvelopeMode(3);
-            else if (x >= 484) {
-                if (owner.editingLocks()) owner.audio.preview(owner.group, owner.cell);
-                else owner.audio.auditionEngine(owner.group);
+        if (y >= TAB_BOTTOM && y < EDIT_MODE_TOP) {
+            if (x >= DECK_HEAD_LEFT) {
+                owner.group = (int) (x - DECK_HEAD_LEFT) / DECK_HEAD_WIDTH;
+                owner.envelopeEditing = false;
+                owner.invalidateControls();
             }
+        } else if (y >= EDIT_MODE_TOP && y < EDIT_MODE_BOTTOM) {
+            int mode = (int) (x - DECK_LEFT) / (DECK_WIDTH / 4);
+            if ((mode == 2 && !Pattern.hasEngineControls(owner.pattern.group(owner.group, 0)))
+                    || (mode == 3 && !owner.canEditGlitch())) return;
+            owner.selectEnvelopeMode(mode);
             owner.invalidateControls();
-        } else if (y >= 451 && y < 473) {
-            if (x >= 491) owner.resetEnvelopeField();
-            else if (owner.editingLocks()) {
-                if (x >= 381 && x < 483) owner.bypassLocks();
-                else if (x >= 282 && x < 373) owner.undoVoiceLock();
-            } else if (x >= 326 && x < 483 && owner.envelopeMode() != 3) owner.saveSoundPreset();
+        } else if (y >= EDIT_PAGE_TOP && y < EDIT_PAGE_BOTTOM && owner.activeTonePages() != null) {
+            if (x < DECK_LEFT + EDIT_PAGE_ARROW) owner.changeEnginePage(-1);
+            else if (x >= DECK_RIGHT - EDIT_PAGE_ARROW) owner.changeEnginePage(1);
+        } else if (owner.envelopeMode() == 2) {
+            int[] fields = owner.envelopeFields();
+            int index = fields.length + 1;
+            int left = editFieldX(index), top = editFieldY(index);
+            if (x >= left && x < left + EDIT_FIELD_WIDTH && y >= top && y < top + 54 && canTuneTransients(fields))
+                owner.chooseTransientSensitivity();
+        }
+    }
+
+    private void tapEditAction(int slot) {
+        if (slot == FOOT_AUDITION) {
+            if (owner.editingLocks()) owner.audio.preview(owner.group, owner.cell);
+            else owner.audio.auditionEngine(owner.group);
+        } else if (owner.editingLocks()) {
+            if (slot == FOOT_LEFT) owner.undoVoiceLock();
+            else if (slot == FOOT_MIDDLE) owner.bypassLocks();
+            else if (slot == FOOT_RIGHT) owner.resetEnvelopeField();
+        } else if (slot == FOOT_LEFT) {
+            owner.resetEnvelopeField();
+        } else if (slot == FOOT_RIGHT && owner.envelopeMode() != 3) {
+            owner.saveSoundPreset();
         }
     }
 }

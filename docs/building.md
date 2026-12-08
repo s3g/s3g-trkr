@@ -52,7 +52,8 @@ Run the Java WAV reader and cue tests with JDK 17.
 
 ```sh
 javac -d build/java-test src/com/s3g/trkr/Wav.java src/com/s3g/trkr/WavCues.java \
-  src/com/s3g/trkr/VoicePatch.java tests/WavTest.java tests/WavCuesTest.java
+  src/com/s3g/trkr/VoicePatch.java src/com/s3g/trkr/{TonePages,FullFmPatch,FullResonPatch,FullTablePatch,FullNoisePatch,GrainPatch,WeavePatch,SamplePatch}.java \
+  tests/WavTest.java tests/WavCuesTest.java
 java -cp build/java-test com.s3g.trkr.WavTest
 java -cp build/java-test com.s3g.trkr.WavCuesTest
 ```
@@ -62,9 +63,9 @@ The grid migration and recall test uses Platform 34's `android.jar`. Set
 
 ```sh
 javac -cp "$ANDROID_JAR" -d build/pattern-test \
-  src/com/s3g/trkr/Pattern.java src/com/s3g/trkr/VoicePatch.java \
+  src/com/s3g/trkr/{Pattern,VoicePatch,TonePages,FullFmPatch,FullResonPatch,FullTablePatch,FullNoisePatch,GrainPatch,WeavePatch,SamplePatch}.java \
   src/com/s3g/trkr/Burst.java src/com/s3g/trkr/SongWarps.java \
-  src/com/s3g/trkr/MixEffects.java tests/GridMigrationTest.java
+  src/com/s3g/trkr/MixEffects.java src/com/s3g/trkr/{GridClipboard,TableHistory}.java tests/GridMigrationTest.java
 java -cp "build/pattern-test:$ANDROID_JAR" com.s3g.trkr.GridMigrationTest
 ```
 

@@ -1,9 +1,11 @@
 #include "Engine.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <initializer_list>
 #include <iostream>
+#include <memory>
 #include <vector>
 
 namespace {
@@ -16,14 +18,14 @@ void check(bool condition, const char* message) {
 struct Fixture {
     static constexpr int rate = 9600;
     static constexpr int tickFrames = 60;
-    trkr::Engine engine {rate};
+    trkr::Engine engine;
     std::array<int, trkr::settingsSize> settings {};
     std::array<int64_t, trkr::displaySize> display {};
     trkr::MidiBlock midi;
     std::vector<int16_t> pcm;
     int frame = 0;
 
-    Fixture() {
+    explicit Fixture(int sampleRate = rate) : engine(sampleRate) {
         settings[0] = 100;
         settings[1] = 1;
         for (int g = 0; g < trkr::groups; ++g) {
@@ -91,6 +93,149 @@ struct Fixture {
     }
 };
 
+void stolenVoiceFade() {
+    using namespace trkr;
+    for (int rate : {48000, 96000}) {
+        Fixture f(rate);
+        constexpr int preview = groups * cells + 1;
+        int fade = rate / 250;
+        f.group(0, 0) = sliceModel;
+        auto* sample = new Sample {rate, std::vector<int16_t>(rate, 12000)};
+        f.engine.swapSample(0, sample);
+        f.apply();
+        f.render(fade, false, 0, false, preview);
+        int one = f.pcm[f.pcm.size() - 2];
+        f.render(fade, false, 0, false, preview);
+        int two = f.pcm[f.pcm.size() - 2];
+        check(one > 500 && std::abs(two - 2 * one) <= 2, "two held notes use both regular voices");
+        f.render(fade + 1, false, 0, false, preview);
+        check(std::abs(f.pcm[0] - two) <= 2, "a steal preserves the outgoing signal at the first sample");
+        check(f.pcm[2 * (fade / 2)] > two + one / 3, "the new note starts while the stolen note fades");
+        check(std::abs(f.pcm[2 * fade] - two) <= 2, "the stolen note is gone after four milliseconds");
+
+        // Fill the fade pool with closely spaced retriggers and verify there are no abrupt steps.
+        for (int trigger = 0; trigger < 8; ++trigger) {
+            const int prior = f.pcm[f.pcm.size() - 2];
+            f.render(fade / 8, false, 0, false, preview);
+            check(std::abs(f.pcm[0] - prior) <= 100, "reusing a fade slot during a burst preserves its boundary");
+        }
+        delete f.engine.swapSample(0, nullptr);
+        f.render(fade * 2, false);
+        check(f.pcm[f.pcm.size() - 2] == 0, "unbinding a sample during steals clears its voices safely");
+    }
+}
+
+void clipboardGapPlayback() {
+    Fixture f;
+    f.group(0, 2) = 2;
+    f.path(0, 0, 24, {3, 7});
+    f.path(1, 0, 24, {});
+    f.path(2, 0, 24, {});
+    f.path(3, 0, 24, {});
+    f.cell(1, 0) = 0;
+    f.cell(2, 0) = 0;
+    f.cell(3, 0) = 2;
+    f.apply();
+    f.tick(0);
+    check(f.midi.count == 1 && f.midi.hits[0].note == f.cell(0, 3) && f.midi.hits[0].velocity == 100,
+        "empty modulation lanes use neutral Velocity and Chance");
+    f.tick(23);
+    check(f.midi.count == 0, "an empty FX lane schedules no repeats");
+    f.tick(24);
+    check(f.midi.count == 1 && f.midi.hits[0].note == f.cell(0, 7),
+        "the next visit plays after the first visit's dwell regardless of the gap");
+
+    f.path(0, 0, 24, {});
+    f.apply();
+    f.tick(96);
+    check(f.midi.count == 0, "an empty Pitch head stops triggering the sequencer");
+    f.render(1, false, 1);
+    check(f.midi.count == 0, "a pad cannot trigger the stale cell of an empty head");
+    f.render(1, false, 0, false, 4);
+    check(f.midi.count == 1 && f.midi.hits[0].note == f.cell(0, 3),
+        "an explicit cell preview still works on an empty head");
+}
+
+void fullNoiseVoices() {
+    using namespace trkr;
+    using namespace s3g_thru_noise;
+    std::array<int, fields> words {};
+    for (int i = 0; i < fields; ++i) words[i] = int(std::lround(defaults[i] * fullNoiseScale(i)));
+    words[count] = 320;
+    words[style] = 2;
+    words[motion_rate] = 37;
+    words[s3g_thru_noise::rate] = 8700;
+    words[size] = 625;
+    words[repeat] = 4;
+    words[bands + 2] = -62;
+    auto reference = Config {};
+    reference.v[count] = 32;
+    reference.v[style] = 2;
+    reference.v[motion_rate] = .37f;
+    reference.v[s3g_thru_noise::rate] = 870;
+    reference.v[size] = 6.25f;
+    reference.v[repeat] = 4;
+    reference.v[bands + 2] = -.62f;
+    for (int kind = 0; kind < 7; ++kind) {
+        words[type] = kind;
+        reference.v[type] = float(kind);
+        check(fullNoiseConfig(words.data()).v == reference.v, "NOISE FULL stores each parameter with Thru units");
+        for (int sr : {48000, 96000}) {
+            Instrument upstream;
+            upstream.identity = 589;
+            upstream.setPatchRange(0, 0);
+            std::array<Config, 4> patches {reference};
+            FullNoiseVoice voice;
+            constexpr float note = 130.81278265f;
+            voice.start(words.data(), upstream.identity, note, sr);
+            bool audible = false;
+            for (int frame = 0; frame < 4096; ++frame) {
+                auto rendered = voice.tick(note, sr);
+                check(rendered == upstream.tick(patches, 0.f, note, sr),
+                    "each NOISE FULL type matches a fixed Thru lane sample for sample");
+                audible |= rendered[0] != 0 || rendered[1] != 0;
+            }
+            check(audible, "each NOISE FULL type produces audio");
+        }
+    }
+    customizeNoiseGrid(words.data());
+    check(words[style] == 3 && words[ratios + 31] == 4484 && words[bands + 2] == -62,
+        "customizing a band starts from the resolved spacing and preserves signed levels");
+
+    Fixture f;
+    words[type] = 0;
+    f.group(0, 0) = fullNoiseModel;
+    std::copy(words.begin(), words.end(), f.settings.begin() + fullNoisePatchOffset(0) + voiceWords);
+    f.apply();
+    f.render(800, false, 1);
+    check(f.audible(), "a headed NOISE FULL voice plays without a sample");
+    Fixture locked;
+    locked.settings = f.settings;
+    locked.settings[lockCountOffset] = 1;
+    locked.settings[lockOffset] = fullNoiseField + level;
+    locked.settings[lockOffset + 1] = 0;
+    locked.apply();
+    locked.render(800, false, 1);
+    check(!locked.audible(), "the noise engine reads its cell locks");
+    Fixture alternate;
+    alternate.engine.setMixer((1 << 2) | (1 << 3), 0);
+    alternate.settings[gateOffset] = alternate.settings[gateOffset + 1] = alternate.settings[gateOffset + 9] = 0;
+    alternate.path(0, 0, 24, {0, 9});
+    alternate.path(0, 1, 24, {1, 9});
+    alternate.settings[collisionOffset + 1] = fullNoiseModel;
+    alternate.settings[collisionOffset + collisionHeader + AmpAttack] = 1;
+    alternate.settings[collisionOffset + collisionHeader + AmpSustain] = 100;
+    alternate.settings[collisionOffset + collisionHeader + Gate] = 500;
+    alternate.settings[collisionOffset + collisionHeader + Cutoff] = 18000;
+    alternate.settings[collisionPairOffset + 1] = 100;
+    std::copy(words.begin(), words.end(), alternate.settings.begin() + collisionNoiseOffset);
+    alternate.apply();
+    alternate.tick(24);
+    alternate.render(600);
+    check(alternate.audible() && (alternate.display[displayCollision] & 1),
+        "a NOISE FULL collision uses its own patch and needs no WAV");
+}
+
 void presetAudition() {
     Fixture f;
     f.group(0, 2) = 2;
@@ -113,6 +258,8 @@ void presetAudition() {
         "preset audition leaves the sequencer routing and patch active");
 
     std::copy_n(&f.patch(0, trkr::sliceModel, 0), trkr::voiceWords, patch.begin());
+    const auto sliceControls = trkr::sampleEngineLayout(trkr::sliceModel);
+    std::copy_n(trkr::sampleEngineDefaults.begin() + sliceControls.first, sliceControls.words, patch.begin() + trkr::voiceWords);
     auto* wave = new trkr::Sample {Fixture::rate, std::vector<int16_t>(512, 12000), {0, 12}};
     f.engine.swapSample(0, wave);
     f.engine.previewPreset(0, trkr::sliceModel, 0, trkr::sliceMode, 4, 0, patch.data());
@@ -124,6 +271,184 @@ void presetAudition() {
     delete f.engine.swapSample(0, nullptr);
     f.render(96, false);
     check(!f.audible(), "replacing a WAV clears its preview voice");
+}
+
+void fullFmVoices() {
+    using namespace trkr;
+    using namespace s3g_thru_fm;
+    FullFmWords words {
+        1, -125, 83, 67, 2, 14142, 415, 28, 72125, 230, 95, 100, 13200, 25, 12,
+        900, 130, -70, 35, 30, 45, 140, 67, -30, 5, 130, 25, 0, 20, 180, 48, 2
+    };
+    Config reference;
+    reference.v = {1, -12.5f, 83, 67, 2, 1.4142f, 4.15f, 28, 7.2125f, 2.30f, 9.5f, 100, 13200, 25, 12,
+        900, 130, -7, 35, 30, 45, 140, 67, -30, 5, 130, 25, 0, 20, 180, 48, 2};
+    check(fullFmConfig(words.data()).v == reference.v, "Full FM preserves Thru parameter order, precision and units");
+    for (int rate : {48000, 96000}) {
+        Instrument upstream;
+        upstream.identity = 52;
+        upstream.setPatchRange(0, 0);
+        std::array<Config, 4> patches {};
+        patches[0] = reference;
+        FullFmVoice voice;
+        voice.start(words.data(), upstream.identity);
+        for (int frame = 0; frame < 4096; ++frame)
+            check(voice.tick(261.625565f, rate) == upstream.tick(patches, 0.f, 261.625565f, rate),
+                "each TRKR Full FM voice matches a fixed Thru lane sample for sample");
+    }
+
+    Fixture active;
+    active.settings[synthesisOffset + 1] = int(Synthesis::FullFm);
+    std::copy(words.begin(), words.end(), active.settings.begin() + fullFmPatchOffset(1, 0));
+    active.group(1, 2) = 3;
+    active.settings[lockCountOffset] = 1;
+    active.settings[lockOffset] = (cells + 1) * lockFields + fullFmField + level;
+    active.settings[lockOffset + 1] = 0;
+    active.apply();
+    active.render(512, false, 2, true);
+    check(!active.audible() && active.midi.count == 1,
+        "a Full FM cell level lock reaches the actual synth without changing MIDI");
+    active.settings[lockCountOffset] = 0;
+    active.apply();
+    active.render(512, false, 2, true);
+    check(active.audible() && active.midi.count == 1 && active.midi.hits[0].channel == 1,
+        "clearing the lock plays the independent Full FM patch through the configured route");
+}
+
+void fullResonVoices() {
+    using namespace trkr;
+    using namespace s3g_thru_reson;
+    const std::array<int, fullResonWords> words {
+        1, -125, 83, 67, 4, 950, 73, 28, 125, 72, 36, -70, 35, 30, 140, 67,
+        21, 80, 23, 52, 24, 30, 95, 748, 12, 35, -23, 37, 120, 10500, 72, -55, 0
+    };
+    Config reference;
+    reference.v = {
+        1, -12.5f, 83, 67, 4, 950, 73, 28, 1.25f, 72, 36, -7, 35, 30, 140, 67,
+        21, 80, 2.3f, 52, 24, 30, 9.5f, 748, 12, 35, -23, 37, 120, 10500, 72, -5.5f
+    };
+    check(fullResonConfig(words.data()).v == reference.v, "Full RESON preserves Thru parameter precision and units");
+    for (int rate : {48000, 96000}) {
+        Instrument upstream;
+        upstream.identity = 39;
+        upstream.setPatchRange(0, 0);
+        std::array<Config, 4> patches {};
+        patches[0] = reference;
+        FullResonVoice voice;
+        voice.start(words.data(), upstream.identity);
+        for (int i = 0; i < 4096; ++i)
+            check(voice.tick(220.f, rate) == upstream.tick(patches, 0.f, 220.f, rate),
+                "a TRKR Full RESON voice matches a fixed Thru lane sample for sample");
+    }
+
+    Fixture head;
+    head.settings[synthesisOffset + 2] = int(Synthesis::FullReson);
+    std::copy(words.begin(), words.end(), head.settings.begin() + fullResonPatchOffset(2, 0));
+    head.group(2, 2) = 3;
+    head.settings[lockCountOffset] = 1;
+    head.settings[lockOffset] = (2 * cells + 2) * lockFields + fullResonField + level;
+    head.settings[lockOffset + 1] = 0;
+    head.apply();
+    head.render(320, false, 4);
+    check(!head.audible() && head.midi.count == 1 && head.midi.hits[0].channel == 2,
+        "Full RESON cell parameter locks reach the held patch and preserve MIDI");
+    head.settings[lockCountOffset] = 0;
+    head.apply();
+    head.render(320, false, 4);
+    check(head.audible(), "clearing a Full RESON lock restores the head's independent patch");
+
+    auto energy = [&](int density) {
+        Fixture f;
+        f.settings[synthesisOffset] = int(Synthesis::FullReson);
+        auto* patch = f.settings.data() + fullResonPatchOffset(0, 0);
+        std::copy(words.begin(), words.end(), patch);
+        patch[mode] = 0;
+        patch[output] = 120;
+        patch[level] = 100;
+        patch[punch] = 80;
+        patch[fields] = density;
+        f.patch(0, 0, AmpSustain) = 100;
+        f.patch(0, 0, Gate) = 3000;
+        f.cell(1, 0) = 127;
+        f.apply();
+        f.render(200, false, 1);
+        f.render(1600, false, 1);
+        double total = 0;
+        for (int sample : f.pcm) total += double(sample) * sample;
+        return total;
+    };
+    const double open = energy(0), compressed = energy(100);
+    check(open > 0 && compressed < open * .95, "Full RESON Density compresses overlapping notes on the head");
+}
+
+void fullTableVoices() {
+    using namespace trkr;
+    using namespace s3g_thru_table;
+    std::array<int, fullTableWords> words {
+        0, -125, 74, 85, 1, 960, 20, 18, 3, 372, 84, 21, 13240, 33, 127, 751, 66, 237, 74, 49, 2345,
+        5, 4, 38, 7, 73, 27, 27125, 55, 117, -84, 366, -40, 711, 30, 45, 802, 3, 75, 21
+    };
+    Config reference;
+    reference.v = {
+        0, -12.5f, 74, 85, 1, 960, 20, 18, 3, 37.2f, 8.4f, 21, 13240, 33, 12.7f, 75.1f, 66, 2.37f, 74, 49, 2345,
+        5, 4, 38, 7, 73, 27, 2.7125f, 55, 11.7f, -8.4f, 36.6f, -40, 71.1f, 30, 45, 80.2f, 3, 75, 21
+    };
+    for (int variant : {0, 1, 2}) {
+        words[type] = variant;
+        reference.v[type] = float(variant);
+        check(fullTableConfig(words.data()).v == reference.v, "Full TABLE preserves the Thru parameter order and precision");
+        for (int rate : {48000, 96000}) {
+            Instrument upstream;
+            upstream.prepare();
+            upstream.identity = 31;
+            upstream.setPatchRange(0, 0);
+            std::array<Config, 4> patches {};
+            patches[0] = reference;
+            FullTableVoice voice;
+            voice.start(words.data(), upstream.identity);
+            float energy = 0.f;
+            for (int i = 0; i < 4096; ++i) {
+                const auto actual = voice.tick(220.f, rate);
+                energy += std::abs(actual[0]) + std::abs(actual[1]);
+                check(actual == upstream.tick(patches, 0.f, 220.f, rate),
+                    "each Full TABLE variant matches a fixed Thru lane sample for sample");
+            }
+            check(energy > .01f, "each tested Full TABLE variant generates audio");
+        }
+    }
+    for (int recipe = 0; recipe < 6; ++recipe) {
+        auto patched = words;
+        Config expected = fullTableConfig(words.data());
+        start(expected, recipe);
+        applyTableDrumStart(patched.data(), recipe);
+        check(fullTableConfig(patched.data()).v == expected.v, "drum recipe loads and preserves unrelated parameters");
+    }
+
+    auto render = [&](bool startLock, bool expandedRecipe) {
+        Fixture f;
+        auto* patch = f.settings.data() + fullTablePatchOffset(1, 0);
+        std::copy(words.begin(), words.end(), patch);
+        patch[type] = 0;
+        patch[art] = 0;
+        f.settings[synthesisOffset + 1] = int(Synthesis::FullTable);
+        if (startLock) {
+            const int key = (cells + 1) * lockFields + fullTableField;
+            f.settings[lockCountOffset] = 2;
+            f.settings[lockOffset] = key + model;
+            f.settings[lockOffset + 1] = 3;
+            f.settings[lockOffset + 2] = key + bank_a;
+            f.settings[lockOffset + 3] = 5;
+        } else if (expandedRecipe) {
+            applyTableDrumStart(patch, 3);
+            patch[bank_a] = 5;
+        }
+        f.apply();
+        f.render(1000, false, 2);
+        return f.pcm;
+    };
+    const auto locked = render(true, false);
+    check(locked == render(false, true) && locked != render(false, false),
+        "a cell's Drum Start loads the recipe before its explicit oscillator override");
 }
 
 void samplePhraseEngines() {
@@ -183,6 +508,223 @@ void samplePhraseEngines() {
     int first = overlap.pcm.back();
     overlap.render(128, false, 1);
     check(first > 0 && overlap.pcm.back() > first * 3 / 2, "two Weave notes can sound at once on a head");
+}
+
+void grainCloudControls() {
+    using namespace trkr;
+    auto cloud = [](int window, int pitch, int reverse, bool lock, int process = 0, int position = 50) {
+        constexpr int rate = 48000;
+        auto fixture = std::make_unique<Fixture>(rate);
+        auto& f = *fixture;
+        f.group(0, 0) = grainModel;
+        f.patch(0, grainModel, Gate) = 1000;
+        f.patch(0, grainModel, voiceWords) = 1; // Freeze at the middle of the WAV.
+        f.patch(0, grainModel, voiceWords + 1) = 50;
+        f.patch(0, grainModel, voiceWords + 2) = 1;
+        auto options = grainDefaults;
+        options[GrainWindow] = window;
+        options[GrainPitch] = pitch;
+        options[GrainReverse] = lock ? 0 : reverse;
+        options[GrainProcess] = process;
+        options[GrainAmount] = 100;
+        options[GrainRegions] = 4;
+        options[GrainPosition] = position;
+        options[GrainField] = position == 50 ? 100 : 25;
+        std::copy(options.begin(), options.end(), f.settings.begin() + grainControlsOffset);
+        if (lock) {
+            f.settings[lockCountOffset] = 1;
+            f.settings[lockOffset] = grainControlsField + GrainReverse;
+            f.settings[lockOffset + 1] = reverse;
+        }
+        constexpr int frames = 16000;
+        auto* sample = new Sample {rate, std::vector<int16_t>(2 * frames)};
+        for (int i = 0; i < frames; ++i) {
+            const auto value = int16_t(3000 + i / 2);
+            sample->stereo[2 * i] = sample->stereo[2 * i + 1] = value;
+        }
+        f.engine.swapSample(0, sample);
+        f.apply();
+        f.render(2400, false, 0, false, 1);
+        return f.pcm;
+    };
+    std::array<std::vector<int16_t>, 6> windows;
+    for (int window = 0; window < int(windows.size()); ++window) {
+        windows[window] = cloud(window, 100, 0, false);
+        check(windows[window][0] == 0 && windows[window][2400] > 0 && windows[window].back() == 0,
+            "each window opens and closes smoothly");
+        for (int other = 0; other < window; ++other)
+            check(windows[window] != windows[other], "each grain window has a distinct shape");
+    }
+    auto reverse = cloud(2, 100, 100, false);
+    check(reverse[2400] + 80 < windows[2][2400], "reverse grains read backward from the same position");
+    check(reverse == cloud(2, 100, 100, true), "grain reversal locks reach the same DSP as the head controls");
+    check(cloud(2, 200, 0, false)[2400] > windows[2][2400] + 40, "pitch ratio changes the source read speed");
+    check(cloud(2, 100, 0, false, 4)[2400] + 240 < windows[2][2400],
+        "Sorter starts at the least energetic source region");
+    check(cloud(2, 100, 0, false, 0, 0)[2400] + 500 < cloud(2, 100, 0, false, 0, 100)[2400],
+        "Position moves the active Field from one end of the sample to the other");
+}
+
+void weaveLayerControls() {
+    using namespace trkr;
+    auto weave = [](int shape, int reverse, bool locked, int edge = 120, int position = 50, bool preset = false) {
+        constexpr int rate = 48000, frames = 32000;
+        auto fixture = std::make_unique<Fixture>(rate);
+        auto& f = *fixture;
+        f.group(0, 0) = weaveModel;
+        f.patch(0, weaveModel, Gate) = 1000;
+        f.patch(0, weaveModel, voiceWords) = 1; // Freeze at the center of the field.
+        f.patch(0, weaveModel, voiceWords + 1) = 250;
+        f.patch(0, weaveModel, voiceWords + 2) = 1;
+        f.patch(0, weaveModel, voiceWords + 3) = edge;
+        auto options = weaveDefaults;
+        options[WeaveShape] = shape;
+        options[WeaveReverse] = locked ? 0 : reverse;
+        options[WeavePosition] = position;
+        options[WeaveField] = position == 50 ? 100 : 25;
+        std::copy(options.begin(), options.end(), f.settings.begin() + weaveControlsOffset);
+        if (locked) {
+            f.settings[lockCountOffset] = 1;
+            f.settings[lockOffset] = weaveControlsField + WeaveReverse;
+            f.settings[lockOffset + 1] = reverse;
+        }
+        auto* sample = new Sample {rate, std::vector<int16_t>(2 * frames)};
+        for (int i = 0; i < frames; ++i)
+            sample->stereo[2 * i] = sample->stereo[2 * i + 1] = int16_t(3000 + i / 2);
+        f.engine.swapSample(0, sample);
+        f.apply();
+        if (preset) {
+            std::array<int, voiceWords + weaveBaseWords + weaveControlWords> patch {};
+            std::copy_n(&f.patch(0, weaveModel, 0), voiceWords + weaveBaseWords, patch.begin());
+            std::copy(options.begin(), options.end(), patch.begin() + voiceWords + weaveBaseWords);
+            f.engine.previewPreset(0, weaveModel, 0, 0, 8, 0, patch.data());
+        }
+        f.render(rate / 4, false, 0, false, preset ? 0 : 1);
+        return f.pcm;
+    };
+    std::array<std::vector<int16_t>, 4> shapes;
+    for (int shape = 0; shape < int(shapes.size()); ++shape) {
+        shapes[shape] = weave(shape, 0, false);
+        check(shapes[shape][0] == 0 && shapes[shape][12000] > 0 && shapes[shape].back() == 0,
+            "Weave windows start and end at zero with an audible center");
+        for (int other = 0; other < shape; ++other)
+            check(shapes[shape] != shapes[other], "Weave windows give each layer a distinct envelope");
+    }
+    check(shapes[2] == weave(2, 0, false, 2), "Edge does not change a triangle window");
+    check(shapes[3] != weave(3, 0, false, 2), "Edge changes the Plateau fades");
+    auto reverse = weave(1, 100, false);
+    check(reverse[12000] < shapes[1][12000] && reverse == weave(1, 100, true),
+        "Weave reverse controls and cell locks alter read direction");
+    check(weave(1, 0, false, 120, 0)[10000] < weave(1, 0, false, 120, 100)[10000],
+        "Weave Position moves a narrowed Field across the WAV");
+    check(weave(1, 100, false, 120, 50, true) != weave(1, 0, false, 120, 50, true),
+        "Weave audition applies the extended preset words");
+}
+
+void expandedSampleEngines() {
+    using namespace trkr;
+    auto fixture = std::make_unique<Fixture>();
+    auto& direct = *fixture;
+    direct.group(0, 0) = 6;
+    direct.patch(0, 6, Gate) = 1000;
+    std::copy(sampleEngineDefaults.begin(), sampleEngineDefaults.end(), direct.settings.begin() + sampleEngineOffset);
+    auto* wave = new Sample {Fixture::rate, std::vector<int16_t>(800)};
+    for (int i = 0; i < 400; ++i) wave->stereo[2 * i] = wave->stereo[2 * i + 1] = int16_t(4000 + i * 24);
+    direct.engine.swapSample(0, wave);
+    direct.apply();
+    direct.render(640, false, 0, false, 1);
+    int forward = direct.pcm[160];
+    check(forward > 0 && direct.pcm.back() == 0, "forward direct playback stops at the source boundary");
+    direct.settings[sampleEngineOffset + SamplePlay] = 1;
+    direct.apply();
+    direct.render(640, false, 0, false, 1);
+    check(direct.pcm[160] > forward + 100 && direct.pcm.back() == 0, "reverse starts at the far end of the same source");
+    for (int mode : {2, 3}) {
+        direct.settings[sampleEngineOffset + SamplePlay] = mode;
+        direct.apply();
+        direct.render(640, false, 0, false, 1);
+        check(direct.pcm.back() > 0, "Loop and Ping Pong continue inside the window");
+        delete direct.engine.swapSample(0, nullptr);
+        auto* replacement = new Sample {Fixture::rate, std::vector<int16_t>(800, 9000)};
+        direct.engine.swapSample(0, replacement);
+    }
+    direct.settings[sampleEngineOffset + SamplePlay] = 0;
+    direct.settings[sampleEngineOffset + SampleStretch] = 1;
+    direct.settings[sampleEngineOffset + SampleRatio] = 200;
+    direct.apply();
+    direct.render(600, false, 0, false, 1);
+    check(direct.pcm.back() != 0, "stretch extends the window in time");
+    direct.render(1000, false);
+    check(direct.pcm.back() == 0, "stretched one-shots stop after the overlap tail");
+
+    auto sliceFixture = std::make_unique<Fixture>();
+    auto& slice = *sliceFixture;
+    slice.group(0, 0) = sliceModel;
+    slice.group(0, 4) = sliceMode;
+    slice.settings[sliceOffset] = 2;
+    std::copy(sampleEngineDefaults.begin(), sampleEngineDefaults.end(), slice.settings.begin() + sampleEngineOffset);
+    slice.settings[sampleEngineOffset + SliceMap] = 3;
+    auto* marked = new Sample {Fixture::rate, std::vector<int16_t>(768, 12000)};
+    marked->fileCuts = {0, 128, 256};
+    std::fill(marked->stereo.begin() + 512, marked->stereo.end(), -12000);
+    slice.engine.swapSample(0, marked);
+    slice.apply();
+    slice.render(100, false, 0, false, 1);
+    check(slice.pcm.back() < 0, "Slice can read source WAV markers while the legacy head map uses Equal");
+
+    auto phraseFixture = std::make_unique<Fixture>();
+    auto& phrase = *phraseFixture;
+    phrase.group(0, 0) = cutModel;
+    phrase.patch(0, cutModel, Gate) = 1000;
+    std::copy(sampleEngineDefaults.begin(), sampleEngineDefaults.end(), phrase.settings.begin() + sampleEngineOffset);
+    phrase.settings[sampleEngineOffset + CutClock] = 1;
+    phrase.settings[sampleEngineOffset + CutRate] = 1000;
+    phrase.settings[sampleEngineOffset + CutDuty] = 50;
+    phrase.settings[sampleEngineOffset + CutMap] = 1;
+    phrase.settings[sampleEngineOffset + CutRegions] = 2;
+    auto* segments = new Sample {Fixture::rate, std::vector<int16_t>(4096, -13000)};
+    std::fill_n(segments->stereo.begin(), 2048, 13000);
+    phrase.engine.swapSample(0, segments);
+    phrase.apply();
+    phrase.render(1250, false, 0, false, 1);
+    check(phrase.pcm[2 * 250] > 0 && phrase.pcm[2 * 700] == 0 && phrase.pcm.back() < 0,
+        "the Cut-Ups clock visits a new region and Cut Gate leaves a gap");
+    phrase.engine.swapSample(0, nullptr);
+    delete segments;
+
+    phrase.group(0, 0) = textureModel;
+    phrase.patch(0, textureModel, Gate) = 1000;
+    phrase.patch(0, textureModel, voiceWords + 1) = 12;
+    phrase.patch(0, textureModel, voiceWords + 2) = 20;
+    phrase.settings[sampleEngineOffset + TextureSubHz] = 2;
+    phrase.engine.swapSample(0, new Sample {Fixture::rate, std::vector<int16_t>(12000, 12000)});
+    phrase.apply();
+    phrase.render(900, false, 0, false, 1);
+    check(phrase.pcm[100] > 0 && phrase.pcm[1700] == 0, "sub-Hertz Texture leaves space after the first event");
+
+    auto waveFixture = std::make_unique<Fixture>();
+    auto& waveset = *waveFixture;
+    waveset.group(0, 0) = wavesetModel;
+    waveset.patch(0, wavesetModel, voiceWords) = 8;
+    std::copy(sampleEngineDefaults.begin(), sampleEngineDefaults.end(), waveset.settings.begin() + sampleEngineOffset);
+    auto* cyclic = new Sample {Fixture::rate, std::vector<int16_t>(4096)};
+    for (int i = 0; i < 2048; ++i) {
+        constexpr double tau = 6.283185307179586;
+        const auto value = int16_t(7000 * std::sin(tau * i / 64) + 3500 * std::sin(tau * i / 16));
+        cyclic->stereo[2 * i] = cyclic->stereo[2 * i + 1] = value;
+    }
+    cyclic->analyzeWavesets();
+    check(!cyclic->wavesetMap(4).empty() && cyclic->wavesetMap(4) != cyclic->wavesetMap(0),
+        "Waveset detail uses a prepared filtered analysis map");
+    waveset.engine.swapSample(0, cyclic);
+    waveset.settings[sampleEngineOffset + WaveProcess] = 1;
+    waveset.apply();
+    waveset.render(400, false, 0, false, 1);
+    check(!waveset.audible(), "Omit at full depth suppresses each Wavesets cycle");
+    waveset.settings[sampleEngineOffset + WaveProcess] = 9;
+    waveset.apply();
+    waveset.render(400, false, 0, false, 1);
+    check(waveset.audible(), "reversing cycles keeps the source audible");
 }
 
 void masterOutput() {
@@ -524,7 +1066,7 @@ void compactMixerUpdates() {
             words[2 * g] = f.settings[groupOffset + g * groupWords + 1];
             words[2 * g + 1] = f.settings[panOffset + g];
         }
-        std::copy(f.settings.begin() + mixFxOffset, f.settings.end(), words.begin() + 2 * groups);
+        std::copy_n(f.settings.begin() + mixFxOffset, mixerWords - 2 * groups, words.begin() + 2 * groups);
         return words;
     };
     for (int edit = 0; edit < 12; ++edit) {
@@ -773,6 +1315,35 @@ void layeredHeadWarps() {
         "fractional head ticks can land between shared clock ticks");
 }
 
+void intermediateGridModes() {
+    for (int code : {3, 4}) {
+        auto fixture = std::make_unique<Fixture>();
+        auto& grid = *fixture;
+        int size = code == 3 ? 10 : 14;
+        int corner = (size - 1) * 16 + size - 1;
+        grid.path(0, 0, 24, {0, corner + 1, corner, corner + 16});
+        grid.settings[trkr::gridSizeOffset] = code;
+        grid.settings[trkr::straightOffset] = 1;
+        grid.group(0, 2) = 2;
+        grid.apply();
+        grid.tick(0);
+        grid.tick(24);
+        check(grid.position(0, 0) == corner && grid.midi.count == 1, "both new sizes play the last visible cell");
+        grid.tick(48);
+        check(grid.position(0, 0) == 0, "both new sizes skip visits past the right and bottom edges");
+        grid.render(16, false, 0, false, corner + 2);
+        check(grid.midi.count == 0, "preview ignores the inactive cell beside the corner");
+
+        grid.settings[trkr::gridSizeOffset] = 0;
+        grid.apply();
+        grid.render(1, true, 0, true);
+        grid.frame = 1;
+        grid.tick(24);
+        check(grid.position(0, 0) == corner + 1 && grid.midi.count == 1,
+            "expanding the grid restores the original outer visits");
+    }
+}
+
 void cellModes() {
     Fixture grid;
     grid.path(0, 0, 24, {0, 8, 17, 255});
@@ -933,6 +1504,39 @@ void noiseWavesetsAndGlitch() {
         "Glitch amount and amount locks cannot turn on repeats without GLT on the FX head");
 }
 
+void ampLockReadout() {
+    using namespace trkr;
+    Fixture f;
+    constexpr int head = 0, cell = 21, index = displayAmp + head * displayAmpWords;
+    f.group(head, 0) = noiseModel;
+    f.patch(head, noiseModel, AmpAttack) = 12;
+    f.patch(head, noiseModel, AmpSustain) = 72;
+    f.patch(head, noiseModel, Gate) = 220;
+    f.settings[lockCountOffset] = 2;
+    f.settings[lockOffset] = (head * cells + cell) * lockFields + AmpAttack;
+    f.settings[lockOffset + 1] = 100;
+    f.settings[lockOffset + 2] = (head * cells + cell) * lockFields + Tune;
+    f.settings[lockOffset + 3] = -7;
+    f.apply();
+    f.render(192, false, 0, false, 1 + head * cells + cell);
+    const uint64_t state = f.display[index];
+    const int initial = (state >> 16) & 0xffff;
+    check((state & 0xffff) == 21 && ((state >> 32) & 0xffff) == cell + 1
+        && (state >> 48) == ((1 << 0) | (1 << 5)), "Amp ADSR reports the playing cell, age and applied locks");
+    check((f.display[index + 1] & 0xffff) == 100 && (f.display[index + 2] & 0xffff) == 220
+        && int16_t(f.display[index + 2] >> 16) == -7 && initial > 1800 && initial < 2100,
+        "Amp ADSR reports latched values and follows the locked attack");
+    f.render(384, false);
+    check(((f.display[index] >> 16) & 0xffff) > initial, "the amplitude cursor advances");
+    f.settings[lockBypassOffset] = 1;
+    f.apply();
+    f.render(192, false, 0, false, 1 + head * cells + cell);
+    check((f.display[index] >> 48) == 0 && (f.display[index + 1] & 0xffff) == 12,
+        "bypass reads back the base amp envelope");
+    f.render(6000, false);
+    check(f.display[index] == 0, "the amplitude cursor clears when the voice ends");
+}
+
 void filterLockReadout() {
     Fixture f;
     constexpr int head = 1, cell = 101;
@@ -972,10 +1576,201 @@ void filterLockReadout() {
     check(f.display[index] == 0, "the filter readout clears after the head falls silent");
 }
 
+void filterPeakCutoff() {
+    using namespace trkr;
+    Fixture f(48000);
+    constexpr int head = 1, cell = 101, preview = 1 + head * cells + cell;
+    constexpr int index = displayFilter + head * displayFilterWords;
+    f.group(head, 0) = noiseModel;
+    f.patch(head, noiseModel, Cutoff) = 100;
+    f.patch(head, noiseModel, FilterAmount) = 100;
+    f.patch(head, noiseModel, FilterAttack) = 20;
+    f.patch(head, noiseModel, FilterSustain) = 100;
+    f.patch(head, noiseModel, Gate) = 220;
+    auto hz = [&] { return (f.display[index] >> 16) & 0xffff; };
+    f.apply();
+    f.render(1440, false, 0, false, preview);
+    check(hz() == 1600 && f.display[index + 3] == 0, "peak off retains the four-octave envelope");
+    f.settings[filterPeakOffset + head * modelCount + noiseModel] = 16000;
+    f.apply();
+    f.render(1440, false, 0, false, preview);
+    check(hz() >= 15999 && hz() <= 16001 && f.display[index + 3] == 16000,
+        "peak cutoff reaches 16 kHz from a 100 Hz base at full envelope level");
+    f.settings[lockCountOffset] = 1;
+    f.settings[lockOffset] = (head * cells + cell) * lockFields + filterPeakField;
+    f.settings[lockOffset + 1] = 0;
+    f.apply();
+    f.render(1440, false, 0, false, preview);
+    check(hz() == 1600 && f.display[index + 3] == 0 && (f.display[index] >> 48) == (1 << 8),
+        "a cell can lock peak cutoff off and use its envelope amount");
+    f.settings[lockBypassOffset] = 1;
+    f.apply();
+    f.render(1440, false, 0, false, preview);
+    check(hz() >= 15999 && (f.display[index] >> 48) == 0, "bypass restores the base peak target");
+}
+
+void collisionVoices() {
+    using namespace trkr;
+    auto configure = [](Fixture& f, int a, int b, int x, int y) {
+        const std::array<int, groups> weights {a, b, x, y};
+        f.settings[1] = 0;
+        std::fill_n(f.settings.data() + gateOffset, cells, 0);
+        for (int g = 0; g < groups; ++g) {
+            auto* collision = f.settings.data() + collisionOffset + g * collisionWords;
+            for (int other = 0; other < groups; ++other)
+                f.settings[collisionPairOffset + g * groups + other] = g == other ? 0 : weights[g];
+            collision[1] = 3;
+            collision[3] = 2;
+            std::copy_n(&f.patch(g, 3, 0), voiceWords, collision + collisionHeader);
+            collision[collisionHeader + voiceWords + 2] = 100;
+            collision[collisionHeader + voiceWords + 4] = 10;
+        }
+        f.path(0, 0, 24, {12, 13, 14, 15});
+        f.path(0, 1, 24, {3, 9, 14, 21});
+        f.path(0, 2, 24, {8, 10, 16, 17});
+        f.path(0, 3, 24, {2, 4, 19, 23});
+    };
+    Fixture same;
+    configure(same, 100, 0, 100, 100);
+    same.apply();
+    same.tick(47);
+    check(!same.audible() && same.display[displayCollision] == 0, "crossings ahead do not play a Collision voice");
+    same.tick(48);
+    check(same.display[displayCollision] == 1, "a zero-weight head can collide but cannot win");
+    same.render(256);
+    check(same.audible() && same.midi.count == 0, "Collision makes onboard sound on a rest without adding MIDI");
+    same.tick(95);
+    check(same.display[displayCollision] == 0, "holding or leaving a crossing does not retrigger Collision");
+
+    Fixture staggered;
+    configure(staggered, 100, 100, 100, 100);
+    staggered.path(0, 1, 36, {3, 9, 14, 21});
+    staggered.dwell(0, 1, 0) = 24;
+    staggered.apply();
+    staggered.tick(60);
+    check(staggered.position(0, 0) == 14 && staggered.position(0, 1) == 14
+        && staggered.display[displayCollision] == 0, "a later arrival into an occupied cell stays silent");
+
+    Fixture weighted;
+    configure(weighted, 75, 25, 100, 100);
+    weighted.apply();
+    int winsA = 0, winsB = 0;
+    for (int i = 0; i < 160; ++i) {
+        weighted.tick(48 + 96 * i);
+        int winner = int(weighted.display[displayCollision]);
+        winsA += winner == 1;
+        winsB += winner == 2;
+    }
+    check(winsA + winsB == 160 && winsA > 100 && winsA < 140,
+        "only arriving weights enter the draw and 75:25 favors A");
+
+    Fixture replace;
+    configure(replace, 100, 0, 0, 0);
+    for (int g = 0; g < groups; ++g) {
+        replace.group(g, 2) = 3;
+        replace.cell(2, g) = 100;
+    }
+    replace.settings[gateOffset + 14] = 1;
+    replace.settings[gateOffset + 16] = 1;
+    replace.apply();
+    replace.tick(48);
+    check(replace.display[displayCollision] == 1 && replace.midi.count == 1 && replace.midi.hits[0].channel == 2,
+        "the Collision voice replaces both arriving hits, including MIDI, while an unrelated head still plays");
+    check(!(replace.display[1 + planes * displayStride]) && !(replace.display[2 + planes * displayStride]),
+        "neither of the replaced heads triggers a regular voice");
+
+    Fixture fullReson;
+    configure(fullReson, 0, 100, 0, 0);
+    fullReson.settings[collisionOffset + collisionWords + 2] = int(Synthesis::FullReson);
+    const std::array<int, fullResonWords> reson {1, 0, 100, 80, 4, 1000, 55, 35, 100, 100, 50, 0, 25, 0, 120, 50,
+        10, 60, 40, 35, 20, 10, 91, 1, 10, 20, 0, 15, 80, 20000, 100, 0, 0};
+    std::copy(reson.begin(), reson.end(), fullReson.settings.begin() + collisionResonOffset + fullResonWords);
+    fullReson.apply();
+    fullReson.tick(48);
+    fullReson.render(256);
+    check(fullReson.display[displayCollision] == 2 && fullReson.audible(),
+        "the winning head plays its independent Full RESON Collision patch");
+
+    Fixture fullTable;
+    configure(fullTable, 100, 0, 0, 0);
+    fullTable.settings[collisionOffset + 2] = int(Synthesis::FullTable);
+    const std::array<int, fullTableWords> tone {
+        2, 0, 80, 75, 1, 900, 20, 0, 0, 500, 0, 0, 18000, 0, 40, 160, 100, 15, 100, 20, 1,
+        5, 4, 80, 7, 70, 50, 27100, 45, 85, 50, 400, 60, 4000, 5, 30, 1600, 0, 75, 20
+    };
+    std::copy(tone.begin(), tone.end(), fullTable.settings.begin() + collisionTableOffset);
+    fullTable.apply();
+    fullTable.tick(48);
+    fullTable.render(256);
+    check(fullTable.display[displayCollision] == 1 && fullTable.audible(),
+        "the winning head plays its independent WT FULL Collision patch");
+
+    Fixture fullFm;
+    configure(fullFm, 100, 0, 0, 0);
+    fullFm.settings[collisionOffset + 2] = int(Synthesis::FullFm);
+    FullFmWords alternate {0, 0, 100, 75, 2, 10000, 170, 20, 20000, 230, 230, 100, 18000, 0, 0,
+        600, 120, 0, 25, 20, 0, 70, 60, 0, 0, 750, 35, 1, 0, 1200, 20, 1};
+    std::copy(alternate.begin(), alternate.end(), fullFm.settings.begin() + collisionFmOffset);
+    fullFm.apply();
+    fullFm.tick(48);
+    fullFm.render(256);
+    bool stereo = false;
+    for (size_t i = 0; i < fullFm.pcm.size(); i += 2) stereo |= fullFm.pcm[i] != fullFm.pcm[i + 1];
+    check(fullFm.display[displayCollision] == 1 && fullFm.audible() && stereo && fullFm.midi.count == 0,
+        "the selected Collision voice plays its own stereo Full FM patch");
+
+    Fixture pair;
+    configure(pair, 0, 0, 0, 0);
+    pair.settings[collisionPairOffset + 2] = 90; // A prefers X, and has no weight against B.
+    pair.settings[collisionPairOffset + groups] = 100; // B wins against A.
+    pair.apply();
+    pair.tick(48);
+    check(pair.display[displayCollision] == 2, "weights against a different opponent do not enter the draw");
+    pair.path(0, 1, 24, {3, 9, 18, 21});
+    pair.path(0, 2, 24, {8, 10, 14, 17});
+    pair.apply();
+    pair.frame = 0;
+    pair.render(1, true, 0, true);
+    pair.tick(48);
+    check(pair.display[displayCollision] == 1, "the same head can win against X and lose against B");
+
+    Fixture zeroPair;
+    configure(zeroPair, 0, 0, 0, 0);
+    zeroPair.settings[collisionPairOffset + 2] = 100;
+    zeroPair.settings[gateOffset + 14] = 1;
+    for (int g = 0; g < 2; ++g) {
+        zeroPair.group(g, 2) = 3;
+        zeroPair.cell(2, g) = 100;
+    }
+    zeroPair.apply();
+    zeroPair.tick(48);
+    check(zeroPair.display[displayCollision] == 0 && zeroPair.midi.count == 2,
+        "a matchup with both weights at zero leaves both regular hits in place");
+
+    Fixture simultaneous;
+    configure(simultaneous, 100, 0, 100, 0);
+    simultaneous.path(0, 3, 24, {2, 4, 16, 23});
+    simultaneous.apply();
+    simultaneous.tick(48);
+    check(simultaneous.display[displayCollision] == 5, "two separate cells can each trigger a collision on the same frame");
+}
+
 int main() {
+    stolenVoiceFade();
+    clipboardGapPlayback();
+    fullNoiseVoices();
+    fullFmVoices();
+    fullResonVoices();
+    fullTableVoices();
+    collisionVoices();
     filterLockReadout();
+    filterPeakCutoff();
+    ampLockReadout();
     noiseWavesetsAndGlitch();
     samplePhraseEngines();
+    grainCloudControls();
+    weaveLayerControls();
+    expandedSampleEngines();
     songBpmAndWarps();
     masterOutput();
     mixerSends();
@@ -989,6 +1784,7 @@ int main() {
     layeredHeadWarps();
     presetAudition();
     cellModes();
+    intermediateGridModes();
     Fixture dual;
     dual.path(0, 0, 24, {12, 13, 14, 15, 16, 17});
     dual.path(0, 1, 36, {3, 9, 15, 21, 27});
@@ -1093,6 +1889,20 @@ int main() {
         "a three-cell path wraps after three steps while the longer path continues");
     clock.tick(168);
     check(clock.position(0, 1) == 20, "a seven-cell path wraps after seven steps");
+
+    for (const auto& rate : {std::array<int, 2>{3, 96}, {4, 72}, {5, 16}, {6, 8}, {7, 6}, {8, 3}}) {
+        Fixture extended;
+        extended.path(0, 0, 24, {10, 11});
+        extended.pathRate(0, 0) = rate[0];
+        extended.settings[trkr::straightOffset] = 1;
+        extended.apply();
+        extended.tick(rate[1] - 1);
+        check(extended.position(0, 0) == 10, "extended rate holds until its step boundary");
+        extended.tick(rate[1]);
+        check(extended.position(0, 0) == 11, "extended rate advances on its step boundary");
+        extended.tick(2 * rate[1]);
+        check(extended.position(0, 0) == 10, "extended rate wraps the path on schedule");
+    }
 
     Fixture timing;
     timing.path(0, 0, 12, {0, 1, 2});

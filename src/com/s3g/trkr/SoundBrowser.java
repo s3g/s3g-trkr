@@ -31,7 +31,7 @@ final class SoundBrowser {
     int soundType() {
         int model = pattern.group(head, 0);
         if (cursor == 0 && engine == activeEngine && type() == activeType
-                && engine < SoundPresets.SAMPLE && model < VoicePatch.SYNTHS) return model;
+                && SoundPresets.isDrumEngine(engine) && model < VoicePatch.SYNTHS) return model;
         return type();
     }
     String[] types() { return SoundPresets.types(engine); }

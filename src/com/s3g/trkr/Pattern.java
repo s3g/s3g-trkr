@@ -20,6 +20,8 @@ final class Pattern {
     static final int SYNTH_PATCH_BASE = SYNTH_BASE + GROUPS;
     static final int SLICE_BASE = SYNTH_PATCH_BASE + GROUPS * VoicePatch.SYNTHS * 2 * VoicePatch.SYNTH_WORDS;
     static final int GRID_SIZE = SLICE_BASE + GROUPS * CELLS;
+    // Array indices are saved grid codes and must match gridSizesByCode in Engine.cpp.
+    private static final int[] GRID_SIZES_BY_CODE = {COLS, 8, 12, 10, 14};
     static final int LOCK_BYPASS = GRID_SIZE + 1, LOCK_COUNT = LOCK_BYPASS + 1, LOCK_BASE = LOCK_COUNT + 1;
     static final int LOCK_CAPACITY = 1024, MIX_FX = LOCK_BASE + LOCK_CAPACITY * 2;
     static final int OLD_MIX_WORDS = MIX_FX + MixEffects.LEGACY_WORDS;
@@ -27,25 +29,50 @@ final class Pattern {
     static final int PHRASE_BASE = MIX_FX + MixEffects.WORDS;
     static final int PHRASE_PATCH_WORDS = VoicePatch.WORDS + VoicePatch.SYNTH_WORDS;
     static final int V021_WORDS = PHRASE_BASE + GROUPS * (VoicePatch.NOISE_MODEL - VoicePatch.LEGACY_ENGINES) * PHRASE_PATCH_WORDS;
-    static final int GLITCH_BASE = V021_WORDS + GROUPS * (VoicePatch.ENGINES - VoicePatch.NOISE_MODEL) * PHRASE_PATCH_WORDS;
-    static final int WORDS = GLITCH_BASE + GROUPS * VoicePatch.GLITCH_FIELDS.length;
-    static final int SLICE_MODEL = 7, CUT_MODEL = 8, TEXTURE_MODEL = 9, GRAIN_MODEL = 10, WEAVE_MODEL = 11, SLICE_MODE = 3;
-    static boolean usesSample(int model) { return model >= VoicePatch.SYNTHS && model != VoicePatch.NOISE_MODEL; }
-    static boolean usesRegions(int model) { return model >= SLICE_MODEL && model != VoicePatch.NOISE_MODEL; }
-    static boolean hasEngineControls(int model) { return model < VoicePatch.SYNTHS || model >= CUT_MODEL; }
+    static final int GLITCH_BASE = V021_WORDS + GROUPS * (VoicePatch.FULL_NOISE_MODEL - VoicePatch.NOISE_MODEL) * PHRASE_PATCH_WORDS;
+    static final int COLLISION_BASE = GLITCH_BASE + GROUPS * VoicePatch.GLITCH_FIELDS.length;
+    static final int COLLISION_HEADER = 4, COLLISION_WORDS = COLLISION_HEADER + PHRASE_PATCH_WORDS;
+    static final int COLLISION_PAIR_BASE = COLLISION_BASE + GROUPS * COLLISION_WORDS;
+    static final int FULL_FM_BASE = COLLISION_PAIR_BASE + GROUPS * GROUPS;
+    static final int COLLISION_FM_BASE = FULL_FM_BASE + GROUPS * VoicePatch.SYNTHS * FullFmPatch.COUNT;
+    static final int FULL_RESON_BASE = COLLISION_FM_BASE + GROUPS * FullFmPatch.COUNT;
+    static final int COLLISION_RESON_BASE = FULL_RESON_BASE + GROUPS * VoicePatch.SYNTHS * FullResonPatch.COUNT;
+    static final int FULL_TABLE_BASE = COLLISION_RESON_BASE + GROUPS * FullResonPatch.COUNT;
+    static final int COLLISION_TABLE_BASE = FULL_TABLE_BASE + GROUPS * VoicePatch.SYNTHS * FullTablePatch.COUNT;
+    static final int FULL_NOISE_BASE = COLLISION_TABLE_BASE + GROUPS * FullTablePatch.COUNT;
+    static final int COLLISION_NOISE_BASE = FULL_NOISE_BASE + GROUPS * (VoicePatch.WORDS + FullNoisePatch.COUNT);
+    static final int FILTER_PEAK_BASE = COLLISION_NOISE_BASE + GROUPS * FullNoisePatch.COUNT;
+    static final int COLLISION_PEAK_BASE = FILTER_PEAK_BASE + GROUPS * VoicePatch.ENGINES;
+    static final int GRAIN_PATCH_BASE = COLLISION_PEAK_BASE + GROUPS;
+    private static final int COLLISION_GRAIN_BASE = GRAIN_PATCH_BASE + GROUPS * GrainPatch.COUNT;
+    static final int WEAVE_PATCH_BASE = COLLISION_GRAIN_BASE + GROUPS * GrainPatch.COUNT;
+    private static final int COLLISION_WEAVE_BASE = WEAVE_PATCH_BASE + GROUPS * WeavePatch.COUNT;
+    static final int SAMPLE_ENGINE_BASE = COLLISION_WEAVE_BASE + GROUPS * WeavePatch.COUNT;
+    private static final int COLLISION_SAMPLE_ENGINE_BASE = SAMPLE_ENGINE_BASE + GROUPS * SamplePatch.COUNT;
+    static final int WORDS = COLLISION_SAMPLE_ENGINE_BASE + GROUPS * SamplePatch.COUNT;
+    static final int SLICE_MODEL = 7, CUT_MODEL = 8, TEXTURE_MODEL = 9, GRAIN_MODEL = GrainPatch.MODEL, WEAVE_MODEL = WeavePatch.MODEL, SLICE_MODE = 3;
+    static boolean usesSample(int model) { return model >= VoicePatch.SYNTHS && model != VoicePatch.NOISE_MODEL && model != VoicePatch.FULL_NOISE_MODEL; }
+    static boolean usesRegions(int model) { return model >= SLICE_MODEL && usesSample(model); }
+    static boolean hasEngineControls(int model) { return model >= 0 && model < VoicePatch.ENGINES; }
     static final int MASK_WORDS = CELLS / Long.SIZE, DISPLAY_STRIDE = MASK_WORDS + 2;
     static final int DISPLAY_HEADS = 1 + PLANES * DISPLAY_STRIDE + GROUPS;
     static final int DISPLAY_SONG = DISPLAY_HEADS + PLANES;
     static final int DISPLAY_WARP = DISPLAY_SONG + 1, DISPLAY_PEAK = DISPLAY_WARP + 1;
     static final int DISPLAY_RMS = DISPLAY_PEAK + 1, DISPLAY_DUCK = DISPLAY_RMS + 1;
-    static final int DISPLAY_FILTER = DISPLAY_DUCK + 1, DISPLAY_FILTER_WORDS = 3;
-    static final int DISPLAY_WORDS = DISPLAY_FILTER + GROUPS * DISPLAY_FILTER_WORDS;
+    static final int DISPLAY_FILTER = DISPLAY_DUCK + 1, DISPLAY_FILTER_WORDS = 4;
+    static final int DISPLAY_COLLISION = DISPLAY_FILTER + GROUPS * DISPLAY_FILTER_WORDS;
+    static final int DISPLAY_AMP = DISPLAY_COLLISION + 1, DISPLAY_AMP_WORDS = 3;
+    static final int DISPLAY_WORDS = DISPLAY_AMP + GROUPS * DISPLAY_AMP_WORDS;
+
+    static int envelopeDisplay(int group, boolean filter) {
+        return filter ? DISPLAY_FILTER + group * DISPLAY_FILTER_WORDS : DISPLAY_AMP + group * DISPLAY_AMP_WORDS;
+    }
     private static final int OLD_COLS = 6, OLD_CELLS = 30, OLD_HEAD_WORDS = 130;
     private static final int OLD_GROUP_BASE = 2 + PLANES * OLD_CELLS;
     private static final int OLD_HEAD_BASE = OLD_GROUP_BASE + GROUPS * GROUP_WORDS;
     private static final int OLD_WORDS = OLD_HEAD_BASE + PLANES * GROUPS * OLD_HEAD_WORDS;
     static final String[] PADS = {"A", "B", "X", "Y"};
-    static final String[] MODELS = {"KICK", "SNARE", "HAT", "METAL", "TOM", "CLAP", "SAMPLE", "SLICE", "CUT-UPS", "TEXTURE", "GRAINS", "WEAVE", "NOISE", "WAVESETS"};
+    static final String[] MODELS = {"KICK", "SNARE", "HAT", "METAL", "TOM", "CLAP", "SAMPLE", "SLICE", "CUT-UPS", "TEXTURE", "GRAINS", "WEAVE", "NOISE", "WAVESETS", "NOISE FULL"};
     static final String[] ROLES = {"PITCH", "VELOCITY", "CHANCE", "FX"};
     static final String[] OUTPUTS = {"INT", "MIDI", "BOTH"};
     static final String[] MODES = {"NOTE", "SPEED", "DRUM", "SLICE"};
@@ -82,6 +109,8 @@ final class Pattern {
         Burst.defaults(values, BURST_BASE);
         resetSynths();
         resetSamplePhrases();
+        resetCollisions();
+        resetExtendedTones();
         Arrays.fill(values, GATE_BASE, DRUM_NOTE_BASE, 1);
         for (int g = 0; g < GROUPS; g++) {
             setGroup(g, 0, g);
@@ -117,7 +146,7 @@ final class Pattern {
         this();
         for (int i = 0; i < warpRefs.length; ++i) warpRefs[i] = store.getString("pattern.warp." + i, SongWarps.OFF);
         warpBypass = store.getInt("pattern.warp.bypass", 0) & ((1 << GROUPS) - 1);
-        for (String key : new String[]{"values.16.glitch", "values.16.samplefx", "values.16.duckfx", "values.16.busfx", "values.16.mixfx", "values.16.cells", "values.16.voices",
+        for (String key : new String[]{"values.16.sampleEngines", "values.16.weave", "values.16.grains", "values.16.filterPeak", "values.16.fullNoise", "values.16.fullTable", "values.16.fullReson", "values.16.fullFm", "values.16.collisionPairs", "values.16.collision", "values.16.glitch", "values.16.samplefx", "values.16.duckfx", "values.16.busfx", "values.16.mixfx", "values.16.cells", "values.16.voices",
                 "values.16.synth", "values.16.mix", "values.16.rhythm", "values.16", "values"}) {
             if (!store.contains(key)) continue;
             decode(store.getString(key, ""));
@@ -162,8 +191,201 @@ final class Pattern {
     void setSlice(int g, int cell, int slice) { values[SLICE_BASE + g * CELLS + cell] = Math.max(0, Math.min(127, slice)); }
     static String sliceLabel(int slice) { return (slice < 9 ? "S0" : "S") + (slice + 1); }
 
-    int gridSize() { return values[GRID_SIZE] == 1 ? 8 : values[GRID_SIZE] == 2 ? 12 : COLS; }
-    void setGridSize(int size) { values[GRID_SIZE] = size == 8 ? 1 : size == 12 ? 2 : 0; }
+    private static int collision(int g) { return COLLISION_BASE + g * COLLISION_WORDS; }
+    int collisionWeight(int g, int opponent) { return values[COLLISION_PAIR_BASE + g * GROUPS + opponent]; }
+    void setCollisionWeight(int g, int opponent, int weight) {
+        values[COLLISION_PAIR_BASE + g * GROUPS + opponent] = g == opponent ? 0 : Math.max(0, Math.min(100, weight));
+    }
+    boolean collisionEnabled(int g) {
+        for (int other = 0; other < GROUPS; ++other)
+            if (collisionWeight(g, other) > 0) return true;
+        return false;
+    }
+    int collisionModel(int g) { return values[collision(g) + 1]; }
+    int collisionSynth(int g) { return values[collision(g) + 2]; }
+    int collisionMode(int g) { return values[collision(g) + 3]; }
+    void setCollisionMode(int g, int mode) { values[collision(g) + 3] = Math.max(0, Math.min(2, mode)); }
+
+    static int[] collisionToneFields(int model, int synthesis) {
+        TonePages tone = VoicePatch.fullTone(model, synthesis);
+        if (tone != null) return tone.fields;
+        if (model < VoicePatch.SYNTHS) return VoicePatch.ENV_FIELDS[2 + synthesis];
+        return model >= CUT_MODEL ? VoicePatch.phraseFields(model) : EMPTY_FIELDS;
+    }
+    private static final int[] EMPTY_FIELDS = {};
+
+    private int collisionVoiceIndex(int g, int field) {
+        if (field == VoicePatch.PEAK_CUTOFF) return COLLISION_PEAK_BASE + g;
+        if (field >= FullFmPatch.FIRST) return extendedVoiceIndex(g, -1, field);
+        int base = collision(g) + COLLISION_HEADER;
+        if (field < VoicePatch.WORDS) return base + field;
+        int[] tone = collisionToneFields(collisionModel(g), collisionSynth(g));
+        return base + VoicePatch.WORDS + field - tone[0];
+    }
+    int collisionVoice(int g, int field) { return values[collisionVoiceIndex(g, field)]; }
+    void setCollisionVoice(int g, int field, int value) {
+        if (FullTablePatch.contains(field)) {
+            FullTablePatch.edit(values, extendedVoiceIndex(g, -1, FullTablePatch.FIRST), field, value);
+        } else if (field >= FullNoisePatch.FIRST && field < VoicePatch.PEAK_CUTOFF) {
+            FullNoisePatch.edit(values, extendedVoiceIndex(g, -1, FullNoisePatch.FIRST), field, value);
+        } else {
+            values[collisionVoiceIndex(g, field)] = VoicePatch.clamp(field, value);
+        }
+    }
+
+    void setCollisionEngine(int g, int model, int synthesis) {
+        int base = collision(g);
+        values[base + 1] = model;
+        values[base + 2] = synthesis;
+        values[base + 3] = model < VoicePatch.SYNTHS || model == VoicePatch.NOISE_MODEL ? 2 : 0;
+        Arrays.fill(values, base + COLLISION_HEADER, base + COLLISION_WORDS, 0);
+        setCollisionVoice(g, VoicePatch.PEAK_CUTOFF, 0);
+        for (int field = 0; field < VoicePatch.WORDS; ++field)
+            setCollisionVoice(g, field, VoicePatch.defaultFor(model, field));
+        if (VoicePatch.fullTone(model, synthesis) != null) return;
+        for (int field : collisionToneFields(model, synthesis))
+            setCollisionVoice(g, field, VoicePatch.defaultFor(model, field));
+    }
+
+    private void resetCollisions() {
+        int[] models = {3, 4, VoicePatch.NOISE_MODEL, 5};
+        int[] synths = {VoicePatch.RESON, VoicePatch.TABLE, VoicePatch.FM, VoicePatch.FM};
+        Arrays.fill(values, COLLISION_PAIR_BASE, FULL_FM_BASE, 0);
+        for (int g = 0; g < GROUPS; ++g) {
+            values[collision(g)] = 0;
+            setCollisionEngine(g, models[g], synths[g]);
+        }
+    }
+
+    private static int extendedVoiceIndex(int g, int model, int field) {
+        if (field >= SamplePatch.FIRST) {
+            int base = model < 0 ? COLLISION_SAMPLE_ENGINE_BASE : SAMPLE_ENGINE_BASE;
+            return base + g * SamplePatch.COUNT + field - SamplePatch.FIRST;
+        }
+        if (field >= WeavePatch.FIRST) {
+            int base = model < 0 ? COLLISION_WEAVE_BASE : WEAVE_PATCH_BASE;
+            return base + g * WeavePatch.COUNT + field - WeavePatch.FIRST;
+        }
+        if (field >= GrainPatch.FIRST) {
+            int base = model < 0 ? COLLISION_GRAIN_BASE : GRAIN_PATCH_BASE;
+            return base + g * GrainPatch.COUNT + field - GrainPatch.FIRST;
+        }
+        if (field >= FullNoisePatch.FIRST) {
+            int base = model < 0 ? COLLISION_NOISE_BASE + g * FullNoisePatch.COUNT
+                : fullNoiseVoice(g) + VoicePatch.WORDS;
+            return base + field - FullNoisePatch.FIRST;
+        }
+        TonePages tone = VoicePatch.extendedTone(field);
+        int base = tone.first == FullFmPatch.FIRST ? FULL_FM_BASE
+            : tone.first == FullResonPatch.FIRST ? FULL_RESON_BASE : FULL_TABLE_BASE;
+        int index = model < 0 ? GROUPS * VoicePatch.SYNTHS + g : g * VoicePatch.SYNTHS + model;
+        return base + index * tone.fields.length + field - tone.first;
+    }
+
+    private static int fullNoiseVoice(int g) { return FULL_NOISE_BASE + g * (VoicePatch.WORDS + FullNoisePatch.COUNT); }
+
+    private static void resetSampleTone(int[] settings, int model, TonePages tone) {
+        for (int g = 0; g < GROUPS; ++g)
+            for (int field : tone.fields) {
+                int initial = VoicePatch.defaultFor(model, field);
+                settings[extendedVoiceIndex(g, model, field)] = initial;
+                settings[extendedVoiceIndex(g, -1, field)] = initial;
+            }
+    }
+
+    private static void migrateSampleTones(int[] settings, int words) {
+        if (words <= GRAIN_PATCH_BASE) resetSampleTone(settings, GRAIN_MODEL, GrainPatch.DEFINITION);
+        if (words <= WEAVE_PATCH_BASE) resetSampleTone(settings, WEAVE_MODEL, WeavePatch.DEFINITION);
+        if (words <= SAMPLE_ENGINE_BASE) {
+            resetSampleTone(settings, SamplePatch.SAMPLE, SamplePatch.SAMPLE_PAGES);
+            resetSampleTone(settings, SamplePatch.SLICE, SamplePatch.SLICE_PAGES);
+            resetSampleTone(settings, SamplePatch.CUT, SamplePatch.CUT_PAGES);
+            resetSampleTone(settings, SamplePatch.TEXTURE, SamplePatch.TEX_PAGES);
+            resetSampleTone(settings, SamplePatch.WAVESET, SamplePatch.WAVE_PAGES);
+        }
+    }
+
+    private void resetExtendedTones() {
+        migrateSampleTones(values, 0);
+        for (int g = 0; g < GROUPS; ++g) {
+            for (int model = -1; model < VoicePatch.SYNTHS; ++model) {
+                for (int field = FullFmPatch.FIRST; field < FullNoisePatch.FIRST; ++field)
+                    values[extendedVoiceIndex(g, model, field)] = VoicePatch.defaultFor(model, field);
+            }
+            for (int field : FullNoisePatch.DEFINITION.fields) {
+                int initial = VoicePatch.defaultFor(VoicePatch.FULL_NOISE_MODEL, field);
+                setVoice(g, VoicePatch.FULL_NOISE_MODEL, field, initial);
+                values[extendedVoiceIndex(g, -1, field)] = initial;
+            }
+        }
+    }
+
+    void copyCollision(int g, Pattern draft) {
+        setCollisionVoice(g, VoicePatch.PEAK_CUTOFF, draft.collisionVoice(g, VoicePatch.PEAK_CUTOFF));
+        for (int synth = VoicePatch.FULL_FM; synth <= VoicePatch.FULL_TABLE; ++synth) {
+            TonePages tone = VoicePatch.fullTone(synth);
+            int offset = extendedVoiceIndex(g, -1, tone.first);
+            System.arraycopy(draft.values, offset, values, offset, tone.fields.length);
+        }
+        int noise = extendedVoiceIndex(g, -1, FullNoisePatch.FIRST);
+        System.arraycopy(draft.values, noise, values, noise, FullNoisePatch.COUNT);
+        System.arraycopy(draft.values, collision(g), values, collision(g), COLLISION_WORDS);
+        int grain = extendedVoiceIndex(g, -1, GrainPatch.FIRST);
+        System.arraycopy(draft.values, grain, values, grain, GrainPatch.COUNT);
+        int weave = extendedVoiceIndex(g, -1, WeavePatch.FIRST);
+        System.arraycopy(draft.values, weave, values, weave, WeavePatch.COUNT);
+        int sampleEngine = extendedVoiceIndex(g, -1, SamplePatch.FIRST);
+        System.arraycopy(draft.values, sampleEngine, values, sampleEngine, SamplePatch.COUNT);
+        int weights = COLLISION_PAIR_BASE + g * GROUPS;
+        System.arraycopy(draft.values, weights, values, weights, GROUPS);
+    }
+
+    private static void migrateCollisionWeights(int[] words, int savedWords) {
+        if (savedWords != COLLISION_PAIR_BASE) return;
+        for (int g = 0; g < GROUPS; ++g)
+            for (int other = 0; other < GROUPS; ++other)
+                if (other != g) words[COLLISION_PAIR_BASE + g * GROUPS + other] = words[collision(g)];
+    }
+
+    int[] collisionPreview(int g, int cueEnd) {
+        TonePages full = VoicePatch.fullTone(collisionModel(g), collisionSynth(g));
+        int[] sampleFields = VoicePatch.expandedSampleFields(collisionModel(g));
+        int toneWords = sampleFields != null ? sampleFields.length
+            : full == null ? VoicePatch.SYNTH_WORDS : full.fields.length;
+        int[] request = new int[6 + VoicePatch.WORDS + toneWords + 1];
+        request[0] = g;
+        request[1] = collisionModel(g);
+        request[2] = collisionModel(g) < VoicePatch.SYNTHS ? collisionSynth(g) : VoicePatch.FM;
+        request[3] = collisionMode(g);
+        request[4] = group(g, 5);
+        request[5] = cueEnd;
+        int base = collision(g) + COLLISION_HEADER;
+        System.arraycopy(values, base, request, 6, VoicePatch.WORDS);
+        if (sampleFields != null) {
+            for (int i = 0; i < sampleFields.length; ++i)
+                request[6 + VoicePatch.WORDS + i] = collisionVoice(g, sampleFields[i]);
+        } else {
+            System.arraycopy(values, full == null ? base + VoicePatch.WORDS : extendedVoiceIndex(g, -1, full.first),
+                request, 6 + VoicePatch.WORDS, toneWords);
+        }
+        request[request.length - 1] = collisionVoice(g, VoicePatch.PEAK_CUTOFF);
+        return request;
+    }
+
+    private static int gridSizeCode(int size) {
+        for (int code = 0; code < GRID_SIZES_BY_CODE.length; ++code)
+            if (GRID_SIZES_BY_CODE[code] == size) return code;
+        return -1;
+    }
+
+    static boolean supportsGridSize(int size) { return gridSizeCode(size) >= 0; }
+
+    int gridSize() {
+        int code = values[GRID_SIZE];
+        return in(code, 0, GRID_SIZES_BY_CODE.length - 1) ? GRID_SIZES_BY_CODE[code] : COLS;
+    }
+
+    void setGridSize(int size) { values[GRID_SIZE] = Math.max(0, gridSizeCode(size)); }
     boolean containsCell(int cell) { return cell % COLS < gridSize() && cell / COLS < gridSize(); }
     int clipCell(int cell) {
         int edge = gridSize() - 1;
@@ -171,18 +393,19 @@ final class Pattern {
     }
 
     int activeVisits(int p, int g, int[] visits) {
-        int count = 0;
-        for (int i = 0; i < length(p, g); ++i) {
+        int count = 0, stored = length(p, g);
+        for (int i = 0; i < stored; ++i) {
             if (!containsCell(pathCell(p, g, i))) continue;
             if (visits != null) visits[count] = i;
             ++count;
         }
-        if (count != 0) return count;
+        if (count != 0 || stored == 0) return count;
         if (visits != null) visits[0] = 0;
         return 1;
     }
 
     int firstPlayableCell(int p, int g) {
+        if (length(p, g) == 0) return -1;
         for (int i = 0; i < length(p, g); ++i) {
             int address = pathCell(p, g, i);
             if (containsCell(address)) return address;
@@ -211,8 +434,11 @@ final class Pattern {
     boolean heardInMix(int g) { return internal(g) && !muted(g) && (solos == 0 || soloed(g)); }
     int head(int p, int g) { return HEAD_BASE + (p * GROUPS + g) * HEAD_WORDS; }
     int length(int p, int g) { return values[head(p, g)]; }
+    // IDs 0–2 retain the original half, normal and double rates.
+    static final int[] RATE_STEP_TICKS = {48, 24, 12, 96, 72, 16, 8, 6, 3};
+    static final int MAX_LOOP_STEPS = POINTS * 4;
     int rate(int p, int g) { return values[head(p, g) + 1]; }
-    void cycleRate(int p, int g) { values[head(p, g) + 1] = (rate(p, g) + 1) % 3; }
+    void setRate(int p, int g, int rate) { values[head(p, g) + 1] = rate; }
     int pathCell(int p, int g, int i) { return values[head(p, g) + 2 + i * 2]; }
     int dwell(int p, int g, int i) { return values[head(p, g) + 3 + i * 2]; }
     int recordedTicks(int p, int g) {
@@ -231,7 +457,7 @@ final class Pattern {
                 break;
             }
         }
-        return Math.max(1, ticks * (rate == 0 ? 2 : 1) / (rate == 2 ? 2 : 1));
+        return Math.max(1, ticks * RATE_STEP_TICKS[rate] / STEP_TICKS);
     }
     boolean straight(int p, int g) { return (values[STRAIGHT] & (1 << (p * GROUPS + g))) != 0; }
     void setStraight(int p, int g, boolean straight) {
@@ -246,11 +472,14 @@ final class Pattern {
     boolean gate(int cell) { return values[GATE_BASE + cell] != 0; }
     void setGate(int cell, boolean open) { values[GATE_BASE + cell] = open ? 1 : 0; }
     private static int voiceIndex(int g, int engine, int field) {
+        if (field == VoicePatch.PEAK_CUTOFF) return FILTER_PEAK_BASE + g * VoicePatch.ENGINES + engine;
+        if (field >= FullFmPatch.FIRST) return extendedVoiceIndex(g, engine, field);
         if (field >= VoicePatch.GLITCH_WET)
             return GLITCH_BASE + g * VoicePatch.GLITCH_FIELDS.length + field - VoicePatch.GLITCH_WET;
+        if (engine == VoicePatch.FULL_NOISE_MODEL) return fullNoiseVoice(g) + field;
         if (engine >= VoicePatch.LEGACY_ENGINES) {
             int first = engine < VoicePatch.NOISE_MODEL ? VoicePatch.LEGACY_ENGINES : VoicePatch.NOISE_MODEL;
-            int last = engine < VoicePatch.NOISE_MODEL ? VoicePatch.NOISE_MODEL : VoicePatch.ENGINES;
+            int last = engine < VoicePatch.NOISE_MODEL ? VoicePatch.NOISE_MODEL : VoicePatch.FULL_NOISE_MODEL;
             int base = engine < VoicePatch.NOISE_MODEL ? PHRASE_BASE : V021_WORDS;
             int address = (g * (last - first) + engine - first) * PHRASE_PATCH_WORDS;
             int offset = field < VoicePatch.WORDS ? field : VoicePatch.WORDS + field - VoicePatch.phraseFields(engine)[0];
@@ -265,15 +494,42 @@ final class Pattern {
     }
     int voice(int g, int engine, int field) { return values[voiceIndex(g, engine, field)]; }
     void setVoice(int g, int engine, int field, int value) {
-        values[voiceIndex(g, engine, field)] = Math.max(VoicePatch.MIN[field], Math.min(VoicePatch.MAX[field], value));
+        values[voiceIndex(g, engine, field)] = VoicePatch.clamp(field, value);
+    }
+
+    int tableLockBase(int g, int model, int cell, int field, int base) {
+        int recipe = voiceLock(g, cell, FullTablePatch.MODEL);
+        if (field == FullTablePatch.ART) {
+            int type = recipe != NO_LOCK ? 2 : voice(g, model, FullTablePatch.TYPE);
+            int lockedType = voiceLock(g, cell, FullTablePatch.TYPE);
+            if (lockedType != NO_LOCK && lockedType != type) return lockedType == 2 ? 1 : 0;
+        }
+        return recipe == NO_LOCK ? base : FullTablePatch.drumStartValue(recipe, field, base);
+    }
+
+    void editVoice(int g, int model, int field, int value) {
+        if (FullTablePatch.contains(field))
+            FullTablePatch.edit(values, extendedVoiceIndex(g, model, FullTablePatch.FIRST), field, value);
+        else if (field >= FullNoisePatch.FIRST && field < VoicePatch.PEAK_CUTOFF)
+            FullNoisePatch.edit(values, extendedVoiceIndex(g, model, FullNoisePatch.FIRST), field, value);
+        else setVoice(g, model, field, value);
     }
 
     static final int NO_LOCK = Integer.MIN_VALUE;
-    private static final int LOCK_FIELDS = VoicePatch.MAX.length;
+    static final int LOCK_FIELDS = SamplePatch.FIRST + SamplePatch.COUNT;
 
     private static boolean migrateLockKeys(int[] saved, int originalWords) {
-        if (originalWords == WORDS) return true;
-        int count = saved[LOCK_COUNT], stride = originalWords == V021_WORDS ? VoicePatch.NOISE_TYPE : VoicePatch.CUT_ORDER;
+        if (originalWords >= WORDS) return true;
+        int stride = originalWords == SAMPLE_ENGINE_BASE ? SamplePatch.FIRST
+            : originalWords == WEAVE_PATCH_BASE ? WeavePatch.FIRST
+            : originalWords == GRAIN_PATCH_BASE ? GrainPatch.FIRST
+            : originalWords == FILTER_PEAK_BASE ? VoicePatch.PEAK_CUTOFF
+            : originalWords >= FULL_NOISE_BASE ? FullNoisePatch.FIRST
+            : originalWords >= FULL_TABLE_BASE ? FullTablePatch.FIRST
+            : originalWords >= FULL_RESON_BASE ? FullResonPatch.FIRST
+            : originalWords >= COLLISION_BASE ? FullFmPatch.FIRST
+            : originalWords == V021_WORDS ? VoicePatch.NOISE_TYPE : VoicePatch.CUT_ORDER;
+        int count = saved[LOCK_COUNT];
         if (!in(count, 0, LOCK_CAPACITY)) return false;
         for (int i = 0; i < count; ++i) {
             int index = LOCK_BASE + i * 2, key = saved[index];
@@ -320,7 +576,39 @@ final class Pattern {
             values[offset] = key;
             ++values[LOCK_COUNT];
         }
-        values[offset + 1] = Math.max(VoicePatch.MIN[field], Math.min(VoicePatch.MAX[field], value));
+        values[offset + 1] = VoicePatch.clamp(field, value);
+        return true;
+    }
+
+    boolean hasVoiceLocks(int g, int cell) {
+        int key = (g * CELLS + cell) * LOCK_FIELDS;
+        int index = lockIndex(key);
+        return index < values[LOCK_COUNT] && values[LOCK_BASE + index * 2] < key + LOCK_FIELDS;
+    }
+
+    int[] copyVoiceLocks(int g, int cell) {
+        int key = (g * CELLS + cell) * LOCK_FIELDS;
+        int first = lockIndex(key), end = lockIndex(key + LOCK_FIELDS);
+        return Arrays.copyOfRange(values, LOCK_BASE + first * 2, LOCK_BASE + end * 2);
+    }
+
+    void clearVoiceLocks(int g, int cell) {
+        replaceVoiceLocks(g, cell, null);
+    }
+
+    // Replacement holds the packed locks previously copied from this head and cell.
+    boolean replaceVoiceLocks(int g, int cell, int[] replacement) {
+        int key = (g * CELLS + cell) * LOCK_FIELDS;
+        int first = lockIndex(key), end = lockIndex(key + LOCK_FIELDS), count = values[LOCK_COUNT];
+        int incoming = replacement == null ? 0 : replacement.length / 2;
+        int nextCount = count - (end - first) + incoming;
+        if (nextCount > LOCK_CAPACITY) return false;
+        if (end == first && incoming == 0) return true;
+        int offset = LOCK_BASE + first * 2;
+        System.arraycopy(values, LOCK_BASE + end * 2, values, offset + incoming * 2, (count - end) * 2);
+        if (replacement != null) System.arraycopy(replacement, 0, values, offset, replacement.length);
+        if (nextCount < count) Arrays.fill(values, LOCK_BASE + nextCount * 2, LOCK_BASE + count * 2, 0);
+        values[LOCK_COUNT] = nextCount;
         return true;
     }
 
@@ -332,7 +620,7 @@ final class Pattern {
         int key = (g * CELLS + cell) * LOCK_FIELDS;
         int first = lockIndex(key), count = lockIndex(key + LOCK_FIELDS) - first;
         if (count == 0) return "";
-        String name = VoicePatch.LOCK_LABELS[values[LOCK_BASE + first * 2] % LOCK_FIELDS];
+        String name = VoicePatch.lockLabel(values[LOCK_BASE + first * 2] % LOCK_FIELDS);
         return count == 1 ? name : name + "+" + (count - 1);
     }
     int drumNote(int group) {
@@ -358,6 +646,7 @@ final class Pattern {
             for (int model = CUT_MODEL; model < VoicePatch.ENGINES; ++model) {
                 for (int field = 0; field < VoicePatch.WORDS; ++field)
                     setVoice(g, model, field, VoicePatch.defaultFor(model, field));
+                if (model == VoicePatch.FULL_NOISE_MODEL) continue;
                 for (int field : VoicePatch.phraseFields(model))
                     setVoice(g, model, field, VoicePatch.defaultFor(model, field));
             }
@@ -397,6 +686,29 @@ final class Pattern {
         solos = kit.solos;
     }
 
+    boolean sameTables(Pattern other) {
+        int start = 1;
+        for (int range = 0; range < KIT_RANGES.length; range += 2) {
+            int end = KIT_RANGES[range];
+            for (int i = start; i < end; ++i) if (values[i] != other.values[i]) return false;
+            start = KIT_RANGES[range + 1];
+        }
+        return Arrays.deepEquals(locks, other.locks) && Arrays.equals(warpRefs, other.warpRefs)
+            && warpBypass == other.warpBypass;
+    }
+
+    void copyTables(Pattern source) {
+        int start = 1;
+        for (int range = 0; range < KIT_RANGES.length; range += 2) {
+            int end = KIT_RANGES[range];
+            System.arraycopy(source.values, start, values, start, end - start);
+            start = KIT_RANGES[range + 1];
+        }
+        for (int p = 0; p < PLANES; ++p) System.arraycopy(source.locks[p], 0, locks[p], 0, MASK_WORDS);
+        System.arraycopy(source.warpRefs, 0, warpRefs, 0, warpRefs.length);
+        warpBypass = source.warpBypass;
+    }
+
     int[] mixerSnapshot() {
         int[] words = new int[2 * GROUPS + MixEffects.WORDS];
         for (int g = 0; g < GROUPS; ++g) {
@@ -430,15 +742,22 @@ final class Pattern {
         int bytes = words.remaining();
         int fxWords = bytes / Integer.BYTES - LEGACY_KIT_WORDS;
         if ((fxWords != 0 && fxWords != MixEffects.LEGACY_WORDS && fxWords != MixEffects.BUS_WORDS && fxWords != MixEffects.WORDS
-                && fxWords != V021_WORDS - MIX_FX && fxWords != WORDS - MIX_FX)
+                && fxWords != V021_WORDS - MIX_FX && fxWords != COLLISION_BASE - MIX_FX && fxWords != COLLISION_PAIR_BASE - MIX_FX
+                && fxWords != FULL_FM_BASE - MIX_FX && fxWords != FULL_RESON_BASE - MIX_FX
+                && fxWords != FULL_TABLE_BASE - MIX_FX && fxWords != FULL_NOISE_BASE - MIX_FX && fxWords != FILTER_PEAK_BASE - MIX_FX
+                && fxWords != GRAIN_PATCH_BASE - MIX_FX && fxWords != WEAVE_PATCH_BASE - MIX_FX && fxWords != SAMPLE_ENGINE_BASE - MIX_FX && fxWords != WORDS - MIX_FX)
                 || bytes != (LEGACY_KIT_WORDS + fxWords) * Integer.BYTES)
             throw new IllegalArgumentException("Invalid kit size");
         Pattern result = new Pattern(template);
         MixEffects.defaults(result.values, MIX_FX);
         result.resetSamplePhrases();
+        result.resetCollisions();
+        result.resetExtendedTones();
+        Arrays.fill(result.values, FILTER_PEAK_BASE, GRAIN_PATCH_BASE, 0);
         for (int range = 0; range < KIT_RANGES.length - 2; range += 2)
             for (int i = KIT_RANGES[range]; i < KIT_RANGES[range + 1]; ++i) result.values[i] = words.getInt();
         for (int i = 0; i < fxWords; ++i) result.values[MIX_FX + i] = words.getInt();
+        migrateCollisionWeights(result.values, MIX_FX + fxWords);
         int mutes = words.getInt();
         if (mutes < 0 || mutes >= (1 << GROUPS) || !result.valid(result.values))
             throw new IllegalArgumentException("Invalid kit settings");
@@ -460,7 +779,7 @@ final class Pattern {
         ByteBuffer raw = ByteBuffer.wrap(Base64.getDecoder().decode(data));
         int extra = 8 * 4 + PLANES * MASK_WORDS * Long.BYTES;
         int words = (raw.remaining() - extra) / 4;
-        if ((words != WORDS && words != V021_WORDS && words != PHRASE_BASE && words != OLD_BUS_WORDS && words != OLD_MIX_WORDS
+        if ((words != WORDS && words != SAMPLE_ENGINE_BASE && words != WEAVE_PATCH_BASE && words != GRAIN_PATCH_BASE && words != FILTER_PEAK_BASE && words != FULL_NOISE_BASE && words != FULL_TABLE_BASE && words != FULL_RESON_BASE && words != FULL_FM_BASE && words != COLLISION_PAIR_BASE && words != COLLISION_BASE && words != V021_WORDS && words != PHRASE_BASE && words != OLD_BUS_WORDS && words != OLD_MIX_WORDS
                 && words != MIX_FX && words != SLICE_BASE && words != SYNTH_BASE) || raw.remaining() != words * 4 + extra)
             throw new IllegalArgumentException("Unsupported pattern size");
         Pattern copy = new Pattern(template);
@@ -471,8 +790,13 @@ final class Pattern {
         if (words == SYNTH_BASE) copy.resetSynths();
         if (words < MIX_FX) Arrays.fill(copy.values, SLICE_BASE, MIX_FX, 0);
         if (words < PHRASE_BASE) MixEffects.defaults(copy.values, MIX_FX);
-        if (words < WORDS) copy.resetSamplePhrases();
+        if (words < COLLISION_BASE) copy.resetSamplePhrases();
+        if (words < FULL_FM_BASE) copy.resetCollisions();
+        if (words < FILTER_PEAK_BASE) copy.resetExtendedTones();
+        if (words < GRAIN_PATCH_BASE) Arrays.fill(copy.values, FILTER_PEAK_BASE, GRAIN_PATCH_BASE, 0);
+        migrateSampleTones(copy.values, words);
         for (int i = 0; i < words; ++i) copy.values[i] = raw.getInt();
+        migrateCollisionWeights(copy.values, words);
         if (!migrateLockKeys(copy.values, words)) throw new IllegalArgumentException("Invalid pattern locks");
         if (!copy.valid(copy.values)) throw new IllegalArgumentException("Invalid pattern");
         for (long[] plane : copy.locks) for (int i = 0; i < plane.length; ++i) plane[i] = raw.getLong();
@@ -511,7 +835,8 @@ final class Pattern {
             if (!seen[cell]) order[count++] = cell;
             seen[cell] = true;
         }
-        return count == 0 ? new int[]{clipCell(pathCell(0, group, 0))} : Arrays.copyOf(order, count);
+        if (count == 0 && length(0, group) > 0) return new int[]{clipCell(pathCell(0, group, 0))};
+        return Arrays.copyOf(order, count);
     }
 
     int rhythmSize(int group) { return rhythmOrder(group).length; }
@@ -532,6 +857,10 @@ final class Pattern {
     }
 
     void randomizeRhythm(int group, Random random) {
+        randomizeRhythm(group, 0, random);
+    }
+
+    void randomizeRhythm(int group, int sliceCount, Random random) {
         int[] order = rhythmOrder(group), weights = new int[order.length];
         int available = 0, totalWeight = 0;
         int needed = (order.length * density + 50) / 100;
@@ -557,6 +886,10 @@ final class Pattern {
                 weights[i] = 0;
                 break;
             }
+        }
+        if (sliceCount > 0) {
+            for (int cell : order)
+                if (gate(cell) && !locked(0, cell)) setSlice(group, cell, random.nextInt(sliceCount));
         }
     }
 
@@ -666,7 +999,7 @@ final class Pattern {
     void writePreferences(SharedPreferences.Editor e) {
         ByteBuffer raw = ByteBuffer.allocate(WORDS * 4);
         for (int value : values) raw.putInt(value);
-        e.putString("values.16.glitch", Base64.getEncoder().encodeToString(raw.array()))
+        e.putString("values.16.sampleEngines", Base64.getEncoder().encodeToString(raw.array()))
             .putInt("pulses", pulses).putInt("root", root).putInt("scale", scale)
             .putBoolean("noteNumbers", noteNumbers).putBoolean("pathScope", pathScope)
             .putInt("density", density).putInt("beatBias", bias).putInt("rhythmPulses", rhythmPulses)
@@ -681,7 +1014,7 @@ final class Pattern {
         if (encoded.isEmpty()) return;
         try {
             ByteBuffer raw = ByteBuffer.wrap(Base64.getDecoder().decode(encoded));
-            if (raw.remaining() != WORDS * 4 && raw.remaining() != V021_WORDS * 4 && raw.remaining() != PHRASE_BASE * 4 && raw.remaining() != OLD_BUS_WORDS * 4 && raw.remaining() != OLD_MIX_WORDS * 4
+            if (raw.remaining() != WORDS * 4 && raw.remaining() != SAMPLE_ENGINE_BASE * 4 && raw.remaining() != WEAVE_PATCH_BASE * 4 && raw.remaining() != GRAIN_PATCH_BASE * 4 && raw.remaining() != FILTER_PEAK_BASE * 4 && raw.remaining() != FULL_NOISE_BASE * 4 && raw.remaining() != FULL_TABLE_BASE * 4 && raw.remaining() != FULL_RESON_BASE * 4 && raw.remaining() != FULL_FM_BASE * 4 && raw.remaining() != COLLISION_PAIR_BASE * 4 && raw.remaining() != COLLISION_BASE * 4 && raw.remaining() != V021_WORDS * 4 && raw.remaining() != PHRASE_BASE * 4 && raw.remaining() != OLD_BUS_WORDS * 4 && raw.remaining() != OLD_MIX_WORDS * 4
                 && raw.remaining() != MIX_FX * 4 && raw.remaining() != SLICE_BASE * 4
                 && raw.remaining() != SYNTH_BASE * 4 && raw.remaining() != BURST_BASE * 4
                 && raw.remaining() != DRUM_BASE * 4 && raw.remaining() != GATE_BASE * 4
@@ -706,7 +1039,11 @@ final class Pattern {
                 }
                 saved = expanded;
             }
-            if (saved == null || !migrateLockKeys(saved, originalWords) || !valid(saved)) return;
+            if (saved == null) return;
+            if (originalWords < GRAIN_PATCH_BASE) Arrays.fill(saved, FILTER_PEAK_BASE, GRAIN_PATCH_BASE, 0);
+            migrateSampleTones(saved, originalWords);
+            migrateCollisionWeights(saved, originalWords);
+            if (!migrateLockKeys(saved, originalWords) || !valid(saved)) return;
             System.arraycopy(saved, 0, values, 0, WORDS);
             if (legacyTiming) restoreTimingModes();
         } catch (IllegalArgumentException ignored) {}
@@ -757,7 +1094,7 @@ final class Pattern {
                 if (!in(saved[2 + p * CELLS + c], 0, MAX[p])) return false;
             for (int g = 0; g < GROUPS; ++g) {
                 int h = head(p, g);
-                if (!in(saved[h], 1, POINTS) || !in(saved[h + 1], 0, 2)) return false;
+                if (!in(saved[h], 0, POINTS) || !in(saved[h + 1], 0, RATE_STEP_TICKS.length - 1)) return false;
                 for (int i = 0; i < saved[h]; i++)
                     if (!in(saved[h + 2 + i * 2], 0, CELLS - 1)
                         || !in(saved[h + 3 + i * 2], 1, PPQN * 16)) return false;
@@ -771,34 +1108,36 @@ final class Pattern {
                 || !in(saved[DRUM_NOTE_BASE + g], 0, 127) || !in(saved[PAN_BASE + g], -100, 100)) return false;
         }
         for (int g = 0; g < GROUPS; ++g) {
-            if (!in(saved[SYNTH_BASE + g], VoicePatch.FM, VoicePatch.TABLE)) return false;
+            if (!in(saved[SYNTH_BASE + g], VoicePatch.FM, VoicePatch.FULL_TABLE)) return false;
             for (int model = 0; model < VoicePatch.SYNTHS; ++model)
                 for (int field = VoicePatch.BODY; field <= VoicePatch.WT_NOISE; ++field)
-                    if (!in(saved[voiceIndex(g, model, field)], VoicePatch.MIN[field], VoicePatch.MAX[field])) return false;
+                    if (!in(saved[voiceIndex(g, model, field)], VoicePatch.min(field), VoicePatch.max(field))) return false;
         }
         for (int c = 0; c < CELLS; ++c) if (!in(saved[GATE_BASE + c], 0, 1)) return false;
         for (int i = SLICE_BASE; i < GRID_SIZE; ++i) if (!in(saved[i], 0, 127)) return false;
-        if (!in(saved[GRID_SIZE], 0, 2) || !in(saved[LOCK_BYPASS], 0, 1)
+        if (!in(saved[GRID_SIZE], 0, GRID_SIZES_BY_CODE.length - 1) || !in(saved[LOCK_BYPASS], 0, 1)
                 || !in(saved[LOCK_COUNT], 0, LOCK_CAPACITY)) return false;
         int lastKey = -1;
         for (int i = 0; i < saved[LOCK_COUNT]; ++i) {
             int key = saved[LOCK_BASE + i * 2], field = key % LOCK_FIELDS;
             if (!in(key, lastKey + 1, GROUPS * CELLS * LOCK_FIELDS - 1) || field == VoicePatch.NOTE
-                    || !in(saved[LOCK_BASE + i * 2 + 1], VoicePatch.MIN[field], VoicePatch.MAX[field])) return false;
+                    || VoicePatch.clamp(field, saved[LOCK_BASE + i * 2 + 1]) != saved[LOCK_BASE + i * 2 + 1]) return false;
             lastKey = key;
         }
+        for (int i = FILTER_PEAK_BASE; i < GRAIN_PATCH_BASE; ++i)
+            if (VoicePatch.clamp(VoicePatch.PEAK_CUTOFF, saved[i]) != saved[i]) return false;
         for (int g = 0; g < GROUPS; ++g)
             for (int engine = 0; engine < VoicePatch.ENGINES; ++engine)
                 for (int field = 0; field < VoicePatch.DEFAULTS[engine].length; ++field)
-                    if (!in(saved[voiceIndex(g, engine, field)], VoicePatch.MIN[field], VoicePatch.MAX[field]))
+                    if (!in(saved[voiceIndex(g, engine, field)], VoicePatch.min(field), VoicePatch.max(field)))
                         return false;
         for (int g = 0; g < GROUPS; ++g)
-            for (int model = CUT_MODEL; model < VoicePatch.ENGINES; ++model)
+            for (int model = CUT_MODEL; model < VoicePatch.FULL_NOISE_MODEL; ++model)
                 for (int field : VoicePatch.phraseFields(model))
-                    if (!in(saved[voiceIndex(g, model, field)], VoicePatch.MIN[field], VoicePatch.MAX[field])) return false;
+                    if (!in(saved[voiceIndex(g, model, field)], VoicePatch.min(field), VoicePatch.max(field))) return false;
         for (int g = 0; g < GROUPS; ++g)
             for (int field : VoicePatch.GLITCH_FIELDS)
-                if (!in(saved[voiceIndex(g, 0, field)], VoicePatch.MIN[field], VoicePatch.MAX[field])) return false;
+                if (!in(saved[voiceIndex(g, 0, field)], VoicePatch.min(field), VoicePatch.max(field))) return false;
         for (int slot = 0; slot < Burst.SLOTS; ++slot) {
             int start = burst(slot);
             if (!in(saved[start], 1, Burst.EVENTS)) return false;
@@ -810,7 +1149,50 @@ final class Pattern {
                 previous = time;
             }
         }
-        return MixEffects.valid(saved, MIX_FX);
+        for (int g = 0; g < GROUPS; ++g) {
+            int base = collision(g), model = saved[base + 1], synth = saved[base + 2];
+            if (!in(saved[base], 0, 100) || !in(model, 0, VoicePatch.ENGINES - 1)
+                    || !in(synth, VoicePatch.FM, VoicePatch.FULL_TABLE) || !in(saved[base + 3], 0, 2)) return false;
+            for (int other = 0; other < GROUPS; ++other)
+                if (!in(saved[COLLISION_PAIR_BASE + g * GROUPS + other], 0, g == other ? 0 : 100)) return false;
+            int patch = base + COLLISION_HEADER;
+            for (int i = 0; i < VoicePatch.WORDS; ++i)
+                if (!in(saved[patch + i], VoicePatch.min(i), VoicePatch.max(i))) return false;
+            if (VoicePatch.fullTone(model, synth) != null) continue;
+            int[] fields = collisionToneFields(model, synth);
+            for (int i = 0; i < fields.length; ++i) {
+                int field = fields[i];
+                if (!in(saved[patch + VoicePatch.WORDS + i], VoicePatch.min(field), VoicePatch.max(field))) return false;
+            }
+        }
+        for (int g = 0; g < GROUPS; ++g)
+            for (int model = -1; model < VoicePatch.SYNTHS; ++model)
+                for (int field = FullFmPatch.FIRST; field < FullNoisePatch.FIRST; ++field)
+                    if (!in(saved[extendedVoiceIndex(g, model, field)], VoicePatch.min(field), VoicePatch.max(field)))
+                        return false;
+        for (int g = 0; g < GROUPS; ++g)
+            for (int field : FullNoisePatch.DEFINITION.fields)
+                if (!in(saved[extendedVoiceIndex(g, VoicePatch.FULL_NOISE_MODEL, field)], VoicePatch.min(field), VoicePatch.max(field))
+                        || !in(saved[extendedVoiceIndex(g, -1, field)], VoicePatch.min(field), VoicePatch.max(field)))
+                    return false;
+        return validSampleTone(saved, GRAIN_MODEL, GrainPatch.DEFINITION)
+            && validSampleTone(saved, WEAVE_MODEL, WeavePatch.DEFINITION)
+            && validSampleTone(saved, SamplePatch.SAMPLE, SamplePatch.SAMPLE_PAGES)
+            && validSampleTone(saved, SamplePatch.SLICE, SamplePatch.SLICE_PAGES)
+            && validSampleTone(saved, SamplePatch.CUT, SamplePatch.CUT_PAGES)
+            && validSampleTone(saved, SamplePatch.TEXTURE, SamplePatch.TEX_PAGES)
+            && validSampleTone(saved, SamplePatch.WAVESET, SamplePatch.WAVE_PAGES)
+            && MixEffects.valid(saved, MIX_FX);
+    }
+
+    private static boolean validSampleTone(int[] saved, int model, TonePages tone) {
+        for (int g = 0; g < GROUPS; ++g)
+            for (int field : tone.fields) {
+                int min = VoicePatch.min(field), max = VoicePatch.max(field);
+                if (!in(saved[extendedVoiceIndex(g, model, field)], min, max)
+                        || !in(saved[extendedVoiceIndex(g, -1, field)], min, max)) return false;
+            }
+        return true;
     }
 
     private static boolean in(int value, int min, int max) { return value >= min && value <= max; }

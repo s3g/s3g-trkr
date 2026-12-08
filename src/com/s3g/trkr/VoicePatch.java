@@ -1,15 +1,19 @@
 package com.s3g.trkr;
 
 final class VoicePatch {
-    static final int LEGACY_ENGINES = 8, NOISE_MODEL = 12, WAVESET_MODEL = 13, ENGINES = 14, WORDS = 14;
+    static final int LEGACY_ENGINES = 8, NOISE_MODEL = 12, WAVESET_MODEL = 13, FULL_NOISE_MODEL = 14, ENGINES = 15, WORDS = 14;
     static final int NOTE = 0, ATTACK = 1, DECAY = 2, SUSTAIN = 3, RELEASE = 4, GATE = 5, TUNE = 6;
     static final int CUTOFF = 7, RESONANCE = 8, AMOUNT = 9, F_ATTACK = 10, F_DECAY = 11,
         F_SUSTAIN = 12, F_RELEASE = 13;
+    static final int PEAK_CUTOFF = FullNoisePatch.FIRST + FullNoisePatch.COUNT;
+    private static final int PEAK_MIN = 40, PEAK_MAX = 20000;
+    private static final double PEAK_START = .025;
     static final int SYNTHS = 6, DRUM_WORDS = 8;
     static final int BEND = 14, SWEEP = 15, RATIO = 16, INDEX = 17,
         FM_DECAY = 18, IMPACT = 19, NOISE = 20, NOISE_DECAY = 21;
     static final int FM = 0, RESON = 1, TABLE = 2, SYNTH_WORDS = 8;
-    static final String[] SYNTH_NAMES = {"FM", "RESON", "WAVETABLE"};
+    static final int FULL_FM = 3, FULL_RESON = 4, FULL_TABLE = 5;
+    static final String[] SYNTH_NAMES = {"FM", "RESON", "WAVETABLE", "FM FULL", "RESON FULL", "WT FULL"};
     static final int BODY = 22, RING = 23, DAMP = 24, BRIGHT = 25, STRIKE = 26,
         POSITION = 27, RES_NOISE = 28, STRETCH = 29;
     static final int BANK = 30, SHAPE = 31, SCAN = 32, SCAN_DECAY = 33, WT_BEND = 34,
@@ -46,7 +50,7 @@ final class VoicePatch {
     private static final String[] TEX_MODES = {"SPRAY", "GROUPED", "MOTIF", "ORNAMENT"};
     private static final String[] SOURCE_MODES = {"SCAN", "FREEZE", "CLOUD", "SLICE"};
     private static final String[] NOISE_TYPES = {"BAND", "DUST", "CRACKLE", "STATIC", "CLICK", "DATA"};
-    private static final String[] CYCLE_ORDERS = {"FORWARD", "REVERSE", "PALINDROME"};
+    private static final String[] CYCLE_ORDERS = {"FORWARD", "REVERSE", "PALINDROME", "SHUFFLE"};
     private static final String[] GLITCH_MODES = {"REPEAT", "REVERSE", "DIVIDE"};
     private static final int[] GLITCH_DEFAULTS = {0, 30, 4, 0};
     private static final int[][] PHRASE_DEFAULTS = {
@@ -55,7 +59,7 @@ final class VoicePatch {
     };
     static final int[][] ENV_FIELDS = {
         {ATTACK, DECAY, SUSTAIN, RELEASE, GATE, TUNE},
-        {F_ATTACK, F_DECAY, F_SUSTAIN, F_RELEASE, CUTOFF, RESONANCE, AMOUNT},
+        {F_ATTACK, F_DECAY, F_SUSTAIN, F_RELEASE, CUTOFF, RESONANCE, PEAK_CUTOFF, AMOUNT},
         {BEND, SWEEP, RATIO, INDEX, FM_DECAY, IMPACT, NOISE, NOISE_DECAY},
         {BODY, RING, DAMP, BRIGHT, STRIKE, POSITION, RES_NOISE, STRETCH},
         {BANK, SHAPE, SCAN, SCAN_DECAY, WT_BEND, WT_SWEEP, WT_IMPACT, WT_NOISE}
@@ -76,7 +80,7 @@ final class VoicePatch {
     };
     private static final String[] BODIES = {"OPEN", "KICK", "SNARE", "TOM", "BELL", "HAT", "CRASH", "CBASS"};
     private static final String[] BANKS = {"SINE", "ROUND", "SAW", "ODD", "METAL", "FORM", "HOLLOW", "GLASS"};
-    static final int[] GM = {36, 38, 42, 51, 45, 39, 36, 36, 36, 36, 36, 36, 42, 36};
+    static final int[] GM = {36, 38, 42, 51, 45, 39, 36, 36, 36, 36, 36, 36, 42, 36, 42};
     static final String[] LABELS = {
         "Drum note", "Attack", "Decay", "Sustain", "Release", "Gate", "Tune", "Cutoff",
         "Resonance", "Envelope amount", "Filter attack", "Filter decay", "Filter sustain", "Filter release",
@@ -86,14 +90,14 @@ final class VoicePatch {
         -48, 1, 25, 0, 1, 0, 0, 1,
         0, 10, 0, 0, 0, 0, 0, 50, 0, 0, -100, 1, -48, 1, 0, 0,
         0, 1, 0, 0, 0, 0, 0, 1, 20, 0, 0, 2, 0, 1,
-        0, 8, 2, 0, 0, 0, 0, 250, 1, 2, 0, 0,
+        0, 8, 1, 0, 0, 0, 0, 250, 1, 2, 0, 0,
         0, -100, 0, 1, 0, 0, 1, 1, 1, 0, 0, 0, 0, 2, 1, 0};
     static final int[] MAX = {127, 500, 4000, 100, 4000, 30000, 24, 18000, 100, 100, 1000, 4000, 100, 4000,
         48, 1000, 1600, 600, 1500, 100, 100, 2000,
         7, 2400, 100, 100, 100, 100, 100, 160, 7, 100, 100, 2400, 48, 1500, 100, 100,
         5, 16, 100, 24, 100, 100, 3, 24, 2000, 100, 24, 8, 100, 9999,
-        3, 250, 80, 100, 24, 100, 3, 12000, 4, 500, 100, 100,
-        5, 100, 100, 240, 100, 100, 8, 16, 16, 2, 100, 100, 100, 160, 16, 2};
+        3, 1000, 96, 100, 24, 100, 3, 12000, 4, 2000, 100, 100,
+        5, 100, 100, 240, 100, 100, 32, 16, 16, 3, 100, 100, 100, 160, 16, 2};
     private static final String[] UNITS = {"", "ms", "ms", "%", "ms", "ms", "st",
         "Hz", "%", "%", "ms", "ms", "%", "ms", "st", "ms", "×", "", "ms", "%", "%", "ms",
         "", "ms", "%", "%", "%", "%", "%", "%", "", "%", "%", "ms", "st", "ms", "%", "%",
@@ -116,7 +120,8 @@ final class VoicePatch {
         {-1, 4,   0, 100,  75,   550, 0, 18000,  0,   0, 0, 100, 0, 100},
         {-1, 8,   0, 100, 330,  2600, 0, 18000,  0,   0, 0, 100, 0, 100},
         {-1, 1,  85,   0,  45,   120, 0, 18000,  0,   0, 0, 100, 0, 100},
-        {-1, 2,   0, 100, 150,   360, 0, 18000,  0,   0, 0, 100, 0, 100}
+        {-1, 2,   0, 100, 150,   360, 0, 18000,  0,   0, 0, 100, 0, 100},
+        {-1, 2,   0, 100, 100,   480, 0, 18000,  0,   0, 0, 100, 0, 100}
     };
     // BODY, ring, damping, brightness, strike, position, noise, modal stretch.
     private static final int[][] RESON_DEFAULTS = {
@@ -139,7 +144,80 @@ final class VoicePatch {
 
     private VoicePatch() {}
 
+    private static final int[] FILTER_WITH_PEAK = java.util.Arrays.copyOf(ENV_FIELDS[1], ENV_FIELDS[1].length - 1);
+
+    static int[] filterFields(int peak) { return peak > 0 ? FILTER_WITH_PEAK : ENV_FIELDS[1]; }
+
+    static TonePages fullTone(int synth) {
+        if (synth == FULL_FM) return FullFmPatch.DEFINITION;
+        if (synth == FULL_RESON) return FullResonPatch.DEFINITION;
+        if (synth == FULL_TABLE) return FullTablePatch.DEFINITION;
+        return null;
+    }
+
+    static TonePages fullTone(int model, int synth) {
+        return model == FULL_NOISE_MODEL ? FullNoisePatch.DEFINITION : model < SYNTHS ? fullTone(synth) : null;
+    }
+
+    static TonePages enginePages(int model, int synth) {
+        if (model == GrainPatch.MODEL) return GrainPatch.DEFINITION;
+        if (model == WeavePatch.MODEL) return WeavePatch.DEFINITION;
+        TonePages sample = SamplePatch.pages(model);
+        if (sample != null) return sample;
+        return fullTone(model, synth);
+    }
+
+    static int[] expandedSampleFields(int model) {
+        if (model == GrainPatch.MODEL) return GrainPatch.FIELDS;
+        return model == WeavePatch.MODEL ? WeavePatch.FIELDS : SamplePatch.fields(model);
+    }
+
+    static String enginePageLabel(TonePages tone, int model, int field) {
+        if (field < tone.first)
+            return PHRASE_LABELS[model - LEGACY_ENGINES][field - phraseFields(model)[0]];
+        return tone.parameter(field).label;
+    }
+
+    static TonePages extendedTone(int field) {
+        if (field >= SamplePatch.FIRST) return SamplePatch.metadata(field);
+        if (field >= WeavePatch.FIRST) return WeavePatch.DEFINITION;
+        if (field >= GrainPatch.FIRST) return GrainPatch.DEFINITION;
+        if (field >= FullNoisePatch.FIRST) return FullNoisePatch.DEFINITION;
+        if (field >= FullTablePatch.FIRST) return FullTablePatch.DEFINITION;
+        return field < FullResonPatch.FIRST ? FullFmPatch.DEFINITION : FullResonPatch.DEFINITION;
+    }
+
+    static int min(int field) { return field == PEAK_CUTOFF ? 0 : field < FullFmPatch.FIRST ? MIN[field] : extendedTone(field).parameter(field).min; }
+    static int max(int field) { return field == PEAK_CUTOFF ? PEAK_MAX : field < FullFmPatch.FIRST ? MAX[field] : extendedTone(field).parameter(field).max; }
+    static int step(int field) {
+        return field < FullFmPatch.FIRST || field == PEAK_CUTOFF ? 1 : extendedTone(field).parameter(field).step;
+    }
+    static String lockLabel(int field) {
+        if (field == PEAK_CUTOFF) return "PK";
+        return field < FullFmPatch.FIRST ? LOCK_LABELS[field] : extendedTone(field).parameter(field).shortLabel;
+    }
+
+    private static final String[] NO_CHOICES = {};
+
+    static String[] choices(int field) {
+        if (field == PEAK_CUTOFF) return NO_CHOICES;
+        if (field >= FullFmPatch.FIRST) return extendedTone(field).parameter(field).choices;
+        switch (field) {
+            case BODY: return BODIES;
+            case BANK: return BANKS;
+            case CUT_ORDER: return CUT_ORDERS;
+            case TEX_MODE: return TEX_MODES;
+            case GRAIN_MODE: case WEAVE_MODE: return SOURCE_MODES;
+            case NOISE_TYPE: return NOISE_TYPES;
+            case CYCLE_ORDER: return CYCLE_ORDERS;
+            case GLITCH_MODE: return GLITCH_MODES;
+            default: return NO_CHOICES;
+        }
+    }
+
     static int defaultFor(int model, int field) {
+        if (field == PEAK_CUTOFF) return 0;
+        if (field >= FullFmPatch.FIRST) return extendedTone(field).parameter(field).initial;
         if (field >= GLITCH_WET) return GLITCH_DEFAULTS[field - GLITCH_WET];
         if (field >= CUT_ORDER) return PHRASE_DEFAULTS[model - LEGACY_ENGINES][field - phraseFields(model)[0]];
         if (field >= BANK) return TABLE_DEFAULTS[model][field - BANK];
@@ -149,18 +227,44 @@ final class VoicePatch {
 
     static int[] phraseFields(int model) { return PHRASE_FIELDS[model - LEGACY_ENGINES]; }
     static int dragValue(int field, int initial, float travel) {
+        return travel == 0f ? initial : sliderValue(field, sliderPosition(field, initial) + travel);
+    }
+
+    static int adjust(int field, int value, int direction) {
+        if (field == PEAK_CUTOFF) {
+            double position = value == 0 && direction > 0 ? PEAK_START : sliderPosition(field, value);
+            return sliderValue(field, position + .01 * direction);
+        }
+        return value + step(field) * direction;
+    }
+
+    static int clamp(int field, int value) {
+        if (field == PEAK_CUTOFF && value > 0) return Math.max(PEAK_MIN, Math.min(PEAK_MAX, value));
+        return Math.max(min(field), Math.min(max(field), value));
+    }
+
+    static double sliderPosition(int field, int value) {
+        if (field == PEAK_CUTOFF)
+            return value <= 0 ? 0 : PEAK_START + (1 - PEAK_START) * unit(Math.log((double) value / PEAK_MIN)
+                / Math.log((double) PEAK_MAX / PEAK_MIN));
+        if (field >= FullFmPatch.FIRST) return extendedTone(field).parameter(field).sliderPosition(value);
         int min = MIN[field], max = MAX[field];
-        if (travel == 0f) return initial;
-        double t = (initial - min) / (double) (max - min);
-        if (field == CUTOFF) {
-            double span = Math.log((double) max / min);
-            return (int) Math.round(min * Math.exp(span * unit(Math.log((double) initial / min) / span + travel)));
+        if (field == CUTOFF) return unit(Math.log((double) value / min) / Math.log((double) max / min));
+        double fraction = unit((value - min) / (double) (max - min));
+        return max > 500 ? Math.cbrt(fraction) : fraction;
+    }
+
+    static int sliderValue(int field, double position) {
+        double t = unit(position);
+        if (field == PEAK_CUTOFF) {
+            if (t < PEAK_START) return 0;
+            return (int) Math.round(PEAK_MIN * Math.pow((double) PEAK_MAX / PEAK_MIN, (t - PEAK_START) / (1 - PEAK_START)));
         }
-        if (max > 500) {
-            t = unit(Math.cbrt(t) + travel);
-            return min + (int) Math.round((max - min) * t * t * t);
-        }
-        return min + (int) Math.round((max - min) * unit(t + travel));
+        if (field >= FullFmPatch.FIRST) return extendedTone(field).parameter(field).sliderValue(t);
+        int min = MIN[field], max = MAX[field];
+        if (field == CUTOFF) return (int) Math.round(min * Math.exp(Math.log((double) max / min) * t));
+        if (max > 500) t = t * t * t;
+        return min + (int) Math.round((max - min) * t);
     }
 
     private static double unit(double t) {
@@ -168,22 +272,19 @@ final class VoicePatch {
     }
 
     static String display(int field, int value) {
-        if (field == CUT_ORDER) return CUT_ORDERS[value];
-        if (field == TEX_MODE) return TEX_MODES[value];
-        if (field == GRAIN_MODE || field == WEAVE_MODE) return SOURCE_MODES[value];
-        if (field == NOISE_TYPE) return NOISE_TYPES[value];
-        if (field == CYCLE_ORDER) return CYCLE_ORDERS[value];
-        if (field == GLITCH_MODE) return GLITCH_MODES[value];
-        if (field == BODY) return BODIES[value];
-        if (field == BANK) return BANKS[value];
+        if (field == PEAK_CUTOFF) return value <= 0 ? "Off" : value + " Hz";
+        if (field >= FullResonPatch.FIRST) return extendedTone(field).parameter(field).display(value);
+        if (field >= FullFmPatch.FIRST) return FullFmPatch.display(field, value);
+        String[] options = choices(field);
+        if (options.length > 0) return options[value - min(field)];
         if (field == RATIO || field == INDEX)
             return String.format(java.util.Locale.ROOT, "%.2f%s", value / 100.0, UNITS[field]);
         return value + (UNITS[field].isEmpty() ? "" : " " + UNITS[field]);
     }
 
     static String lockValue(int field, int value) {
-        if (field == CUT_ORDER || field == TEX_MODE || field == GRAIN_MODE || field == WEAVE_MODE || field == BODY
-                || field == BANK || field == RATIO || field == INDEX || field == NOISE_TYPE || field == CYCLE_ORDER || field == GLITCH_MODE) return display(field, value);
+        if (field >= FullFmPatch.FIRST || choices(field).length > 0 || field == RATIO || field == INDEX)
+            return display(field, value);
         return Integer.toString(value);
     }
 }

@@ -51,7 +51,10 @@ final class TrkrAudio {
     private static native void checkOutput(long handle, int channels);
     private static native void setPatternWarp(long handle, int group, int[] offsets);
     private static native void setWarpBypass(long handle, int mask);
-    private static native long prepareSample(int rate, short[] pcm, int sourceRate, int sourceFrames, int[] cuts);
+    static final int DEFAULT_TRANSIENT_SENSITIVITY = 50;
+    private static native long prepareSample(int rate, short[] pcm, int sourceRate, int sourceFrames, int[] cuts, int[] fileCuts,
+                                             int transientSensitivity);
+    static native int[] preparedTransientCuts(long sample);
     static native int[] detectSlices(int rate, short[] pcm, int sensitivity);
     static native boolean usesFluCoMa();
     private static native void setSlicePreview(long handle, int group, int start, int end);
@@ -69,7 +72,15 @@ final class TrkrAudio {
     private static native void freeSong(long song);
     static void discardSample(long sample) { freeSample(sample); }
     static long preparePlaybackSample(Wav wav, int[] cuts) {
-        return prepareSample(wav.rate, wav.stereo, wav.sourceRate, wav.sourceFrames, cuts);
+        return preparePlaybackSample(wav, cuts, cuts);
+    }
+
+    static long preparePlaybackSample(Wav wav, int[] cuts, int[] fileCuts) {
+        return preparePlaybackSample(wav, cuts, fileCuts, DEFAULT_TRANSIENT_SENSITIVITY);
+    }
+
+    static long preparePlaybackSample(Wav wav, int[] cuts, int[] fileCuts, int transientSensitivity) {
+        return prepareSample(wav.rate, wav.stereo, wav.sourceRate, wav.sourceFrames, cuts, fileCuts, transientSensitivity);
     }
     private static native void render(long handle, short[] pcm, boolean playing,
                                       int pads, boolean rewind, int preview, int queue, long[] display, int[] midi);

@@ -63,7 +63,26 @@ public final class TableWorkbookTest {
             check(external.size == 12 && !target.gate(0) && target.value(2, l12) == 73,
                 "the externally authored workbook imports its saved formula and rest");
         }
-        System.out.println("TRKR workbook values, 12x12 recall, shared strings and sparse imports passed");
+        intermediateSizes();
+        System.out.println("TRKR workbook values, grid recall, shared strings and sparse imports passed");
+    }
+
+    private static void intermediateSizes() throws IOException {
+        for (int size : new int[]{10, 14}) {
+            Pattern source = new Pattern();
+            source.setGridSize(size);
+            int corner = (size - 1) * Pattern.COLS + size - 1;
+            source.set(2, corner, 77);
+            ByteArrayOutputStream data = new ByteArrayOutputStream();
+            TableWorkbook.write(data, source);
+            TableWorkbook.Edit edit = TableWorkbook.read(new ByteArrayInputStream(data.toByteArray()), 16);
+            check(edit.size == size && edit.count == 9 * size * size, "the workbook includes only the active cells");
+            Pattern target = new Pattern();
+            target.set(2, corner + 1, 81);
+            edit.apply(target);
+            check(target.gridSize() == size && target.value(2, corner) == 77
+                && target.value(2, corner + 1) == 81, "workbooks recall both new sizes and preserve cells outside the grid");
+        }
     }
 
     private static void reject(byte[] data, String message) throws Exception {

@@ -9,7 +9,6 @@ import org.json.JSONException;
 
 final class SoundLibrary {
     static final int NAME_LENGTH = 28;
-    private static final int PATCH_WORDS = VoicePatch.WORDS + VoicePatch.SYNTH_WORDS;
     private final SharedPreferences store;
     private final HashMap<String, List<SoundPresets.Preset>> categories = new HashMap<>();
 
@@ -21,24 +20,36 @@ final class SoundLibrary {
         Selection(int type, String name) { this.type = type; this.name = name; }
     }
 
-    private static String key(int engine, int type) { return "preset.v1." + engine + "." + type; }
+    private static String key(int engine, int type) { return key(engine, type, SoundPresets.expandedSamplePreset(engine) ? 3 : 2); }
+
+    private static String key(int engine, int type, int format) {
+        return "preset.v" + format + "." + engine + "." + type;
+    }
 
     static String cleanName(String name) { return name.replaceAll("[\\p{Cntrl}]", " ").trim(); }
 
     private List<SoundPresets.Preset> read(int engine, int type) {
         return categories.computeIfAbsent(key(engine, type), key -> {
             ArrayList<SoundPresets.Preset> result = new ArrayList<>();
+            boolean current = store.contains(key);
+            String versionTwo = key(engine, type, 2);
+            boolean peak = current || store.contains(versionTwo);
+            boolean legacySample = SoundPresets.expandedSamplePreset(engine) && !current;
+            int patchWords = legacySample ? VoicePatch.WORDS + VoicePatch.SYNTH_WORDS + (peak ? 1 : 0)
+                : SoundPresets.patchSize(engine) - (peak ? 0 : 1);
+            String storedKey = current ? key : peak ? versionTwo : key(engine, type, 1);
             try {
-                JSONArray rows = new JSONArray(store.getString(key, "[]"));
+                JSONArray rows = new JSONArray(store.getString(storedKey, "[]"));
                 for (int i = 0; i < rows.length(); ++i) {
                     JSONArray row = rows.optJSONArray(i);
-                    if (row == null || row.length() != 2 + PATCH_WORDS && row.length() != 3 + PATCH_WORDS) continue;
+                    if (row == null || row.length() != 2 + patchWords && row.length() != 3 + patchWords) continue;
                     String name = cleanName(row.optString(0, ""));
                     if (name.isEmpty() || name.length() > NAME_LENGTH || reserved(name, engine, type)) continue;
-                    int[] words = new int[PATCH_WORDS];
-                    for (int j = 0; j < words.length; ++j) words[j] = row.optInt(j + 2, Integer.MIN_VALUE);
+                    int[] words = new int[legacySample ? patchWords : SoundPresets.patchSize(engine)];
+                    for (int j = 0; j < patchWords; ++j) words[j] = row.optInt(j + 2, Integer.MIN_VALUE);
                     // Older rows use the category's original voicing.
-                    int model = row.length() == 2 + PATCH_WORDS ? SoundPresets.model(engine, type) : row.optInt(2 + PATCH_WORDS, -1);
+                    int model = row.length() == 2 + patchWords ? SoundPresets.model(engine, type) : row.optInt(2 + patchWords, -1);
+                    if (legacySample) words = SoundPresets.migrateSamplePreset(engine, words, peak);
                     SoundPresets.Preset preset = SoundPresets.userPreset(name, engine, type, row.optInt(1, -1), model, words);
                     if (preset != null) result.add(preset);
                 }

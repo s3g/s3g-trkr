@@ -23,6 +23,12 @@ final class WavCues {
         Cue(int frame, String name) { this.frame = frame; this.name = cleanName(name); }
     }
 
+    private static final Cue IMPLICIT_START = new Cue(0, "");
+
+    static int embeddedCount(List<Cue> cues) {
+        return cues.size() - (!cues.isEmpty() && cues.get(0) == IMPLICIT_START ? 1 : 0);
+    }
+
     private static final class Chunk {
         final int start, size, type;
         Chunk(int start, int size, int type) { this.start = start; this.size = size; this.type = type; }
@@ -74,7 +80,7 @@ final class WavCues {
         }
         ArrayList<Cue> result = new ArrayList<>();
         if (idsByFrame.isEmpty()) return result;
-        if (!idsByFrame.containsKey(0)) result.add(new Cue(0, ""));
+        if (!idsByFrame.containsKey(0)) result.add(IMPLICIT_START);
         idsByFrame.forEach((frame, id) -> {
             if (result.size() < MAX_CUES) result.add(new Cue(frame, names.getOrDefault(id, "")));
         });
