@@ -45,6 +45,7 @@ Engine::Engine(int rate) : rate_(rate), waves_(TableWaves::get()) {
 
 Engine::~Engine() {
     for (auto* sample : workingSamples_) delete sample;
+    delete wavPreviewSample_;
     delete song_;
 }
 
@@ -66,9 +67,13 @@ void Engine::checkOutput(int channels) {
 }
 
 void Engine::reopen(int rate) {
+    clearLockGlides();
+    meterCursor_ = meterCount_ = meterPhase_ = 0;
+    meterPeak_ = meterPower_ = {};
     phase_ = (phase_ / rate_) * rate + (phase_ % rate_) * rate / rate_;
     rate_ = rate;
     mixFx_.prepare(rate_);
+    outputHighPass_.prepare(rate_);
     priorityDuck_.prepare(rate_);
     for (auto& density : resonDensity_) density.prepare(rate_);
     for (auto& effect : glitches_) {
@@ -303,8 +308,27 @@ void Engine::previewSlice(int group, int start, int end) {
         return;
     }
     auto* sample = group_[group].sample;
-    start = sample->frameAt(start);
-    end = sample->frameAt(end);
+    startSamplePreview(sample, sample->frameAt(start), sample->frameAt(end));
+}
+
+Sample* Engine::swapWavPreview(Sample* sample) {
+    auto* old = wavPreviewSample_;
+    wavPreviewSample_ = sample;
+    startSamplePreview(sample, 0, int(sample->stereo.size() / 2));
+    return old;
+}
+
+Sample* Engine::takeFinishedWavPreview() {
+    if (slicePreview_.sample == wavPreviewSample_) {
+        if (slicePreview_.level > 0.f) return nullptr;
+        slicePreview_ = {};
+    }
+    auto* finished = wavPreviewSample_;
+    wavPreviewSample_ = nullptr;
+    return finished;
+}
+
+void Engine::startSamplePreview(const Sample* sample, int start, int end) {
     if (start >= end) return;
     auto& v = slicePreview_;
     v = {};
@@ -321,9 +345,9 @@ void Engine::previewSlice(int group, int start, int end) {
     v.amplitude.gate = 30 * rate_ + 1;
 }
 
-int Engine::Head::duration() const {
+int Engine::Head::visitDuration(int visit) const {
     if (count <= 1) return scaledTicks(time[0], rate);
-    return straight ? scaledTicks(stepTicks, rate) : warped[index];
+    return straight ? scaledTicks(stepTicks, rate) : warped[visit];
 }
 
 void Engine::Head::setWarpDurations(int recordedTicks) {
@@ -363,9 +387,7 @@ void Engine::configure(const int* words) {
         contacts_ = {};
         flashes_ = {};
     }
-    lockCount_ = words[lockBypassOffset] ? 0 : std::clamp(words[lockCountOffset], 0, lockCapacity);
-    for (int i = 0; i < lockCount_; ++i)
-        locks_[i] = {words[lockOffset + i * 2], words[lockOffset + i * 2 + 1]};
+    configureLocks(words);
     for (int c = 0; c < cells; ++c) hitsEnabled_.set(c, words[gateOffset + c] != 0);
     for (int slot = 0; slot < burstSlots; ++slot)
         std::copy_n(words + burstOffset + slot * burstWords, burstWords, bursts_[slot].begin());
@@ -618,6 +640,7 @@ void Engine::reset() {
 }
 
 void Engine::resetHeads() {
+    clearLockGlides();
     cutPaths_ = {};
     collisionCuts_ = {};
     collisionArrivals_ = scheduledHits_ = manualHits_ = 0;
@@ -846,7 +869,7 @@ void Engine::scheduleHeads(bool sharedTick, int pads, int offset, MidiBlock& mid
 }
 
 void Engine::step(int groupsToAdvance, int pads, int offset, MidiBlock& midi, bool positionOnly) {
-    int triggered = pads;
+    int triggered = pads, arrived = 0;
     for (int p = 0; p < planes; ++p) {
         std::bitset<cells> seen, contact;
         for (int g = 0; g < groups; ++g) {
@@ -856,6 +879,7 @@ void Engine::step(int groupsToAdvance, int pads, int offset, MidiBlock& midi, bo
                 const bool fresh = head.fresh;
                 if (head.advance() && p == 0) {
                     triggered |= 1 << g;
+                    arrived |= 1 << g;
                     if (collisionsEnabled_ && !positionOnly && head.count > 1
                             && (fresh || head.position() != previous)) {
                         collisionCells_[g] = head.position();
@@ -880,6 +904,9 @@ void Engine::step(int groupsToAdvance, int pads, int offset, MidiBlock& midi, bo
         }
     }
     if (positionOnly) return;
+    if (arrived & glideHeads_)
+        for (int g = 0; g < groups; ++g)
+            if ((arrived & glideHeads_) & (1 << g)) updateLockGlides(g);
     if (collisionsEnabled_) {
         scheduledHits_ |= triggered;
         manualHits_ |= pads;
@@ -953,7 +980,7 @@ void Engine::hit(int g, int offset, MidiBlock& midi, bool manual, int previewCel
         int field = lock->key - route;
         if (field == DrumNote) continue;
         strike.lockMask.set(field);
-        strike.locked[field] = lock->value;
+        strike.locked[field] = lock->value >= lockGlideEncoding / 2 ? lock->value - lockGlideEncoding : lock->value;
     }
     repeat_[g] = {};
     if (strike.fx >= firstBurst && strike.fx < glitchFx) {
@@ -1060,6 +1087,10 @@ void Engine::fire(int g, const Strike& strike, int offset, MidiBlock& midi) {
         if (pair[slot].level == 0 && hitReadouts_[g].voice == slot) hitReadouts_[g] = {};
         return;
     }
+    if (glidesPlaying_ && (glideHeads_ & (1 << g))) {
+        for (int field = 0; field < glideFields; ++field)
+            if (lockGlides_[g][field].active()) attachLockGlide(pair[slot], field, lockGlides_[g][field]);
+    }
     auto& readout = hitReadouts_[g];
     readout = {};
     readout.frame = frame_;
@@ -1155,6 +1186,7 @@ bool Engine::startVoice(Voice& voice, const Group& config, const Strike& strike,
     voice.filterHz = std::min(voice.cutoff, .43f * rate_);
     voice.damping = config.damping;
     voice.amount = config.amount;
+    if (config.filterPeak > 0) voice.peakCutoffLog = std::log2(config.cutoff) + config.amount;
     voice.filtered = config.cutoff < 18000.f || config.damping < 2.f || config.amount != 0.f;
     voice.noise = (uint32_t(frame_) ^ (0x9e3779b9u + g)) | 1u;
     voice.modPhase = float((voice.noise >> 12) & 255u) / 256.f;
@@ -1351,10 +1383,13 @@ void Engine::applyResonDensity(int group, const Voice& a, const Voice& b, const 
 }
 
 void Engine::filter(Voice& v, std::array<float, 2>& signal, int age) const {
-    if (age == 0 || (v.amount != 0.f && (age & 15) == 0)) {
-        v.filterHz = std::clamp(v.cutoff * std::exp2(v.amount * v.filter.at(age)), 20.f, .43f * rate_);
+    if (age == 0 || v.filterDirty || ((v.amount != 0.f || v.filterGlideMask) && (age & 15) == 0)) {
+        float cutoff = v.cutoff, damping = v.damping, amount = v.amount;
+        if (v.filterGlideMask) applyFilterGlides(v, cutoff, damping, amount);
+        v.filterHz = std::clamp(cutoff * std::exp2(amount * v.filter.at(age)), 20.f, .43f * rate_);
         float g = std::tan(.5f * tau * v.filterHz / rate_);
-        v.a1 = 1.f / (1.f + g * (g + v.damping));
+        v.a1 = 1.f / (1.f + g * (g + damping));
+        v.filterDirty = false;
         v.a2 = g * v.a1;
         v.a3 = g * v.a2;
     }
@@ -1456,7 +1491,7 @@ float Engine::wavetable(Voice& v, int age) {
 }
 
 void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool rewind,
-                    int64_t* display, MidiBlock& midi, int preview, int queue) {
+                    int64_t* display, MidiBlock& midi, int preview, int queue, int64_t* meters) {
     midi.count = 0;
     if (rewind) reset();
     if (!playing && pendingLoad_ && !song_) {
@@ -1468,18 +1503,25 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
         queueAt_ = tick_ < 0 ? 0 : (tick_ / (4 * ppqn) + 1) * (4 * ppqn);
     }
     playing = playing && !songFinished_;
+    glidesPlaying_ = playing;
     if (!playing && preview > 0 && preview <= groups * cells)
         hit((preview - 1) / cells, 0, midi, true, (preview - 1) % cells);
     if (preview > groups * cells && preview <= groups * (cells + 1))
         fire(preview - groups * cells - 1, {48, 112, 0}, 0, midi);
     float peak = 0, energy = 0;
+    MeterLevels stripPeak {}, stripEnergy {};
+    const int meterStride = meters ? std::max(1, (rate_ + 6000) / 12000) : 0;
+    if (!meters && meterCount_ > 0) {
+        meterCursor_ = meterCount_ = meterPhase_ = 0;
+        meterPeak_ = meterPower_ = {};
+    }
     mixFx_.beginBlock();
     if (playing) checkFrames_ = 0;
     for (int i = 0; i < frames; ++i, ++frame_) {
         if (playing && (tick_ < 0 || phase_ >= tickThreshold_)) {
             do {
                 if (tick_ >= 0) phase_ -= tickThreshold_;
-                if (song_ && !advanceSong()) { playing = false; break; }
+                if (song_ && !advanceSong()) { glidesPlaying_ = playing = false; break; }
                 if (pendingLoad_ && tick_ + 1 >= loadAt_) applyWorkingLoad(tick_ + 1);
                 ++tick_;
                 refreshTickThreshold();
@@ -1544,7 +1586,7 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
                 left += bLeft;
                 right += aRight;
                 right += bRight;
-                if (mixSends_ || ducking) lane = {aLeft + bLeft, aRight + bRight};
+                if (mixSends_ || ducking || meters) lane = {aLeft + bLeft, aRight + bRight};
             }
             if (collisionActive || retiringCollision[0] != 0.f || retiringCollision[1] != 0.f) {
                 const float l = collisionSound[0] * mix.left, r = collisionSound[1] * mix.right;
@@ -1569,6 +1611,7 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
                 right += strips[g][1] * change;
             }
         }
+        if (meters) traceMeters(strips, ducking, meterStride, stripPeak, stripEnergy);
         if (mixSends_) {
             for (int g = 0; g < groups; ++g) {
                 const float gain = ducking ? priorityDuck_.sendGain(g) : 1.f;
@@ -1592,6 +1635,7 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
         auto preset = sound(presetPreview_);
         left += audition[0] + preset[0];
         right += audition[1] + preset[1];
+        outputHighPass_.process(left, right);
         outputGain_ += (outputTarget_ - outputGain_) * outputSlew_;
         left *= outputGain_;
         right *= outputGain_;
@@ -1613,11 +1657,13 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
         energy += left * left + right * right;
         stereo[i * 2] = int16_t(left * 32767.f);
         stereo[i * 2 + 1] = int16_t(right * 32767.f);
+        glideFrame_ += playing;
     }
     float decay = std::exp(-4.f * frames / rate_);
     outputPeak_ = std::max(peak, outputPeak_ * decay);
     if (frames > 0) outputPower_ += (energy / (2 * frames) - outputPower_) * (1.f - decay);
     describe(display, playing);
+    if (meters) describeMeters(meters, stripPeak, stripEnergy, frames);
 }
 
 void Engine::describe(int64_t* display, bool playing) const {

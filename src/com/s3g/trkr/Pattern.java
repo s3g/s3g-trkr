@@ -23,6 +23,7 @@ final class Pattern {
     // Array indices are saved grid codes and must match gridSizesByCode in Engine.cpp.
     private static final int[] GRID_SIZES_BY_CODE = {COLS, 8, 12, 10, 14};
     static final int LOCK_BYPASS = GRID_SIZE + 1, LOCK_COUNT = LOCK_BYPASS + 1, LOCK_BASE = LOCK_COUNT + 1;
+    private static final int LOCK_BYPASS_FLAG = 1, LOCK_GLIDE_ALL_FLAG = 2;
     static final int LOCK_CAPACITY = 1024, MIX_FX = LOCK_BASE + LOCK_CAPACITY * 2;
     static final int OLD_MIX_WORDS = MIX_FX + MixEffects.LEGACY_WORDS;
     static final int OLD_BUS_WORDS = MIX_FX + MixEffects.BUS_WORDS;
@@ -72,7 +73,7 @@ final class Pattern {
     private static final int OLD_HEAD_BASE = OLD_GROUP_BASE + GROUPS * GROUP_WORDS;
     private static final int OLD_WORDS = OLD_HEAD_BASE + PLANES * GROUPS * OLD_HEAD_WORDS;
     static final String[] PADS = {"A", "B", "X", "Y"};
-    static final String[] MODELS = {"KICK", "SNARE", "HAT", "METAL", "TOM", "CLAP", "SAMPLE", "SLICE", "CUT-UPS", "TEXTURE", "GRAINS", "WEAVE", "NOISE", "WAVESETS", "NOISE FULL"};
+    static final String[] MODELS = {"KICK", "SNARE", "HAT", "METAL", "TOM", "CLAP", "SAMPLE", "SLICE", "CUT-UPS", "TEXTURE", "GRAINS", "WEAVE", "NOISE LITE", "WAVESETS", "NOISE FULL"};
     static final String[] ROLES = {"PITCH", "VELOCITY", "CHANCE", "FX"};
     static final String[] OUTPUTS = {"INT", "MIDI", "BOTH"};
     static final String[] MODES = {"NOTE", "SPEED", "DRUM", "SLICE"};
@@ -171,7 +172,7 @@ final class Pattern {
         pathScope = store.getBoolean("pathScope", false);
     }
 
-    static final int MIN_BPM = 40, MAX_BPM = 240;
+    static final int MIN_BPM = 1, MAX_BPM = 999;
     int tempo() { return values[0]; }
     void setTempo(int bpm) { values[0] = Math.max(MIN_BPM, Math.min(MAX_BPM, bpm)); }
     boolean bounce(int p) { return (values[1] & (1 << p)) != 0; }
@@ -516,6 +517,17 @@ final class Pattern {
     }
 
     static final int NO_LOCK = Integer.MIN_VALUE;
+    // An offset keeps conventional signed lock values and the existing key layout intact.
+    private static final int LOCK_GLIDE = 1 << 24;
+
+    static boolean supportsLockGlide(int field, int value) {
+        return value != NO_LOCK && (field == VoicePatch.CUTOFF || field == VoicePatch.RESONANCE
+            || field == VoicePatch.AMOUNT || (field == VoicePatch.PEAK_CUTOFF && value > 0));
+    }
+
+    private static boolean packedGlide(int packed) { return packed >= LOCK_GLIDE / 2; }
+
+    private static int lockValue(int packed) { return packedGlide(packed) ? packed - LOCK_GLIDE : packed; }
     static final int LOCK_FIELDS = SamplePatch.FIRST + SamplePatch.COUNT;
 
     private static boolean migrateLockKeys(int[] saved, int originalWords) {
@@ -538,8 +550,11 @@ final class Pattern {
         }
         return true;
     }
-    boolean locksBypassed() { return values[LOCK_BYPASS] != 0; }
-    void toggleLocksBypass() { values[LOCK_BYPASS] ^= 1; }
+    // The original bypass word also stores the independent pattern-wide glide option.
+    boolean locksBypassed() { return (values[LOCK_BYPASS] & LOCK_BYPASS_FLAG) != 0; }
+    void toggleLocksBypass() { values[LOCK_BYPASS] ^= LOCK_BYPASS_FLAG; }
+    boolean glidesAllLocks() { return (values[LOCK_BYPASS] & LOCK_GLIDE_ALL_FLAG) != 0; }
+    void toggleGlideAllLocks() { values[LOCK_BYPASS] ^= LOCK_GLIDE_ALL_FLAG; }
 
     private int lockIndex(int key) {
         int low = 0, high = values[LOCK_COUNT];
@@ -551,7 +566,17 @@ final class Pattern {
         return low;
     }
 
-    int voiceLock(int g, int cell, int field) {
+    int voiceLock(int g, int cell, int field) { return lockValue(packedVoiceLock(g, cell, field)); }
+
+    boolean voiceLockGlides(int g, int cell, int field) { return packedGlide(packedVoiceLock(g, cell, field)); }
+
+    void toggleVoiceLockGlide(int g, int cell, int field) {
+        int packed = packedVoiceLock(g, cell, field);
+        int value = lockValue(packed);
+        if (supportsLockGlide(field, value)) setPackedVoiceLock(g, cell, field, packedGlide(packed) ? value : value + LOCK_GLIDE);
+    }
+
+    int packedVoiceLock(int g, int cell, int field) {
         int key = (g * CELLS + cell) * LOCK_FIELDS + field;
         int index = lockIndex(key);
         int offset = LOCK_BASE + index * 2;
@@ -559,6 +584,13 @@ final class Pattern {
     }
 
     boolean setVoiceLock(int g, int cell, int field, int value) {
+        if (value == NO_LOCK) return setPackedVoiceLock(g, cell, field, NO_LOCK);
+        value = VoicePatch.clamp(field, value);
+        if (supportsLockGlide(field, value) && voiceLockGlides(g, cell, field)) value += LOCK_GLIDE;
+        return setPackedVoiceLock(g, cell, field, value);
+    }
+
+    boolean setPackedVoiceLock(int g, int cell, int field, int value) {
         int key = (g * CELLS + cell) * LOCK_FIELDS + field;
         int index = lockIndex(key), count = values[LOCK_COUNT], offset = LOCK_BASE + index * 2;
         boolean exists = index < count && values[offset] == key;
@@ -576,7 +608,7 @@ final class Pattern {
             values[offset] = key;
             ++values[LOCK_COUNT];
         }
-        values[offset + 1] = VoicePatch.clamp(field, value);
+        values[offset + 1] = value;
         return true;
     }
 
@@ -615,7 +647,7 @@ final class Pattern {
     String lockLabel(int g, int cell, int field) {
         if (field != NO_LOCK) {
             int value = voiceLock(g, cell, field);
-            return value == NO_LOCK ? "" : VoicePatch.lockValue(field, value);
+            return value == NO_LOCK ? "" : VoicePatch.lockValue(field, value) + (voiceLockGlides(g, cell, field) ? "↗" : "");
         }
         int key = (g * CELLS + cell) * LOCK_FIELDS;
         int first = lockIndex(key), count = lockIndex(key + LOCK_FIELDS) - first;
@@ -1115,13 +1147,15 @@ final class Pattern {
         }
         for (int c = 0; c < CELLS; ++c) if (!in(saved[GATE_BASE + c], 0, 1)) return false;
         for (int i = SLICE_BASE; i < GRID_SIZE; ++i) if (!in(saved[i], 0, 127)) return false;
-        if (!in(saved[GRID_SIZE], 0, GRID_SIZES_BY_CODE.length - 1) || !in(saved[LOCK_BYPASS], 0, 1)
+        if (!in(saved[GRID_SIZE], 0, GRID_SIZES_BY_CODE.length - 1) || !in(saved[LOCK_BYPASS], 0, LOCK_BYPASS_FLAG | LOCK_GLIDE_ALL_FLAG)
                 || !in(saved[LOCK_COUNT], 0, LOCK_CAPACITY)) return false;
         int lastKey = -1;
         for (int i = 0; i < saved[LOCK_COUNT]; ++i) {
             int key = saved[LOCK_BASE + i * 2], field = key % LOCK_FIELDS;
+            int packed = saved[LOCK_BASE + i * 2 + 1], value = lockValue(packed);
             if (!in(key, lastKey + 1, GROUPS * CELLS * LOCK_FIELDS - 1) || field == VoicePatch.NOTE
-                    || VoicePatch.clamp(field, saved[LOCK_BASE + i * 2 + 1]) != saved[LOCK_BASE + i * 2 + 1]) return false;
+                    || (packedGlide(packed) && !supportsLockGlide(field, value))
+                    || VoicePatch.clamp(field, value) != value) return false;
             lastKey = key;
         }
         for (int i = FILTER_PEAK_BASE; i < GRAIN_PATCH_BASE; ++i)

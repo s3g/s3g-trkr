@@ -4,7 +4,6 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.view.MotionEvent;
 import android.view.View;
-import android.widget.AdapterView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -39,12 +38,11 @@ final class BurstEditor {
         draft = draftFor(slot);
         panel = new LinearLayout(owner);
         int inset = Math.round(24 * owner.getResources().getDisplayMetrics().density);
-        panel.setPadding(inset, 0, inset, 0);
         panel.setOrientation(LinearLayout.VERTICAL);
         String[] names = new String[Burst.SLOTS];
         for (int i = 0; i < names.length; ++i)
             names[i] = i < 4 ? Pattern.FX[Burst.FIRST_FX + i] + " · " + Burst.NAMES[i] : Burst.NAMES[i];
-        android.widget.Spinner slots = owner.tableChoice(panel, "Burst slot", names, slot);
+        DeckChoice slots = owner.tableChoice(panel, "Burst slot", names, slot);
         ruler = new Ruler();
         panel.addView(ruler, new LinearLayout.LayoutParams(-1, inset * 2));
         countLabel = label("Events");
@@ -70,15 +68,11 @@ final class BurstEditor {
         pitch = slider("Pitch offset", -48, 48, 0, value -> setField(1, value));
         velocityLabel = label("Velocity");
         velocity = slider("Velocity", 1, 200, 100, value -> setField(2, value));
-        slots.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (BurstEditor.this.slot == position) return;
-                BurstEditor.this.slot = position;
-                draft = draftFor(position);
-                selected = 0;
-                refresh();
-            }
-            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        slots.onSelection(position -> {
+            this.slot = position;
+            draft = draftFor(position);
+            selected = 0;
+            refresh();
         });
         refresh();
     }
@@ -104,14 +98,14 @@ final class BurstEditor {
     }
 
     private TextView label(String name) {
-        TextView label = new TextView(owner);
+        TextView label = DeckStyle.label(owner);
         label.setText(name);
         panel.addView(label);
         return label;
     }
 
     private SeekBar slider(String name, int min, int max, int value, IntConsumer change) {
-        SeekBar seek = new SeekBar(owner);
+        SeekBar seek = DeckStyle.slider(owner);
         seek.setMin(min);
         seek.setMax(max);
         seek.setProgress(value);

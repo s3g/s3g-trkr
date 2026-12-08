@@ -12,6 +12,23 @@ enum FxControl {
     BusDrive, BusGlue, BusRoom, BusWeight, BusTone, BusReturn, BusCircuit, BusShape, fxControls
 };
 
+class OutputHighPass {
+public:
+    void prepare(int rate);
+    void setCutoff(int hz);
+    void process(float& left, float& right);
+
+private:
+    void updateCoefficients();
+    float channel(float input, int channel);
+
+    int rate_ = 48000;
+    float slew_ = 0, coefficient_ = 0, targetCoefficient_ = 0;
+    float wet_ = 0, targetWet_ = 0;
+    float a1_ = 1, a2_ = 0, a3_ = 0;
+    std::array<float, 2> integrator1_ {}, integrator2_ {};
+};
+
 class MixFx {
 public:
     using Stereo = std::array<float, 2>;

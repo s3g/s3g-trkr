@@ -13,7 +13,7 @@ final class VoicePatch {
         FM_DECAY = 18, IMPACT = 19, NOISE = 20, NOISE_DECAY = 21;
     static final int FM = 0, RESON = 1, TABLE = 2, SYNTH_WORDS = 8;
     static final int FULL_FM = 3, FULL_RESON = 4, FULL_TABLE = 5;
-    static final String[] SYNTH_NAMES = {"FM", "RESON", "WAVETABLE", "FM FULL", "RESON FULL", "WT FULL"};
+    static final String[] SYNTH_NAMES = {"FM LITE", "RESON LITE", "WT LITE", "FM FULL", "RESON FULL", "WT FULL"};
     static final int BODY = 22, RING = 23, DAMP = 24, BRIGHT = 25, STRIKE = 26,
         POSITION = 27, RES_NOISE = 28, STRETCH = 29;
     static final int BANK = 30, SHAPE = 31, SCAN = 32, SCAN_DECAY = 33, WT_BEND = 34,

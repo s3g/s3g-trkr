@@ -8,6 +8,7 @@
 #include "thru/thru_reson_density.h"
 #include "MixFx.h"
 #include "PriorityDuck.h"
+#include "Tempo.h"
 #include <array>
 #include <bitset>
 #include <cstdint>
@@ -18,7 +19,7 @@
 namespace trkr {
 constexpr int groups = 4, planes = 4, cells = 256, maxPoints = 256, ppqn = 96;
 constexpr int stepTicks = ppqn / 4;
-constexpr int minBpm = 40, maxBpm = 240, clockOne = 65536;
+constexpr int clockOne = 65536;
 constexpr int maxWarpTicks = maxPoints * stepTicks * 4;
 constexpr int groupOffset = 2 + planes * cells, groupWords = 6;
 constexpr int headOffset = groupOffset + groups * groupWords, headWords = 2 + 2 * maxPoints;
@@ -34,6 +35,7 @@ constexpr int synthesisWords = 8, sliceOffset = synthesisPatchOffset + groups * 
 constexpr int gridSizeOffset = sliceOffset + groups * cells;
 constexpr int lockBypassOffset = gridSizeOffset + 1, lockCountOffset = lockBypassOffset + 1, lockOffset = lockCountOffset + 1;
 constexpr int lockCapacity = 1024;
+constexpr int lockBypassFlag = 1, lockGlideAllFlag = 2;
 constexpr int cutField = 38, textureField = 44, grainField = 52, weaveField = 58;
 constexpr int noiseField = 64, wavesetField = 70, glitchField = 76, glitchWords = 4;
 constexpr int fullFmField = glitchField + glitchWords, fullFmWords = s3g_thru_fm::fields;
@@ -170,6 +172,9 @@ enum VoiceField {
     DrumNote, AmpAttack, AmpDecay, AmpSustain, AmpRelease, Gate, Tune, Cutoff,
     Resonance, FilterAmount, FilterAttack, FilterDecay, FilterSustain, FilterRelease
 };
+constexpr int lockGlideEncoding = 1 << 24;
+enum FilterGlideField { GlideCutoff, GlideResonance, GlideAmount, GlidePeak, glideFields };
+inline constexpr std::array<int, glideFields> glideLockFields {Cutoff, Resonance, FilterAmount, filterPeakField};
 constexpr int displayStride = 6;
 constexpr int displayHeads = 1 + planes * displayStride + groups;
 constexpr int displaySong = displayHeads + planes;
@@ -179,6 +184,12 @@ constexpr int displayFilter = displayDuck + 1, displayFilterWords = 4;
 constexpr int displayCollision = displayFilter + groups * displayFilterWords;
 constexpr int displayAmp = displayCollision + 1, displayAmpWords = 3;
 constexpr int displaySize = displayAmp + groups * displayAmpWords, blockFrames = 192, midiCapacity = 64;
+
+// Native meter snapshots are read by HeadMeters on the UI thread.
+constexpr int meterPoints = 192, meterWavePoints = 96, meterFragments = 16;
+constexpr int meterScope = 3, meterWave = meterScope + meterPoints / 2;
+constexpr int meterVoices = meterWave + meterWavePoints / 2, meterVoiceWords = 1 + meterFragments;
+constexpr int meterHeadWords = meterVoices + 3 * meterVoiceWords, meterWords = groups * meterHeadWords;
 
 struct Sample {
     int rate;
@@ -190,7 +201,9 @@ struct Sample {
     std::vector<int> fileCuts {}, transientCuts {};
     const std::vector<int>& wavesetMap(int detail) const;
     int frameAt(int sourceFrame) const;
+    std::array<uint32_t, meterWavePoints> meterWaveform {};
     void analyzeWavesets();
+    void prepareMeterWaveform();
 };
 
 struct MidiHit {
@@ -248,15 +261,18 @@ public:
     void configureMixer(const int* words);
     void setMixer(int muted, int soloed);
     void setOutputGain(float gain);
+    void setOutputHighPass(int hz) { outputHighPass_.setCutoff(hz); }
     void checkOutput(int channels);
     void setPatternWarp(const int* offsets, int count);
     void setHeadWarp(int group, const int* offsets, int count);
     void setWarpBypass(int mask);
     void render(int16_t* stereo, int frames, bool playing, int pads, bool rewind,
-                int64_t* display, MidiBlock& midi, int preview = 0, int queue = 0);
+                int64_t* display, MidiBlock& midi, int preview = 0, int queue = 0, int64_t* meters = nullptr);
     void reopen(int rate);
     Sample* swapSample(int group, Sample* sample);
     void previewSlice(int group, int start, int end);
+    Sample* swapWavPreview(Sample* sample);
+    Sample* takeFinishedWavPreview();
     void previewPreset(int group, int model, int synthesis, int mode, int slices, int cueEnd, const int* patch, int filterPeak = 0);
     Song* swapSong(Song* song);
     static void prepareSongLoops(Song& song, int rate);
@@ -269,7 +285,8 @@ private:
         int count = 1, rate = 1, index = 0, direction = 1, remaining = 0;
         bool fresh = true, straight = false;
         int position() const { return cell[index]; }
-        int duration() const;
+        int visitDuration(int visit) const;
+        int duration() const { return visitDuration(index); }
         void setWarpDurations(int recordedTicks);
         bool advance();
     };
@@ -375,6 +392,15 @@ private:
         MixFx::Stereo process(MixFx::Stereo dry);
         void clear() { remaining = transition = 0; delta = {}; }
     };
+    struct LockGlide {
+        int64_t begin = 0, end = -1;
+        float start = 0, target = 0;
+        int startCell = -1;
+        bool active() const { return end >= 0; }
+        float value(int64_t frame) const;
+    };
+    using LockGlides = std::array<LockGlide, glideFields>;
+
     struct Voice {
         Envelope amplitude, filter;
         std::variant<std::monostate, FullFmVoice, FullResonVoice, FullTableVoice, FullNoiseVoice> fullSynth;
@@ -388,7 +414,10 @@ private:
         float pitchEnvelope = 1, fmEnvelope = 1, noiseEnvelope = 1;
         float cutoff = 0, filterHz = 0, damping = 2, amount = 0, a1 = 1, a2 = 0, a3 = 0;
         std::array<float, 2> integrator1 {}, integrator2 {};
-        bool filtered = false;
+        bool filtered = false, filterDirty = false;
+        float peakCutoffLog = 0;
+        int filterGlideMask = 0;
+        LockGlides filterGlides;
         uint32_t noise = 1;
         int age = 0, model = 0;
         const Sample* sample = nullptr;
@@ -446,6 +475,7 @@ private:
     void applyWorkingLoad(int64_t nextTick);
     const Song::Kit* songKit() const;
     void bindSample(int group, Sample* sample);
+    void startSamplePreview(const Sample* sample, int start, int end);
     void refreshTickThreshold();
     int64_t framesAfterTicks(int group, int64_t numerator, int denominator) const;
     void scheduleHeads(bool sharedTick, int pads, int offset, MidiBlock& midi, bool positionOnly = false);
@@ -496,9 +526,24 @@ private:
     float sine(float phase) const;
     void applyResonDensity(int group, const Voice& a, const Voice& b, const Voice& collision,
                            MixFx::Stereo& signalA, MixFx::Stereo& signalB, MixFx::Stereo& collisionSignal);
+    struct CellLock { int key, value; };
+    void configureLocks(const int* words);
+    void clearLockGlides();
+    void updateLockGlides(int group);
+    const CellLock* findGlideLock(int group, int cell, int field) const;
+    bool startsLockGlide(const CellLock* lock, int field) const;
+    void attachLockGlide(Voice& voice, int field, const LockGlide& glide);
+    void applyFilterGlides(const Voice& voice, float& cutoff, float& damping, float& amount) const;
     void filter(Voice& voice, std::array<float, 2>& signal, int age) const;
     Envelope envelope(const int* data, int start) const;
     void describe(int64_t* display, bool playing) const;
+    using MeterLevels = std::array<MixFx::Stereo, groups>;
+    void traceMeters(const MeterLevels& strips, bool ducking, int stride, MeterLevels& peak, MeterLevels& energy);
+    void describeMeters(int64_t* snapshot, const MeterLevels& peak, const MeterLevels& energy, int frames);
+    void describeMeterVoice(int64_t* snapshot, const Voice& voice, const Sample& sample) const;
+    std::array<std::array<uint32_t, meterPoints>, groups> meterScope_ {};
+    MeterLevels meterPeak_ {}, meterPower_ {};
+    int meterCursor_ = 0, meterCount_ = 0, meterPhase_ = 0;
     static uint32_t random(uint32_t& seed);
 
     int rate_, bpm_ = 124, bounce_ = 1, gridSize_ = 16;
@@ -509,7 +554,10 @@ private:
     uint32_t seed_ = 0xf67c924bu;
     std::array<std::array<int, cells>, planes> table_ {};
     std::array<std::array<int, cells>, groups> slices_ {};
-    struct CellLock { int key, value; };
+    std::array<LockGlides, groups> lockGlides_ {};
+    int glideHeads_ = 0;
+    bool glidesPlaying_ = false, glideAllLocks_ = false;
+    int64_t glideFrame_ = 0;
     std::array<CellLock, lockCapacity> locks_ {};
     int lockCount_ = 0;
     std::bitset<cells> hitsEnabled_;
@@ -533,6 +581,7 @@ private:
     bool collisionsEnabled_ = false;
     uint32_t collisionSeed_ = 0x54a36c1bu;
     Voice slicePreview_ {};
+    Sample* wavPreviewSample_ = nullptr;
     Voice presetPreview_ {};
     std::array<std::array<Repeat, burstEvents>, groups> repeat_ {};
     std::array<std::array<int, burstWords>, burstSlots> bursts_ {};
@@ -548,6 +597,7 @@ private:
     MixFx mixFx_;
     PriorityDuck priorityDuck_;
     bool mixSends_ = false;
+    OutputHighPass outputHighPass_;
     float outputGain_ = 1, outputTarget_ = 1, outputSlew_ = 0;
     float limiter_ = 1, limiterRelease_ = 0, outputPeak_ = 0, outputPower_ = 0;
     int checkChannels_ = 0, checkFrames_ = 0;

@@ -2,6 +2,7 @@ package com.s3g.trkr;
 
 import android.content.res.AssetManager;
 import android.os.SystemClock;
+import android.util.Log;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -25,6 +26,7 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -73,6 +75,9 @@ final class WebShare implements AutoCloseable {
     private final Download download;
     private final Map<String, byte[]> assets = new HashMap<>();
     private final List<Received> inbox = new ArrayList<>();
+    // Accessed under the upload semaphore, including when moving a staged inbox.
+    private final Set<String> savedUploads = new HashSet<>();
+    private SharedFolder folder;
     private final Semaphore uploading = new Semaphore(1), downloading = new Semaphore(1);
     private final ServerSocket server;
     final boolean wifi;
@@ -83,7 +88,8 @@ final class WebShare implements AutoCloseable {
     private volatile boolean closed;
     private long pairAfter, inboxBytes;
 
-    WebShare(AssetManager source, File cache, InetAddress address, Download download) throws IOException {
+    WebShare(AssetManager source, File cache, InetAddress address, Download download, SharedFolder folder) throws IOException {
+        this.folder = folder;
         this.cache = cache;
         this.download = download;
         wifi = !address.isLoopbackAddress();
@@ -119,6 +125,29 @@ final class WebShare implements AutoCloseable {
         for (Received entry : inbox) entry.file.delete();
         inbox.clear();
         inboxBytes = 0;
+    }
+
+    void useFolder(SharedFolder destination) {
+        uploading.acquireUninterruptibly();
+        try {
+            folder = destination;
+            for (Received entry : received()) {
+                if (closed) return;
+                try {
+                    folder.save(entry.file, entry.name, entry.folder);
+                    rememberSaved(entry.uploadId);
+                    discard(entry);
+                } catch (IOException | RuntimeException unavailable) {
+                    Log.w("TRKR", "Could not move a received file to the TRKR folder", unavailable);
+                }
+            }
+        } finally {
+            uploading.release();
+        }
+    }
+
+    private void rememberSaved(String uploadId) {
+        if (!uploadId.isEmpty()) savedUploads.add(uploadId);
     }
 
     private void listen() {
@@ -273,9 +302,12 @@ final class WebShare implements AutoCloseable {
             return;
         }
         File temp = null;
+        String destination = "inbox";
         try {
             client.setSoTimeout(15_000);
-            if (alreadyReceived(uploadId)) {
+            boolean saved = savedUploads.contains(uploadId);
+            if (saved || alreadyReceived(uploadId)) {
+                if (saved) destination = "folder";
                 // Drain a retried payload before acknowledging the original staging.
                 for (long remaining = length; remaining > 0;) {
                     long skipped = in.skip(remaining);
@@ -286,7 +318,7 @@ final class WebShare implements AutoCloseable {
                     remaining -= skipped;
                 }
             } else {
-                if (!hasSpace(length)) {
+                if (this.folder == null && !hasSpace(length)) {
                     respond(out, "507 Insufficient Storage", "The inbox is full. Clear space in Received files on the Thor.");
                     return;
                 }
@@ -300,14 +332,27 @@ final class WebShare implements AutoCloseable {
                         remaining -= count;
                     }
                 }
-                if (!addReceived(new Received(temp, name, folder, uploadId, length))) return;
-                temp = null;
+                if (closed) return;
+                if (this.folder == null) {
+                    if (!addReceived(new Received(temp, name, folder, uploadId, length))) return;
+                    temp = null;
+                } else {
+                    try {
+                        this.folder.save(temp, name, folder);
+                        rememberSaved(uploadId);
+                        destination = "folder";
+                    } catch (IOException | RuntimeException failure) {
+                        respond(out, "500 Internal Server Error",
+                            "Could not save to the TRKR folder. Check the folder on the Thor and retry.");
+                        return;
+                    }
+                }
             }
         } finally {
             if (temp != null) temp.delete();
             uploading.release();
         }
-        respond(out, "201 Created", name);
+        respond(out, "201 Created", destination);
     }
 
     private static boolean validFolder(String folder) {

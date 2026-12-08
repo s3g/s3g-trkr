@@ -209,8 +209,8 @@ voices per head allow releases to overlap. A third note reuses the quieter
 voice and fades its sound out over 4 ms. Texture, Grains, and Weave can overlap
 events inside each note voice.
 
-**NOISE** synthesizes tuned bands, dust, crackle, static, clicks, and data-like
-pulses. Its browser has Hat, Snare, Clap, and Perc presets. On **EDIT → NOISE**,
+**NOISE LITE** synthesizes tuned bands, dust, crackle, static, clicks, and data-like
+pulses. Its browser has Hat, Snare, Clap, and Perc presets. On **EDIT → NOISE LITE**,
 the head can lock type, color, bandwidth, density, edge, and stereo width.
 Noise's default MIDI note is 42. **GM NOTE** on **ENGINE** can assign another
 note to the head.
@@ -246,10 +246,10 @@ its MIDI note override separately for each engine. **AUDITION** plays the
 current engine through its configured output, even when the selected cell
 is a rest.
 
-In **Engine**, tap **Browse sounds** and open the engine picker. Choose **FM**,
-**RESON**, **WAVETABLE**, **SAMPLE**, **SLICE**, **CUT-UPS**, **TEXTURE**,
-**GRAINS**, **WEAVE**, **NOISE**, **WAVESETS**, **FM FULL**, **RESON FULL**, **WT FULL**, or **NOISE FULL**. The synth
-presets are filed under **KICK**, **SNARE**, **HAT**, **METAL**, **TOM**,
+In **Engine**, tap **Browse sounds** and open the engine picker. The left column
+lists synth engines alphabetically, including **FM LITE**, **NOISE LITE**,
+**RESON LITE**, and **WT LITE** alongside their **FULL** versions. The right column lists the
+sample engines alphabetically. The synth presets are filed under **KICK**, **SNARE**, **HAT**, **METAL**, **TOM**,
 **CLAP**, **PERC**, and **MISC**. The next filter shows one-shot, pitched or speed
 playback for SAMPLE, and equal divisions or WAV cue markers for the
 region-based engines. Choose **Default** or a named preset and tap
@@ -272,11 +272,11 @@ the head's MIDI note override, output routing, levels, paths and locks in place.
 
 | Synthesis | HIT controls |
 | --- | --- |
-| FM | Pitch bend and sweep, FM ratio, index and decay, impact and noise. |
+| FM LITE | Pitch bend and sweep, FM ratio, index and decay, impact and noise. |
 | FM FULL | Thru's stereo FM engine with four algorithms, feedback, two operator envelopes, and separate Tone and Drum articulations. |
-| RESON | Eight Thru modal bodies, with ring time, damping, brightness, strike, position, noise and modal stretch. |
+| RESON LITE | Eight Thru modal bodies, with ring time, damping, brightness, strike, position, noise and modal stretch. |
 | RESON FULL | Thru's stereo modal resonator with eight bodies, Tone and Hit articulations, exciter and noise controls, coupling, and overload drive. |
-| WAVETABLE | Eight Thru WT Drum wave families, with shape, sweep through shapes, scan decay, pitch bend and time, impact and noise. |
+| WT LITE | Eight Thru WT Drum wave families, with shape, sweep through shapes, scan decay, pitch bend and time, impact and noise. |
 | WT FULL | Thru's Wave, Spline, and WT Drum generators with stereo width, dual banks, and oversampled phase modulation. |
 
 For **FM FULL**, **EDIT → FM FULL** opens Main, Color, Hit, and Operator
@@ -343,6 +343,24 @@ override. On the upper screen, **CLEAR CELL** next to **LOCKS** removes all
 parameter locks on the selected head at that cell. **UNDO** on the lower
 screen restores the last lock edit in one step. The locks and
 bypass state are saved with the pattern.
+
+In **LOCKS**, turn on **GLIDE ALL** to sweep between matching locks
+throughout the pattern. Each head pairs locks for the same control on
+distinct cells of its own pitch path. The sweep follows the head's
+travel direction, including the return through the loop. Rest cells
+count toward the timing and can carry a destination lock. A lock
+without a matching destination plays as a step. Glides change voices
+that are still sounding and apply to notes triggered during the sweep.
+
+With **GLIDE ALL** off, use **CELL GLIDE** on a starting cell to enable
+just that control's outgoing sweep. **GLIDE ALL** is saved with the
+pattern and leaves those individual settings intact.
+
+**CUTOFF**, **RESONANCE**, **ENV AMOUNT** and **PEAK CUTOFF** support glides.
+Cutoff frequencies travel in equal octaves. A Peak Cutoff sweep needs a
+frequency at both ends. Set **PEAK CUTOFF** to **OFF** if you want
+**ENV AMOUNT** to control the filter envelope depth. The ↗ marks a
+lock with **CELL GLIDE** enabled.
 
 ### Wave markers
 
@@ -422,6 +440,32 @@ float WAV. It prepares PCM16 at the active output rate on the file worker.
 Slice positions follow the original file's sample positions, and project
 backups retain the original WAV.
 
+### Head and final mix meters
+
+Open **MIX → METERS** to put the A, B, X and Y meters on the upper display.
+Choose **ENGINE** on the upper display, then open **EDIT** on the lower
+display to watch the engine while changing its controls. Tap a quadrant or
+press A, B, X or Y to select that head. **GRID** returns to the table.
+
+- **ENGINE** shows a scope for synths and the source waveform for sample
+  engines. On sample engines, the colored marks follow active read
+  positions and regions. In Grains and Weave, the marks move down the
+  waveform area as the grains and layers age.
+- **SCOPE** shows each head's left and right signals on a shared,
+  automatically scaled time plot.
+- **STEREO** shows an automatically scaled vectorscope. Mono draws
+  vertically along the mid axis. A wider trace shows more difference between left and right.
+
+The head views show left and right RMS bars and peak markers after head
+level, pan and ducking.
+
+Choose **MIX** on the top display to see the stereo output after shared
+effects, master gain and the output limiter. **FINAL STEREO** pairs a
+vectorscope with left and right levels. **SPECTRUM** overlays both channels
+on a logarithmic frequency scale. **SPECTROGRAM** shows about four seconds
+of frequency history, with the newest audio at the right. Its colors
+track the stronger channel at each frequency.
+
 ### Sends and effects
 
 On **MIX**, **LEVELS** keeps the four head faders, pan, mute and solo.
@@ -429,10 +473,17 @@ Drag the three sliders per head on **SENDS** to feed Delay, Reverb and Drum
 Bus. Each send follows the head's level, pan, mute and solo. Echoes and
 reverb tails can continue after the head is muted.
 
-**EFFECTS** edits the shared stereo returns.
+**EFFECTS** edits the shared stereo returns and the output high-pass filter.
 
-- **Delay** follows the current BPM and the selected note division. Feedback
-  controls the repeats, and Tone filters the repeats in the feedback loop.
+**HIGH PASS** rolls off the final stereo mix below the selected cutoff.
+The slope is 12 dB per octave, and the cutoff ranges from 20 to 250 Hz.
+Drag fully left for **OFF**. The filter sits after the shared returns
+and before the limiter. TRKR remembers the setting for the current
+output profile across patterns and kits.
+
+- **Delay** follows the current BPM and the selected note division, with
+  a maximum repeat interval of three seconds. Feedback controls the repeats,
+  and Tone filters the repeats in the feedback loop.
 - **Reverb** has Plate and Room algorithms, with decay, pre-delay and tone.
   It uses the reverb from s3g Thru.
 - **Drum Bus** blends a parallel processed copy of the selected heads
@@ -443,7 +494,7 @@ reverb tails can continue after the head is muted.
   **SHAPE** adjusts bias and clipping in Clip and folding and stereo
   interaction in Fold. The **Scrap Metal** factory kit uses Fold.
 
-**Priority Duck** uses one head's audio to briefly lower the other three
+**DUCK** uses one head's audio to briefly lower the other three
 heads. Choose **KEY A**, **B**, **X**, or **Y**. The stereo-linked detector
 listens after the key head's level, pan, mute and solo. **DEPTH** caps the
 reduction. **THRESHOLD**, **ATTACK**, **HOLD**, **RELEASE**, **DETECTOR HPF**,
@@ -453,8 +504,8 @@ and **KNEE** shape the response. For kick-led ducking, start with **KEY A**,
 **ROUTE** controls whether the reduction applies to the dry heads alone or
 also to new Delay, Reverb, and Drum Bus sends. Existing effect tails keep
 decaying. **GAIN REDUCTION** shows the strongest current attenuation.
-**KEY OFF** and zero depth bypass ducking. Priority Duck is saved with the
-kit and opens disabled in older kits.
+**KEY OFF** and zero depth bypass ducking. Duck settings are saved with the
+kit and open disabled in older kits.
 
 Each **RETURN** controls the wet level. At zero the dry signal still plays.
 The returns sum into the master limiter. Send amounts and return settings
@@ -498,8 +549,8 @@ to their pattern.
 
 In **PROJECT → SONG**, use **+ ROW** to select a pattern from the bank. Tap a row to
 choose its pattern, bar span, and repeats. Tap the **BPM** or **WARP** value
-to edit that row's override. Rows can set 40–240 BPM or use the project tempo. **MOVE ↑ / ↓** reorders the selected
-row. Tap **SPAN / LOOP** on a row to set **IN** and **OUT** as inclusive
+to edit that row's override. Rows can set 1–999 BPM or use the project tempo.
+**MOVE ↑ / ↓** reorders the selected row. Tap **SPAN / LOOP** on a row to set **IN** and **OUT** as inclusive
 16th-note steps. For example, **5–8** repeats beat 2. The loop editor uses
 the longest rhythm head and the row's span to set its available range.
 **SPAN × REPEATS** sets the row's total duration independently of the loop.
@@ -515,8 +566,8 @@ the Project page before an arrangement starts.
 ## Timing
 
 Set the project tempo in **TIMING → CLOCK**. Drag the BPM number right
-or up to increase it, or left or down to decrease it. **−** and **+** change
-it one BPM at a time. The range is 40–240 BPM.
+or up to increase it, or left or down to decrease it. Longer drags cover more
+of the 1–999 BPM range. **−** and **+** change it one BPM at a time.
 The Clock page shows the active row's BPM during song playback.
 
 ### Timing warps
@@ -562,6 +613,25 @@ contain a versioned JSON manifest at `trkr.json` and optional PCM WAV files
 for the working kit and the attached kits. They use TRKR's pattern data and
 slot IDs. The desktop Tracker `.s3gpack` Phrase/Burst format is separate.
 
+### TRKR folder
+
+Open **PROJECT → FILES → TRKR FOLDER**. Select **Documents** in Android
+Files to create or reuse **s3g TRKR** there, or select an existing
+**s3g TRKR** folder. This one-time choice gives TRKR access after restart.
+
+Organize `.wav`, `.trkr`, `.trkrpack`, and `.xlsx` files and subfolders in
+Android Files. **TRKR FOLDER** opens the same library inside TRKR.
+**ENGINE → LOAD WAV** shows WAVs in the library for the selected head.
+Select a WAV and press **AUDITION** to hear it. Press **LOAD** to assign it
+to the head. Choosing a different file or closing the picker stops playback.
+The project, pattern pack, and spreadsheet import actions show their
+matching file types. **Browse device** lets you open files elsewhere.
+When exporting, the Android picker starts in the TRKR folder.
+
+Loading a library WAV makes a working copy for the head. Its original
+stays in the folder, and reorganizing the original in Android Files
+keeps the working copy available to the current project.
+
 ### Web sharing over Wi-Fi or USB
 
 For Wi-Fi, connect the Thor and your computer or phone to the same Wi-Fi
@@ -588,19 +658,16 @@ Allow a few seconds after reconnecting the USB cable.
 Download a complete song backup, the saved pattern bank, or the original
 WAV assigned to any head. WAV downloads and uploads preserve existing cue
 markers. **Choose files** sends one or more `.trkr`, `.trkrpack`,
-`.xlsx`, or `.wav` files. **Choose folder** sends supported files from the folder and
-its subfolders. The transfer inbox shows the source folders and holds up
-to 64 files or 256 MiB.
+`.xlsx`, or `.wav` files. **Choose folder** keeps the source folder and
+subfolder names under **s3g TRKR**. Uploads in that folder remain after
+sharing stops, and duplicate filenames are saved as separate copies.
 
-On the Thor, open **OPEN SHARING → Received files** and choose a head for a
-WAV or follow the archive import prompt. If the inbox contains WAVs,
-**ENGINE → LOAD WAV** shows them for the selected head. **Browse device**
-opens the Android file picker. Received files stay in the inbox until
-discarded or sharing stops. **Clear inbox** frees space while keeping
-loaded samples and imported projects. Use **Stop sharing** to end the
-session. Use `python3 scripts/usb-share.py --uninstall` to turn off automatic
-forwarding on macOS, then `python3 scripts/usb-share.py --close` to remove
-the current ADB forwarding rule from your computer.
+Before you choose a TRKR folder, uploads go to **Received files**. That
+temporary inbox can hold up to 64 files or 256 MiB. Choosing a TRKR
+folder during the session copies existing inbox files into it. **Stop
+sharing** ends the session. Use `python3 scripts/usb-share.py --uninstall`
+to turn off automatic forwarding on macOS, then
+`python3 scripts/usb-share.py --close` to remove the current ADB rule.
 
 ### Table spreadsheets
 

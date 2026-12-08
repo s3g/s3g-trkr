@@ -1,6 +1,5 @@
 package com.s3g.trkr;
 
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
@@ -10,6 +9,7 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Handler;
+import android.provider.DocumentsContract;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.inputmethod.EditorInfo;
@@ -38,14 +38,20 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
+import java.util.function.Predicate;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 final class SongDesk {
     static final int SAVE_ARCHIVE = 101, OPEN_SONG = 102, SAVE_TABLES = 104, OPEN_TABLES = 105, OPEN_PACK = 106;
+    static final int CHOOSE_TRKR_FOLDER = 107;
     static final int VISIBLE_ROWS = 5;
     static final int PATTERNS = 0, KITS = 1, SONG = 2, FILES = 3;
     private static final String STORAGE = "song-library.v1";
+    private static final String FOLDER_TREE = "trkr.folder.tree", FOLDER_ROOT = "trkr.folder.root";
     private static final int[] NO_WARP = new int[0];
     private final TrkrActivity owner;
     private final SharedPreferences store;
@@ -63,7 +69,8 @@ final class SongDesk {
     private Export pending;
     private Pattern pendingTables;
     private WebShare share;
-    private boolean shareStarting;
+    private boolean shareStarting, folderOpening;
+    private volatile SharedFolder folder;
 
     private static final class Export {
         final JSONObject manifest;
@@ -81,6 +88,9 @@ final class SongDesk {
         this.store = store;
         this.files = files;
         this.ui = ui;
+        String tree = store.getString(FOLDER_TREE, ""), root = store.getString(FOLDER_ROOT, "");
+        if (!tree.isEmpty() && !root.isEmpty())
+            folder = new SharedFolder(owner.getContentResolver(), Uri.parse(tree), Uri.parse(root));
         String stored = store.getString(STORAGE, "");
         if (stored.isEmpty()) return;
         try { library = ProjectLibrary.decode(new JSONObject(stored), owner.pattern); }
@@ -112,7 +122,7 @@ final class SongDesk {
         for (int i = 0; i < names.length; ++i) names[i] = catalog[i].name;
         owner.dialog().setTitle("Factory kits").setItems(names, (d, which) -> {
             FactoryKits.Kit factory = catalog[which];
-            AlertDialog.Builder detail = owner.dialog().setTitle(factory.name).setMessage(factory.details())
+            DeckDialog.Builder detail = owner.dialog().setTitle(factory.name).setMessage(factory.details())
                 .setNegativeButton("Back", (cancel, button) -> chooseFactoryKit(assign));
             if (assign) detail.setPositiveButton("Assign", (confirm, button) -> useFactoryKit(factory, true));
             else detail.setPositiveButton("Load kit", (confirm, button) -> useFactoryKit(factory, false));
@@ -137,7 +147,7 @@ final class SongDesk {
 
     void saveNamedKit() {
         if (active() || busy) return;
-        EditText name = new EditText(owner);
+        EditText name = DeckStyle.input(owner);
         name.setSingleLine();
         name.setHint("Kit name");
         name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(36)});
@@ -392,7 +402,7 @@ final class SongDesk {
     void savePattern() {
         if (active() || busy) return;
         if (library.patterns.size() >= ProjectLibrary.MAX_PATTERNS) { owner.toast("Pattern bank is full"); return; }
-        EditText name = new EditText(owner);
+        EditText name = DeckStyle.input(owner);
         name.setSingleLine();
         name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(36)});
         name.setHint("Pattern name");
@@ -465,7 +475,7 @@ final class SongDesk {
             ProjectLibrary.Entry entry = library.patterns.get(i);
             owner.dialog().setTitle(entry.name).setItems(new String[]{"Rename", "Delete"}, (choice, action) -> {
                 if (action == 0) {
-                    EditText name = new EditText(owner);
+                    EditText name = DeckStyle.input(owner);
                     name.setSingleLine();
                     name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(36)});
                     name.setText(entry.name);
@@ -516,16 +526,16 @@ final class SongDesk {
         ProjectLibrary.Row old = library.song.get(index);
         LinearLayout fields = new LinearLayout(owner);
         fields.setOrientation(LinearLayout.VERTICAL);
-        android.widget.Spinner patterns = owner.tableChoice(fields, "Pattern", labels(), library.index(old.pattern));
+        DeckChoice patterns = owner.tableChoice(fields, "Pattern", labels(), library.index(old.pattern));
         String[] bars = numbers(ProjectLibrary.MAX_BARS, " bars");
         String[] repeats = numbers(ProjectLibrary.MAX_REPEATS, " repeats");
         bars[0] = "1 bar";
         repeats[0] = "1 repeat";
-        android.widget.Spinner span = owner.tableChoice(fields, "Span", bars, old.bars - 1);
-        android.widget.Spinner repeat = owner.tableChoice(fields, "Repeats", repeats, old.repeats - 1);
+        DeckChoice span = owner.tableChoice(fields, "Span", bars, old.bars - 1);
+        DeckChoice repeat = owner.tableChoice(fields, "Repeats", repeats, old.repeats - 1);
         ScrollView scroll = new ScrollView(owner);
         scroll.addView(fields);
-        AlertDialog prompt = owner.dialog().setTitle("Song row " + (index + 1)).setView(scroll)
+        DeckDialog prompt = owner.dialog().setTitle("Song row " + (index + 1)).setView(scroll)
             .setPositiveButton("Apply", null)
             .setNeutralButton("Remove row", (d, w) -> {
                 if (!canChangeRow(index, old)) return;
@@ -534,11 +544,11 @@ final class SongDesk {
                 save();
             }).setNegativeButton("Cancel", null).create();
         prompt.show();
-        prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+        prompt.getButton(DeckDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
             if (!canChangeRow(index, old)) return;
-            String id = library.patterns.get(patterns.getSelectedItemPosition()).id;
-            int barsSelected = span.getSelectedItemPosition() + 1;
-            ProjectLibrary.Row row = new ProjectLibrary.Row(id, barsSelected, repeat.getSelectedItemPosition() + 1,
+            String id = library.patterns.get(patterns.selected()).id;
+            int barsSelected = span.selected() + 1;
+            ProjectLibrary.Row row = new ProjectLibrary.Row(id, barsSelected, repeat.selected() + 1,
                 old.bpm, old.warp);
             if (id.equals(old.pattern)) row = row.withLoop(old.loopIn, old.loopOut);
             setRow(index, row);
@@ -560,16 +570,14 @@ final class SongDesk {
 
         LinearLayout fields = new LinearLayout(owner);
         fields.setOrientation(LinearLayout.VERTICAL);
-        int padding = Math.round(18 * owner.getResources().getDisplayMetrics().density);
-        fields.setPadding(padding, 0, padding, 0);
-        TextView range = new TextView(owner);
+        TextView range = DeckStyle.label(owner);
         range.setText(library.label(patternIndex) + "  ·  Steps 1–" + limit + "\n"
             + "Each step is a sixteenth note. The row still plays for " + row.bars + "B ×" + row.repeats + ".");
         fields.addView(range);
-        TextView inLabel = new TextView(owner);
-        TextView outLabel = new TextView(owner);
-        android.widget.SeekBar in = new android.widget.SeekBar(owner);
-        android.widget.SeekBar out = new android.widget.SeekBar(owner);
+        TextView inLabel = DeckStyle.label(owner);
+        TextView outLabel = DeckStyle.label(owner);
+        android.widget.SeekBar in = DeckStyle.slider(owner);
+        android.widget.SeekBar out = DeckStyle.slider(owner);
         in.setMax(limit - 1);
         out.setMax(limit - 1);
         in.setKeyProgressIncrement(1);
@@ -613,7 +621,7 @@ final class SongDesk {
     }
 
     private EditText tempoInput(int bpm) {
-        EditText field = new EditText(owner);
+        EditText field = DeckStyle.input(owner);
         field.setSingleLine();
         field.setInputType(InputType.TYPE_CLASS_NUMBER);
         field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
@@ -623,10 +631,10 @@ final class SongDesk {
         return field;
     }
 
-    private void applyTempoOnDone(EditText field, AlertDialog prompt) {
+    private void applyTempoOnDone(EditText field, DeckDialog prompt) {
         field.setOnEditorActionListener((view, action, event) -> {
             if (action != EditorInfo.IME_ACTION_DONE) return false;
-            prompt.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            prompt.getButton(DeckDialog.BUTTON_POSITIVE).performClick();
             return true;
         });
     }
@@ -656,14 +664,14 @@ final class SongDesk {
         moveCursor(index);
         ProjectLibrary.Row row = library.song.get(index);
         EditText field = tempoInput(row.bpm);
-        AlertDialog prompt = owner.dialog().setTitle("Row " + (index + 1) + " BPM").setView(field)
+        DeckDialog prompt = owner.dialog().setTitle("Row " + (index + 1) + " BPM").setView(field)
             .setPositiveButton("Apply", null)
             .setNeutralButton("Use project BPM", (d, w) -> {
                 if (canChangeRow(index, row))
                     setRow(index, row.withTempo(0));
             }).setNegativeButton("Cancel", null).create();
         prompt.show();
-        prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+        prompt.getButton(DeckDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
             int bpm = readTempo(field);
             if (bpm < 0 || !canChangeRow(index, row)) return;
             setRow(index, row.withTempo(bpm));
@@ -836,17 +844,17 @@ final class SongDesk {
 
     void saveWarp() {
         if (active() || busy) return;
-        EditText field = new EditText(owner);
+        EditText field = DeckStyle.input(owner);
         field.setSingleLine();
         field.setHint("Warp name");
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(36)});
         ProjectLibrary.Warp previous = resolveWarp(editorWarpId);
         if (previous != null) field.setText(previous.name);
         SongWarps draft = new SongWarps(library.warpDraft);
-        AlertDialog prompt = owner.dialog().setTitle("Save warp").setView(field)
+        DeckDialog prompt = owner.dialog().setTitle("Save warp").setView(field)
             .setPositiveButton("Save", null).setNegativeButton("Cancel", null).create();
         prompt.show();
-        prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+        prompt.getButton(DeckDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
             if (active() || busy) return;
             String name = field.getText().toString().trim();
             if (name.isEmpty()) { field.setError("Enter a warp name"); return; }
@@ -876,9 +884,7 @@ final class SongDesk {
         if (active() || busy) return;
         LinearLayout fields = new LinearLayout(owner);
         fields.setOrientation(LinearLayout.VERTICAL);
-        int inset = Math.round(24 * owner.getResources().getDisplayMetrics().density);
-        fields.setPadding(inset, 0, inset, 0);
-        AlertDialog prompt = owner.dialog().setTitle("Warp cycle").setView(fields)
+        DeckDialog prompt = owner.dialog().setTitle("Warp cycle").setView(fields)
             .setNegativeButton("Cancel", null).create();
         addCycleChoices(fields, prompt, "Follow rhythm head", 6, 4);
         addCycleChoices(fields, prompt, "Fixed cycle", 0, 3);
@@ -886,16 +892,21 @@ final class SongDesk {
         prompt.show();
     }
 
-    private void addCycleChoices(LinearLayout fields, AlertDialog prompt, String heading, int start, int count) {
+    private void addCycleChoices(LinearLayout fields, DeckDialog prompt, String heading, int start, int count) {
         if (heading != null) {
-            TextView label = new TextView(owner);
-            label.setText(heading);
+            TextView label = DeckStyle.label(owner);
+            label.setText(PanelView.caps(heading));
+            label.setTextColor(PanelView.DIM);
+            label.setPadding(0, DeckStyle.dp(owner, 10), 0, DeckStyle.dp(owner, 4));
             fields.addView(label);
         }
         LinearLayout row = new LinearLayout(owner);
         for (int i = start; i < start + count; ++i) {
             int value = SongWarps.CYCLES[i];
             RadioButton choice = new RadioButton(owner);
+            DeckStyle.styleButton(choice, false);
+            choice.setButtonDrawable(DeckStyle.checkMark(owner));
+            choice.setButtonTintList(null);
             choice.setText(SongWarps.cycleLabel(value));
             choice.setChecked(library.warpDraft.cycle() == value);
             choice.setOnClickListener(button -> {
@@ -905,7 +916,9 @@ final class SongDesk {
                 }
                 prompt.dismiss();
             });
-            row.addView(choice, new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout.LayoutParams space = new LinearLayout.LayoutParams(0, -2, 1);
+            if (i > start) space.setMarginStart(DeckStyle.dp(owner, 5));
+            row.addView(choice, space);
         }
         fields.addView(row);
     }
@@ -994,21 +1007,161 @@ final class SongDesk {
 
     void openWorkbook(boolean export) {
         if (active() || busy) return;
+        if (!export) {
+            if (folder != null) {
+                browseFolder("Import tables", entry -> entry.hasExtension(".xlsx"), entry -> importWorkbook(entry.uri),
+                    () -> pickWorkbook(false));
+            } else pickWorkbook(false);
+            return;
+        }
+        pickWorkbook(true);
+    }
+
+    private void pickWorkbook(boolean export) {
         Intent intent = new Intent(export ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
             .setType(TableWorkbook.MIME).addCategory(Intent.CATEGORY_OPENABLE);
         if (export) {
             pendingTables = new Pattern(owner.pattern);
             intent.putExtra(Intent.EXTRA_TITLE, TableWorkbook.NAME);
         }
-        try { owner.startActivityForResult(intent, export ? SAVE_TABLES : OPEN_TABLES); }
+        try { owner.startActivityForResult(initialFolder(intent), export ? SAVE_TABLES : OPEN_TABLES); }
         catch (android.content.ActivityNotFoundException unavailable) {
             pendingTables = null;
             owner.toast("No file picker");
         }
     }
 
+    Intent initialFolder(Intent intent) {
+        SharedFolder current = folder;
+        if (current != null) intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, current.root);
+        return intent;
+    }
+
+    void openTrkrFolder() {
+        if (active() || busy || folderOpening) return;
+        if (folder == null) chooseTrkrFolder();
+        else browseFolder(SharedFolder.NAME, SharedFolder.Entry::supported, this::openFolderFile, null);
+    }
+
+    private void chooseTrkrFolder() {
+        if (folderOpening || shareStarting) return;
+        owner.dialog().setTitle("TRKR folder")
+            .setMessage("Choose Documents to create an s3g TRKR folder there, or select an existing s3g TRKR folder.")
+            .setPositiveButton("Choose folder", (d, w) -> {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+                if (folder == null)
+                    intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI,
+                        DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents"));
+                try { owner.startActivityForResult(initialFolder(intent), CHOOSE_TRKR_FOLDER); }
+                catch (android.content.ActivityNotFoundException unavailable) { owner.toast("No folder picker"); }
+            }).setNegativeButton("Cancel", null).show();
+    }
+
+    void folderResult(Intent data) {
+        if (data == null || data.getData() == null || folderOpening) return;
+        Uri tree = data.getData();
+        int access = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+        if ((data.getFlags() & access) != access) {
+            owner.toast("Choose a folder that TRKR can read and write");
+            return;
+        }
+        try { owner.getContentResolver().takePersistableUriPermission(tree, access); }
+        catch (SecurityException failure) {
+            owner.toast("Android Files did not grant lasting access");
+            return;
+        }
+
+        folderOpening = true;
+        WebShare session = share;
+        files.execute(() -> {
+            try {
+                SharedFolder selected = SharedFolder.choose(owner.getContentResolver(), tree);
+                store.edit().putString(FOLDER_TREE, tree.toString()).putString(FOLDER_ROOT, selected.root.toString()).apply();
+                folder = selected;
+                if (session != null) session.useFolder(selected);
+                boolean stillStaged = session != null && !session.received().isEmpty();
+                ui.post(() -> {
+                    folderOpening = false;
+                    if (owner.isDestroyed()) return;
+                    owner.invalidateControls();
+                    if (stillStaged) owner.toast("Some files are still in Received files");
+                    openTrkrFolder();
+                });
+            } catch (IOException | RuntimeException failure) {
+                ui.post(() -> {
+                    folderOpening = false;
+                    if (!owner.isDestroyed()) owner.toast("Could not open the TRKR folder. " + failure.getMessage());
+                });
+            }
+        });
+    }
+
+    private void browseFolder(String title, Predicate<SharedFolder.Entry> match,
+                              Consumer<SharedFolder.Entry> open, Runnable browseDevice) {
+        SharedFolder current = folder;
+        if (current != null) browseFolder(current, current.root, title, match, open, browseDevice, null, false);
+    }
+
+    private void browseFolder(SharedFolder current, Uri directory, String title, Predicate<SharedFolder.Entry> match,
+                              Consumer<SharedFolder.Entry> open, Runnable browseDevice, Runnable parent, boolean pickWav) {
+        files.execute(() -> {
+            try {
+                List<SharedFolder.Entry> entries = current.list(directory);
+                entries.removeIf(entry -> !entry.directory && !match.test(entry));
+                ui.post(() -> {
+                    if (owner.isDestroyed() || !owner.isVisible() || folder != current) return;
+                    DeckDialog.Builder dialog = owner.dialog().setTitle(title)
+                        .setNegativeButton(parent == null ? "Close" : "Back", (d, w) -> {
+                            if (parent != null) parent.run();
+                        });
+                    if (browseDevice != null && (!pickWav || entries.isEmpty()))
+                        dialog.setNeutralButton("Browse device", (d, w) -> browseDevice.run());
+                    else if (browseDevice == null && parent == null)
+                        dialog.setNeutralButton("Change folder", (d, w) -> chooseTrkrFolder());
+                    if (entries.isEmpty()) {
+                        dialog.setMessage("No matching files in this folder.").show();
+                        return;
+                    }
+                    String[] names = entries.stream().map(entry -> entry.name + (entry.directory ? " /" : "")).toArray(String[]::new);
+                    IntConsumer choose = which -> {
+                        SharedFolder.Entry entry = entries.get(which);
+                        if (entry.directory)
+                            browseFolder(current, entry.uri, entry.name, match, open, browseDevice,
+                                () -> browseFolder(current, directory, title, match, open, browseDevice, parent, pickWav), pickWav);
+                        else open.accept(entry);
+                    };
+                    if (pickWav) showWavChoices(dialog, names, i -> entries.get(i).directory ? null : entries.get(i).uri,
+                        choose, browseDevice);
+                    else dialog.setItems(names, (d, which) -> choose.accept(which)).show();
+                });
+            } catch (IOException | RuntimeException failure) {
+                ui.post(() -> {
+                    if (owner.isDestroyed() || !owner.isVisible() || folder != current) return;
+                    owner.dialog().setTitle("TRKR folder unavailable")
+                        .setMessage("Choose the folder again in Android Files.")
+                        .setPositiveButton("Choose folder", (d, w) -> chooseTrkrFolder())
+                        .setNegativeButton("Close", null).show();
+                });
+            }
+        });
+    }
+
+    private void openFolderFile(SharedFolder.Entry entry) {
+        if (entry.hasExtension(".wav")) {
+            String[] heads = new String[Pattern.GROUPS];
+            for (int g = 0; g < heads.length; ++g) heads[g] = "Load into " + Pattern.PADS[g];
+            DeckDialog prompt = owner.dialog().setTitle(entry.name).setItems(heads, (d, which) ->
+                owner.loadSharedSample(which, entry.uri, entry.name))
+                .setNeutralButton("Audition", null).setNegativeButton("Cancel", null).show();
+            owner.attachWavAudition(prompt, () -> entry.uri);
+        } else if (entry.hasExtension(".xlsx")) importWorkbook(entry.uri);
+        else importArchive(entry.uri, entry.hasExtension(".trkr") ? "song" : "pack");
+    }
+
     void webShareMenu() {
-        if (active() || busy || shareStarting) return;
+        if (active() || busy || shareStarting || folderOpening) return;
         if (share == null) {
             owner.dialog().setTitle("Web sharing")
                 .setItems(new String[]{"Wi-Fi", "USB"}, (d, which) -> startShare(which == 0))
@@ -1041,7 +1194,7 @@ final class SongDesk {
         files.execute(() -> {
             try {
                 InetAddress address = wifi ? wifiAddress() : InetAddress.getByName("127.0.0.1");
-                WebShare ready = new WebShare(owner.getAssets(), owner.getCacheDir(), address, this::download);
+                WebShare ready = new WebShare(owner.getAssets(), owner.getCacheDir(), address, this::download, folder);
                 ui.post(() -> {
                     shareStarting = false;
                     if (owner.isFinishing() || owner.isDestroyed()) {
@@ -1064,13 +1217,22 @@ final class SongDesk {
     private void showShare() {
         String instructions = share.wifi ? "Open " + share.url() + " on the same Wi-Fi network."
             : "Connect by USB and open the browser with scripts/usb-share.py.";
+        int received = share.received().size();
+        boolean usingFolder = folder != null;
+        String destination = usingFolder ? "Uploads go to the s3g TRKR folder."
+            : "Uploads go to Received files until you choose a TRKR folder.";
         owner.dialog().setTitle(share.wifi ? "Web sharing over Wi-Fi" : "Web sharing over USB")
-            .setMessage(instructions + "\n\nPairing code " + share.code
-                + "\n\nReceived files: " + share.received().size())
+            .setMessage(instructions + "\n\nPairing code " + share.code + "\n\n" + destination
+                + (received > 0 || !usingFolder ? "\nReceived files: " + received : ""))
             .setNeutralButton("Stop sharing", (d, w) -> confirmStopShare())
             .setNegativeButton("Done", null)
-            .setPositiveButton("Received files", (d, w) -> receivedFiles())
-            .show();
+            .setPositiveButton(usingFolder ? "TRKR folder" : "Files", (d, w) -> {
+                if (usingFolder && received == 0) openTrkrFolder();
+                else owner.dialog().setTitle("Transfer files")
+                    .setItems(new String[]{usingFolder ? "TRKR folder" : "Choose TRKR folder", "Received files"},
+                        (choice, i) -> { if (i == 0) openTrkrFolder(); else receivedFiles(); })
+                    .setNegativeButton("Close", null).show();
+            }).show();
     }
 
     private void confirmStopShare() {
@@ -1109,6 +1271,12 @@ final class SongDesk {
     }
 
     void chooseWav(int group, Runnable browseDevice) {
+        SharedFolder current = folder;
+        if (current != null) {
+            browseFolder(current, current.root, "Load WAV · " + Pattern.PADS[group], entry -> entry.hasExtension(".wav"),
+                entry -> owner.loadSharedSample(group, entry.uri, entry.name), browseDevice, null, true);
+            return;
+        }
         List<WebShare.Received> wavs = new ArrayList<>();
         if (share != null) {
             for (WebShare.Received file : share.received()) if (file.wav()) wavs.add(file);
@@ -1118,17 +1286,43 @@ final class SongDesk {
             return;
         }
         String[] names = wavs.stream().map(WebShare.Received::label).toArray(String[]::new);
-        owner.dialog().setTitle("Received WAVs · " + Pattern.PADS[group])
-            .setItems(names, (d, which) -> {
-                WebShare.Received received = wavs.get(which);
-                owner.loadSharedSample(group, received.file, received.name);
-            })
-            .setNeutralButton("Browse device", (d, w) -> browseDevice.run())
-            .setNegativeButton("Cancel", null).show();
+        showWavChoices(owner.dialog().setTitle("Received WAVs · " + Pattern.PADS[group])
+                .setNegativeButton("Cancel", null), names, i -> Uri.fromFile(wavs.get(i).file), i -> {
+            WebShare.Received received = wavs.get(i);
+            owner.loadSharedSample(group, Uri.fromFile(received.file), received.name);
+        }, browseDevice);
+    }
+
+    private void showWavChoices(DeckDialog.Builder builder, String[] names, IntFunction<Uri> source,
+                                IntConsumer choose, Runnable browseDevice) {
+        String[] labels = new String[names.length + 1];
+        labels[0] = "Browse device…";
+        System.arraycopy(names, 0, labels, 1, names.length);
+        DeckDialog prompt = builder.setSingleChoiceItems(labels, -1, (d, which) -> {
+            DeckDialog picker = (DeckDialog) d;
+            owner.stopWavAudition();
+            if (which == 0) {
+                picker.dismiss();
+                browseDevice.run();
+            } else if (source.apply(which - 1) == null) {
+                picker.dismiss();
+                choose.accept(which - 1);
+            } else {
+                picker.enableButton(DeckDialog.BUTTON_NEUTRAL, true);
+                picker.enableButton(DeckDialog.BUTTON_POSITIVE, true);
+            }
+        }).setNeutralButton("Audition", null)
+            .setPositiveButton("Load", (d, w) -> choose.accept(((DeckDialog) d).checkedItem() - 1)).show();
+        prompt.enableButton(DeckDialog.BUTTON_NEUTRAL, false);
+        prompt.enableButton(DeckDialog.BUTTON_POSITIVE, false);
+        owner.attachWavAudition(prompt, () -> {
+            int index = prompt.checkedItem() - 1;
+            return index < 0 ? null : source.apply(index);
+        });
     }
 
     private void receivedFile(WebShare.Received received) {
-        AlertDialog.Builder dialog = owner.dialog().setTitle(received.name)
+        DeckDialog.Builder dialog = owner.dialog().setTitle(received.name)
             .setNeutralButton("Discard", (d, w) -> {
                 WebShare current = share;
                 files.execute(() -> current.discard(received));
@@ -1136,7 +1330,10 @@ final class SongDesk {
         if (received.wav()) {
             String[] heads = new String[Pattern.GROUPS];
             for (int g = 0; g < heads.length; ++g) heads[g] = "Load into " + Pattern.PADS[g];
-            dialog.setItems(heads, (d, which) -> owner.loadSharedSample(which, received.file, received.name));
+            dialog.setItems(heads, (d, which) -> owner.loadSharedSample(which, Uri.fromFile(received.file), received.name));
+            DeckDialog prompt = dialog.setNeutralButton("Audition", null).show();
+            owner.attachWavAudition(prompt, () -> Uri.fromFile(received.file));
+            return;
         } else if (received.workbook()) {
             dialog.setPositiveButton("Import tables", (d, w) -> importWorkbook(Uri.fromFile(received.file)));
         } else {
@@ -1249,7 +1446,7 @@ final class SongDesk {
             pending = makeExport(backup, include, kit, wav);
             Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream")
                 .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, backup ? "Song.trkr" : "Patterns.trkrpack");
-            owner.startActivityForResult(intent, SAVE_ARCHIVE);
+            owner.startActivityForResult(initialFolder(intent), SAVE_ARCHIVE);
         } catch (JSONException | android.content.ActivityNotFoundException failure) {
             pending = null;
             owner.toast("Cannot open the file picker");
@@ -1262,6 +1459,11 @@ final class SongDesk {
         if (active() || busy) return;
         boolean song = request == OPEN_SONG;
         String suffix = song ? ".trkr" : ".trkrpack";
+        if (folder != null) {
+            browseFolder(song ? "Load project" : "Import pattern pack", entry -> entry.hasExtension(suffix),
+                entry -> result(request, entry.uri), () -> browseArchive(request));
+            return;
+        }
         List<WebShare.Received> inbox = new ArrayList<>();
         if (share != null) {
             for (WebShare.Received file : share.received())
@@ -1277,8 +1479,8 @@ final class SongDesk {
 
     private void browseArchive(int request) {
         try {
-            owner.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
-                .addCategory(Intent.CATEGORY_OPENABLE), request);
+            owner.startActivityForResult(initialFolder(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+                .addCategory(Intent.CATEGORY_OPENABLE)), request);
         } catch (android.content.ActivityNotFoundException failure) { owner.toast("No file picker"); }
     }
 
@@ -1382,7 +1584,7 @@ final class SongDesk {
     }
 
     private void confirmImport(ProjectArchive.Imported archive, ProjectLibrary project, Pattern kit, Pattern draft) {
-        AlertDialog.Builder dialog;
+        DeckDialog.Builder dialog;
         boolean[] restoring = {false};
         if (draft != null) {
             dialog = owner.dialog().setTitle("Load project?")
@@ -1409,7 +1611,7 @@ final class SongDesk {
                 installArchive(archive, project, kit, null);
             });
         }
-        AlertDialog confirmation = dialog.setNegativeButton("Cancel", null).create();
+        DeckDialog confirmation = dialog.setNegativeButton("Cancel", null).create();
         confirmation.setOnDismissListener(d -> {
             if (restoring[0]) return;
             archive.discard();

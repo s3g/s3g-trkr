@@ -1,19 +1,13 @@
 package com.s3g.trkr;
 
 import android.content.Context;
-import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
-import android.util.TypedValue;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.ArrayAdapter;
-import android.widget.CheckedTextView;
 import android.widget.ListPopupWindow;
 import android.widget.ListView;
 import android.widget.PopupWindow;
@@ -81,8 +75,8 @@ class PanelView extends View {
     }
 
     final void useDeckTypography() {
-        paint.setTypeface(Typeface.createFromAsset(getContext().getAssets(), "fonts/IBMPlexMono-Regular.ttf"));
-        deckMedium = Typeface.createFromAsset(getContext().getAssets(), "fonts/IBMPlexMono-Medium.ttf");
+        paint.setTypeface(DeckStyle.regular(getContext()));
+        deckMedium = DeckStyle.medium(getContext());
     }
 
     static String caps(String label) { return label.toUpperCase(java.util.Locale.ROOT); }
@@ -182,31 +176,20 @@ class PanelView extends View {
         int width = Math.min(getWidth(), Math.round(Math.max(164, widest + 70) * scale));
         menu.setWidth(width);
         menu.setHorizontalOffset(Math.min(getWidth() - width, Math.round(x0 + x * scale)));
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(PANEL);
-        background.setStroke(Math.max(1, Math.round(scale)), LINE);
-        menu.setBackgroundDrawable(background);
+        menu.setBackgroundDrawable(DeckStyle.surface(getContext(), PANEL, LINE));
         int boxTop = Math.round(y0 + y * scale);
         int boxBottom = Math.round(y0 + (y + height) * scale);
         int rowHeight = Math.round(48 * getResources().getDisplayMetrics().density);
-        int menuHeight = rowHeight * choices.length + 2 * Math.round(scale);
-        int anchorY = getHeight() - boxBottom >= menuHeight ? boxBottom : Math.max(0, boxTop - menuHeight);
-        menu.setVerticalOffset(anchorY - getHeight());
-        menu.setAdapter(new ArrayAdapter<String>(getContext(), android.R.layout.simple_list_item_single_choice, choices) {
-            @Override public View getView(int position, View convertView, ViewGroup parent) {
-                CheckedTextView item = (CheckedTextView) super.getView(position, convertView, parent);
-                item.setTextColor(TEXT);
-                item.setText(caps(choices[position]));
-                item.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17 * scale);
-                item.setTypeface(paint.getTypeface());
-                item.setSingleLine(true);
-                item.setEllipsize(TextUtils.TruncateAt.END);
-                item.setCheckMarkTintList(new ColorStateList(
-                    new int[][]{new int[]{android.R.attr.state_checked}, new int[0]}, new int[]{HIT, DIM}));
-                item.setMinimumHeight(rowHeight);
-                return item;
-            }
-        });
+        int divider = Math.max(1, DeckStyle.dp(getContext(), 1));
+        int margin = DeckStyle.dp(getContext(), 6);
+        int contentHeight = rowHeight * choices.length + divider * (choices.length + 1);
+        int menuHeight = Math.min(contentHeight, Math.max(1, getHeight() - 2 * margin));
+        int anchorY = getHeight() - margin - boxBottom >= menuHeight ? boxBottom : boxTop - menuHeight;
+        menu.setHeight(menuHeight);
+        menu.setVerticalOffset(Math.max(margin, anchorY) - getHeight());
+        String[] labels = new String[choices.length];
+        for (int i = 0; i < labels.length; ++i) labels[i] = caps(choices[i]);
+        menu.setAdapter(DeckStyle.choices(getContext(), labels, true, 17 * scale));
         menu.setOnDismissListener(() -> choicesPopup = null);
         menu.setOnItemClickListener((parent, view, position, id) -> {
             menu.dismiss();
@@ -216,10 +199,14 @@ class PanelView extends View {
         menu.show();
         ListView list = menu.getListView();
         if (list != null) {
+            DeckStyle.styleList(list);
             list.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
             list.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
-            list.setItemChecked(selected, true);
+            if (selected >= 0) {
+                list.setItemChecked(selected, true);
+                menu.setSelection(selected);
+            }
         }
     }
 

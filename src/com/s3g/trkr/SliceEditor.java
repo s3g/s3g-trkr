@@ -7,7 +7,6 @@ import android.net.Uri;
 import android.os.SystemClock;
 import android.text.InputFilter;
 import android.text.InputType;
-import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -15,9 +14,8 @@ import android.view.ScaleGestureDetector;
 import android.view.ViewConfiguration;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.NumberPicker;
 import android.widget.SeekBar;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -482,20 +480,33 @@ final class SliceEditor extends PanelView {
     }
 
     private void chooseEqual() {
-        NumberPicker count = new NumberPicker(owner);
-        count.setMinValue(1);
-        count.setMaxValue(Math.min(WavCues.MAX_CUES, source.frames));
-        count.setValue(cues.size());
-        count.setWrapSelectorWheel(false);
+        int limit = Math.min(WavCues.MAX_CUES, source.frames);
+        EditText count = DeckStyle.input(owner);
         count.setContentDescription("Number of equal slices");
-        LinearLayout centered = new LinearLayout(owner);
-        centered.setGravity(Gravity.CENTER);
-        centered.addView(count, new LinearLayout.LayoutParams(-2, -2));
-        owner.dialog().setTitle("Equal slices").setView(centered)
-            .setPositiveButton("Apply", (d, w) -> {
-                count.clearFocus();
-                replace(equal(count.getValue()));
-            }).setNegativeButton("Cancel", null).show();
+        count.setSingleLine();
+        count.setInputType(InputType.TYPE_CLASS_NUMBER);
+        count.setText(Integer.toString(cues.size()));
+        count.setSelectAllOnFocus(true);
+        count.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
+        DeckDialog prompt = owner.dialog().setTitle("Equal slices")
+            .setMessage("Number of slices · 1–" + limit).setView(count)
+            .setPositiveButton("Apply", null).setNegativeButton("Cancel", null).show();
+        prompt.getButton(DeckDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            int value;
+            try { value = Integer.parseInt(count.getText().toString().trim()); }
+            catch (NumberFormatException invalid) { value = 0; }
+            if (value < 1 || value > limit) {
+                count.setError("Enter a number from 1 to " + limit);
+                return;
+            }
+            replace(equal(value));
+            prompt.dismiss();
+        });
+        count.setOnEditorActionListener((view, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_DONE) return false;
+            prompt.getButton(DeckDialog.BUTTON_POSITIVE).performClick();
+            return true;
+        });
     }
 
     private int preRoll() {
@@ -520,7 +531,7 @@ final class SliceEditor extends PanelView {
 
     private void chooseSensitivity() {
         if (analysing) return;
-        SeekBar slider = new SeekBar(owner);
+        SeekBar slider = DeckStyle.slider(owner);
         slider.setMax(100);
         slider.setProgress(sensitivity);
         slider.setContentDescription("Onset sensitivity");
@@ -575,7 +586,7 @@ final class SliceEditor extends PanelView {
     private void editMarker(boolean position) {
         int index = selected;
         WavCues.Cue cue = cues.get(index);
-        EditText field = new EditText(owner);
+        EditText field = DeckStyle.input(owner);
         field.setSingleLine();
         if (position) {
             field.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);

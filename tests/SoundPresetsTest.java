@@ -269,7 +269,16 @@ public final class SoundPresetsTest {
         source.setVoiceLock(0, 0, VoicePatch.CUTOFF, 2450);
         int[] original = source.values.clone();
         SoundBrowser browser = new SoundBrowser(source, 0, false, 0, false, SoundPresets::options);
-        browser.cycleEngine(1);
+        String[] orderedEngines = {"FM FULL", "FM LITE", "NOISE FULL", "NOISE LITE", "RESON FULL", "RESON LITE", "WT FULL", "WT LITE",
+            "CUT-UPS", "GRAINS", "SAMPLE", "SLICE", "TEXTURE", "WAVESETS", "WEAVE"};
+        check(orderedEngines.length == SoundBrowser.ENGINE_COUNT && SoundBrowser.ENGINE_COUNT == SoundPresets.ENGINES.length,
+            "the picker includes every engine");
+        for (int i = 0; i < orderedEngines.length; ++i) {
+            int id = SoundBrowser.engineAt(i);
+            check(SoundPresets.ENGINES[id].equals(orderedEngines[i]) && SoundPresets.usesSample(id) == (i >= SoundBrowser.ENGINE_ROWS),
+                "picker order and synth/sample grouping for " + orderedEngines[i]);
+        }
+        browser.selectEngine(VoicePatch.RESON);
         browser.move(1, 0);
         browser.move(0, 1);
         check(browser.engine == VoicePatch.RESON && browser.type() == 1 && browser.selected() != null,
@@ -291,10 +300,12 @@ public final class SoundPresetsTest {
         browser.toggleEnginePicker();
         browser.move(1, 0);
         check(browser.selectEngine(browser.engineFocus()) && !browser.choosingEngine()
-            && browser.engine == SoundPresets.GRAINS && browser.cursor == 0 && browser.scroll() == 0,
+            && browser.engine == SoundPresets.WAVESETS && browser.cursor == 0 && browser.scroll() == 0,
             "choosing an engine returns to its presets from the start");
         browser.cycleEngine(1);
-        check(browser.engine == SoundPresets.WEAVE, "shoulder buttons still cycle engines in the browser");
+        check(browser.engine == SoundPresets.WEAVE, "shoulder buttons follow the sorted picker order");
+        browser.cycleEngine(1);
+        check(browser.engine == SoundPresets.FM_FULL_ENGINE, "cycling past the last sample engine wraps to the first synth");
         check(Arrays.equals(original, source.values), "browsing leaves the working pattern untouched");
 
         Set<String> names = new HashSet<>();

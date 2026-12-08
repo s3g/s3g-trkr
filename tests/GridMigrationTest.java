@@ -241,6 +241,51 @@ public final class GridMigrationTest {
             "older full noise snapshots keep their locks and load with peak cutoff off");
     }
 
+    private static void voiceLockGlides() {
+        Pattern pattern = new Pattern();
+        pattern.setVoiceLock(0, 0, VoicePatch.AMOUNT, -30);
+        pattern.toggleVoiceLockGlide(0, 0, VoicePatch.AMOUNT);
+        pattern.setVoiceLock(0, 0, VoicePatch.AMOUNT, -38);
+        Pattern restored = Pattern.fromSnapshot(new Pattern(), pattern.snapshot());
+        check(restored.voiceLock(0, 0, VoicePatch.AMOUNT) == -38 && restored.voiceLockGlides(0, 0, VoicePatch.AMOUNT),
+            "signed glide locks survive editing and snapshot recall");
+
+        GridClipboard copy = new GridClipboard(restored, new GridClipboard.Area(0, 0), GridClipboard.ALL_PLANES, false, 0);
+        check(copy.paste(restored, 1, 0) == null && restored.voiceLockGlides(0, 1, VoicePatch.AMOUNT),
+            "clipboard carries the glide with its lock");
+        restored.clearVoiceLocks(0, 1);
+        restored.setVoiceLock(0, 1, VoicePatch.AMOUNT, -22);
+        check(!restored.voiceLockGlides(0, 1, VoicePatch.AMOUNT), "a new lock defaults to a step");
+        restored.setVoiceLock(0, 1, VoicePatch.PEAK_CUTOFF, 0);
+        restored.toggleVoiceLockGlide(0, 1, VoicePatch.PEAK_CUTOFF);
+        check(!restored.voiceLockGlides(0, 1, VoicePatch.PEAK_CUTOFF), "an off peak has no frequency to glide from");
+    }
+
+    private static void patternWideLockGlides() {
+        Pattern pattern = new Pattern();
+        check(!pattern.glidesAllLocks(), "new patterns default to individual lock glides");
+        pattern.setVoiceLock(0, 0, VoicePatch.CUTOFF, 225);
+        pattern.toggleVoiceLockGlide(0, 0, VoicePatch.CUTOFF);
+        pattern.setVoiceLock(0, 1, VoicePatch.CUTOFF, 6300);
+        pattern.toggleGlideAllLocks();
+        check(pattern.glidesAllLocks() && !pattern.locksBypassed(), "pattern glide is independent of bypass");
+        pattern.toggleLocksBypass();
+        Pattern recalled = Pattern.fromSnapshot(new Pattern(), pattern.snapshot());
+        check(recalled.glidesAllLocks() && recalled.locksBypassed(), "both lock options round-trip with the pattern");
+        android.content.SharedPreferences saved = store(new HashMap<>());
+        recalled.save(saved);
+        recalled = new Pattern(saved);
+        recalled.toggleLocksBypass();
+        check(recalled.glidesAllLocks() && !recalled.locksBypassed(), "restoring locks preserves the saved glide mode");
+        Pattern kit = new Pattern();
+        recalled.copyKit(kit);
+        kit.copyKit(recalled);
+        check(recalled.glidesAllLocks() && !kit.glidesAllLocks(), "kit changes respect each pattern's glide setting");
+        recalled.toggleGlideAllLocks();
+        check(recalled.voiceLockGlides(0, 0, VoicePatch.CUTOFF) && !recalled.voiceLockGlides(0, 1, VoicePatch.CUTOFF),
+            "pattern-wide glide preserves explicit cell glides and ordinary step locks");
+    }
+
     private static void clearCellVoiceLocks() {
         Pattern pattern = new Pattern();
         int cell = 17;
@@ -502,6 +547,14 @@ public final class GridMigrationTest {
     }
 
     public static void main(String[] args) {
+        Pattern extremes = new Pattern();
+        for (int bpm : new int[]{1, 999}) {
+            extremes.setTempo(bpm);
+            android.content.SharedPreferences saved = store(new HashMap<>());
+            extremes.save(saved);
+            check(new Pattern(saved).tempo() == bpm && Pattern.fromSnapshot(new Pattern(), extremes.snapshot()).tempo() == bpm,
+                "the full tempo range survives workspace and pattern recall");
+        }
         randomizeSliceHits();
         intermediateGridRecall();
         collisionRecall();
@@ -510,6 +563,8 @@ public final class GridMigrationTest {
         fullTableRecall();
         fullNoiseRecall();
         clearCellVoiceLocks();
+        voiceLockGlides();
+        patternWideLockGlides();
         tableHistory();
         clipboardVisits();
         clipboardDelete();

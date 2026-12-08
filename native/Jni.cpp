@@ -2,6 +2,7 @@
 #include "SliceAnalysis.h"
 
 #include <jni.h>
+#include <algorithm>
 #include <memory>
 #include <new>
 
@@ -57,6 +58,11 @@ extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setMixer(
 extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setOutputGain(
         JNIEnv*, jclass, jlong handle, jfloat gain) {
     reinterpret_cast<Engine*>(handle)->setOutputGain(gain);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setOutputHighPass(
+        JNIEnv*, jclass, jlong handle, jint hz) {
+    reinterpret_cast<Engine*>(handle)->setOutputHighPass(hz);
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_checkOutput(
@@ -115,8 +121,11 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_prepareSample(
         };
         if (!env->ExceptionCheck() && readMarkers(cuts, sample->cuts)
                 && (env->IsSameObject(cuts, fileCuts) || readMarkers(fileCuts, sample->fileCuts))) {
-            sample->analyzeWavesets();
-            sample->transientCuts = trkr::detectSlices(sample->stereo, rate, transientSensitivity);
+            if (transientSensitivity >= 0) {
+                sample->analyzeWavesets();
+                sample->prepareMeterWaveform();
+                sample->transientCuts = trkr::detectSlices(sample->stereo, rate, transientSensitivity);
+            }
             return reinterpret_cast<jlong>(sample);
         }
     } catch (const std::bad_alloc&) {}
@@ -163,6 +172,16 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_s3g_trkr_TrkrAudio_usesFluCoMa(JN
 extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setSlicePreview(
         JNIEnv*, jclass, jlong handle, jint group, jint start, jint end) {
     reinterpret_cast<Engine*>(handle)->previewSlice(group, start, end);
+}
+
+extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_swapWavPreview(
+        JNIEnv*, jclass, jlong handle, jlong sample) {
+    return reinterpret_cast<jlong>(reinterpret_cast<Engine*>(handle)->swapWavPreview(reinterpret_cast<Sample*>(sample)));
+}
+
+extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_takeFinishedWavPreview(
+        JNIEnv*, jclass, jlong handle) {
+    return reinterpret_cast<jlong>(reinterpret_cast<Engine*>(handle)->takeFinishedWavPreview());
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setPresetPreview(
@@ -349,12 +368,13 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_setSong(
 
 extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_render(
         JNIEnv* env, jclass, jlong handle, jshortArray pcm, jboolean playing,
-        jint pads, jboolean rewind, jint preview, jint queue, jlongArray snapshot, jintArray events) {
+        jint pads, jboolean rewind, jint preview, jint queue, jlongArray snapshot, jintArray events, jlongArray meters) {
     std::array<jshort, trkr::blockFrames * 2> samples;
     std::array<int64_t, trkr::displaySize> display;
     trkr::MidiBlock midi;
+    std::array<int64_t, trkr::meterWords> meter;
     reinterpret_cast<Engine*>(handle)->render(samples.data(), trkr::blockFrames,
-        playing, pads, rewind, display.data(), midi, preview, queue);
+        playing, pads, rewind, display.data(), midi, preview, queue, meters ? meter.data() : nullptr);
     std::array<jlong, trkr::displaySize> encoded;
     for (size_t i = 0; i < display.size(); ++i) encoded[i] = display[i];
     std::array<jint, 1 + 4 * trkr::midiCapacity> packed;
@@ -368,4 +388,9 @@ extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_render(
     env->SetShortArrayRegion(pcm, 0, samples.size(), samples.data());
     env->SetLongArrayRegion(snapshot, 0, encoded.size(), encoded.data());
     env->SetIntArrayRegion(events, 0, 1 + 4 * midi.count, packed.data());
+    if (meters) {
+        std::array<jlong, trkr::meterWords> encodedMeters;
+        std::copy(meter.begin(), meter.end(), encodedMeters.begin());
+        env->SetLongArrayRegion(meters, 0, encodedMeters.size(), encodedMeters.data());
+    }
 }

@@ -86,6 +86,15 @@ function updateSelection() {
     : selected.length ? selected.length + " files selected" : ".trkr, .trkrpack, .xlsx, and .wav";
 }
 
+function uploadId() {
+  // The Thor serves Wi-Fi sharing over plain HTTP. getRandomValues also works there.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
+
 function select(input, otherInput) {
   otherInput.value = "";
   selected = [];
@@ -94,7 +103,7 @@ function select(input, otherInput) {
   for (const file of input.files) {
     if (!/\.(trkr|trkrpack|xlsx|wav)$/i.test(file.name)) continue;
     const path = file.webkitRelativePath || file.name;
-    selected.push({ file, path, id: crypto.randomUUID() });
+    selected.push({ file, path, id: uploadId() });
   }
   updateSelection();
   skipped = input.files.length - selected.length;
@@ -114,7 +123,7 @@ upload.addEventListener("submit", async event => {
   send.disabled = chooseFiles.disabled = chooseFolder.disabled = true;
   issues.replaceChildren();
   issues.hidden = true;
-  let sent = 0, failed = 0, next = 0;
+  let sent = 0, stored = 0, failed = 0, next = 0;
   let paused = "";
   try {
     for (; next < selected.length; ++next) {
@@ -122,7 +131,7 @@ upload.addEventListener("submit", async event => {
       const folder = path.slice(0, Math.max(0, path.lastIndexOf("/")));
       notice("Sending " + (next + 1) + " of " + selected.length + " · " + path);
       try {
-        await request("/upload", {
+        const response = await request("/upload", {
           method: "POST",
           headers: {
             "X-TRKR-Name": encodeURIComponent(file.name),
@@ -131,6 +140,7 @@ upload.addEventListener("submit", async event => {
           },
           body: file
         });
+        if (await response.text() === "folder") ++stored;
         ++sent;
       } catch (failure) {
         if (failure instanceof TypeError || [401, 409, 500, 507].includes(failure.status)) {
@@ -153,7 +163,11 @@ upload.addEventListener("submit", async event => {
     updateSelection();
     issues.hidden = !failed;
   }
-  let message = sent + (sent === 1 ? " file ready" : " files ready") + " in Received files on the Thor.";
+  let message = "";
+  if (stored) message = stored + (stored === 1 ? " file saved" : " files saved") + " in the s3g TRKR folder.";
+  const staged = sent - stored;
+  if (staged) message += (message ? " " : "") + staged + (staged === 1 ? " file ready" : " files ready") + " in Received files.";
+  if (!message) message = "0 files sent.";
   if (skipped) message += " " + skipped + " unsupported " + (skipped === 1 ? "file skipped." : "files skipped.");
   if (failed) message += " " + failed + " could not be sent.";
   if (paused) message += " " + selected.length + " still queued. " + paused;

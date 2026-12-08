@@ -146,7 +146,7 @@ final class GridClipboard {
         for (int i = 0; i < snapshot.values[Pattern.LOCK_COUNT]; ++i) {
             int key = snapshot.values[Pattern.LOCK_BASE + i * 2];
             int route = key / Pattern.LOCK_FIELDS, cell = route % Pattern.CELLS;
-            if (area.contains(cell) && !next.setVoiceLock(route / Pattern.CELLS, cell + offset, key % Pattern.LOCK_FIELDS,
+            if (area.contains(cell) && !next.setPackedVoiceLock(route / Pattern.CELLS, cell + offset, key % Pattern.LOCK_FIELDS,
                     snapshot.values[Pattern.LOCK_BASE + i * 2 + 1])) return false;
         }
         return true;

@@ -1,7 +1,6 @@
 package com.s3g.trkr;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Presentation;
 import android.content.Context;
 import android.content.Intent;
@@ -25,10 +24,9 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
-import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.io.File;
@@ -39,6 +37,7 @@ import java.util.List;
 import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Supplier;
 
 public final class TrkrActivity extends Activity implements DisplayManager.DisplayListener {
     private static final int LOAD_WAV = 100, SAVE_MARKED_WAV = 103;
@@ -65,7 +64,10 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     private int observedSampleRate;
     private SliceEditor sliceEditor, pendingSliceSave;
     private boolean openingSliceEditor;
-    private AlertDialog presetPrompt;
+    private DeckDialog presetPrompt;
+    private DeckDialog wavAuditionDialog;
+    private int wavAuditionRequest;
+    private boolean wavAuditionPlaying;
     private CollisionEditor collisionEditor;
     boolean clipboardOpen, clipboardAllPlanes, clipboardPlacing;
     GridClipboard.Area clipboardSelection;
@@ -77,6 +79,9 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     final String[] sampleName = {"", "", "", ""};
     final long[] readout = new long[Pattern.DISPLAY_WORDS];
     private final long[] scratch = new long[Pattern.DISPLAY_WORDS];
+    final long[] meterReadout = new long[HeadMeters.WORDS];
+    private final long[] meterScratch = new long[HeadMeters.WORDS];
+    boolean metersVisible;
     Pattern pattern;
     TrkrAudio audio;
     SongDesk song;
@@ -141,12 +146,12 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             this.group = group;
             this.cell = cell;
             this.field = field;
-            previous = field == Pattern.NO_LOCK ? Pattern.NO_LOCK : pattern.voiceLock(group, cell, field);
+            previous = field == Pattern.NO_LOCK ? Pattern.NO_LOCK : pattern.packedVoiceLock(group, cell, field);
             cellLocks = field == Pattern.NO_LOCK ? pattern.copyVoiceLocks(group, cell) : null;
         }
 
         boolean restore() {
-            return cellLocks == null ? pattern.setVoiceLock(group, cell, field, previous)
+            return cellLocks == null ? pattern.setPackedVoiceLock(group, cell, field, previous)
                 : pattern.replaceVoiceLocks(group, cell, cellLocks);
         }
     }
@@ -161,6 +166,8 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             int envelopeIndex = Pattern.envelopeDisplay(group, mode == 1);
             long envelope = readout[envelopeIndex];
             audio.readDisplay(readout, scratch);
+            audio.reclaimWavPreview();
+            if (metersVisible && !grid.showingMixMeters()) audio.readMeters(meterReadout, meterScratch);
             song.observe(readout[Pattern.DISPLAY_SONG]);
             if (page == HEAD && (visits != readout[Pattern.DISPLAY_HEADS + plane]
                     || collision != readout[Pattern.DISPLAY_COLLISION])
@@ -202,8 +209,10 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         tableHistory.reset(pattern);
         if (state != null) sampleTarget = state.getInt("sampleTarget");
         audio = new TrkrAudio(getSystemService(AudioManager.class), pattern);
-        for (TrkrAudio.Output profile : TrkrAudio.Output.values())
+        for (TrkrAudio.Output profile : TrkrAudio.Output.values()) {
             audio.setOutputDb(profile, store.getInt("output.db." + profile.name(), profile.defaultDb));
+            audio.setOutputHighPass(profile, store.getInt("output.highPass." + profile.name(), 0));
+        }
         audio.setFastUsb(store.getBoolean("output.fastAudiohub", true));
         song = new SongDesk(this, store, files, ui);
         song.refreshPatternWarp();
@@ -242,6 +251,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         displays.unregisterDisplayListener(this);
         dismissDisplay();
         clearController();
+        stopWavAudition();
         audio.foreground(false);
         super.onStop();
     }
@@ -321,6 +331,21 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         deck = null;
         if (old != null) old.dismiss();
         fallback.setVisibility(View.VISIBLE);
+    }
+
+    void showMeters(boolean show) {
+        if (metersVisible == show) return;
+        metersVisible = show;
+        java.util.Arrays.fill(meterReadout, 0);
+        grid.enableMeterCapture(show);
+        grid.setContentDescription(show ? "TRKR head and final mix meters. Grid returns to the value table."
+            : "TRKR value table. Drag to record a path.");
+        invalidateControls();
+    }
+
+    @Override public void onBackPressed() {
+        if (metersVisible) showMeters(false);
+        else super.onBackPressed();
     }
 
     void invalidateControls() {
@@ -543,6 +568,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         } else {
             if (soundBrowser != null) closeSoundBrowser();
             clearController();
+            showMeters(false);
             clipboardOpen = true;
             locksView = false;
             clipboardPlacing = clipboard != null;
@@ -737,12 +763,12 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         if (log) position = Math.log((double) value / min) / Math.log((double) max / min);
         else if (fine) position = Math.cbrt(position);
         int initial = (int) Math.round(steps * position);
-        android.widget.SeekBar bar = new android.widget.SeekBar(this);
+        android.widget.SeekBar bar = DeckStyle.slider(this);
         bar.setMax(steps);
         bar.setProgress(initial);
         bar.setContentDescription(title);
         String defaultLabel = note ? "GM " + VoicePatch.GM[model] : "Default";
-        AlertDialog d = dialog().setTitle(title + "  " + VoicePatch.display(field, value))
+        DeckDialog d = dialog().setTitle(title + "  " + VoicePatch.display(field, value))
             .setView(bar)
             .setPositiveButton("Apply", (choice, which) -> {
                 int progress = bar.getProgress();
@@ -907,16 +933,14 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     void choosePitchTable() {
         LinearLayout choices = new LinearLayout(this);
         choices.setOrientation(LinearLayout.VERTICAL);
-        int margin = (int) (18 * getResources().getDisplayMetrics().density);
-        choices.setPadding(margin, 0, margin, 0);
-        android.widget.Spinner root = tableChoice(choices, "Root", Pattern.NOTES, pattern.root);
-        android.widget.Spinner scale = tableChoice(choices, "Scale", Pattern.SCALES, pattern.scale);
-        android.widget.Spinner format = tableChoice(choices, "Pitch readout",
+        DeckChoice root = tableChoice(choices, "Root", Pattern.NOTES, pattern.root);
+        DeckChoice scale = tableChoice(choices, "Scale", Pattern.SCALES, pattern.scale);
+        DeckChoice format = tableChoice(choices, "Pitch readout",
             new String[]{"Note names", "MIDI numbers"}, pattern.noteNumbers ? 1 : 0);
         Runnable apply = () -> {
-            pattern.root = root.getSelectedItemPosition();
-            pattern.scale = scale.getSelectedItemPosition();
-            pattern.noteNumbers = format.getSelectedItemPosition() != 0;
+            pattern.root = root.selected();
+            pattern.scale = scale.selected();
+            pattern.noteNumbers = format.selected() != 0;
         };
         dialog().setTitle("Pitch values")
             .setView(choices)
@@ -934,18 +958,16 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             .show();
     }
 
-    android.widget.Spinner tableChoice(LinearLayout parent, String label, String[] items, int selection) {
-        android.widget.TextView title = new android.widget.TextView(this);
-        title.setText(label);
+    DeckChoice tableChoice(LinearLayout parent, String label, String[] items, int selection) {
+        DeckChoice picker = new DeckChoice(this, label, items, selection);
+        TextView title = DeckStyle.label(this);
+        title.setText(PanelView.caps(label));
+        title.setTextColor(PanelView.DIM);
+        title.setLabelFor(picker.getId());
         parent.addView(title);
-        android.widget.Spinner picker = new android.widget.Spinner(this);
-        android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<>(this,
-            android.R.layout.simple_spinner_item, items);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        picker.setAdapter(adapter);
-        picker.setSelection(selection);
-        picker.setContentDescription(label);
-        parent.addView(picker);
+        LinearLayout.LayoutParams space = new LinearLayout.LayoutParams(-1, -2);
+        space.bottomMargin = DeckStyle.dp(this, 9);
+        parent.addView(picker, space);
         return picker;
     }
 
@@ -985,12 +1007,16 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         chooser.setType("audio/*");
         chooser.addCategory(Intent.CATEGORY_OPENABLE);
         chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-        try { startActivityForResult(chooser, LOAD_WAV); }
+        try { startActivityForResult(song.initialFolder(chooser), LOAD_WAV); }
         catch (android.content.ActivityNotFoundException unavailable) { toast("No file picker"); }
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == SongDesk.CHOOSE_TRKR_FOLDER) {
+            if (result == RESULT_OK) song.folderResult(data);
+            return;
+        }
         if (request == SAVE_MARKED_WAV) {
             SliceEditor job = pendingSliceSave;
             pendingSliceSave = null;
@@ -1007,12 +1033,76 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         }
         if (request != LOAD_WAV || result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
+        int target = sampleTarget;
+        DeckDialog prompt = dialog().setTitle(sampleTitle(uri))
+            .setNeutralButton("Audition", null).setNegativeButton("Cancel", null)
+            .setPositiveButton("Load", (d, w) -> loadPickedSample(target, uri)).show();
+        attachWavAudition(prompt, () -> uri);
+    }
+
+    private void loadPickedSample(int target, Uri uri) {
         try {
             getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (SecurityException temporary) {
             toast("This provider grants access for this session only");
         }
-        load(sampleTarget, uri, true);
+        load(target, uri, true);
+    }
+
+    void attachWavAudition(DeckDialog prompt, Supplier<Uri> selection) {
+        stopWavAudition();
+        wavAuditionDialog = prompt;
+        Button audition = prompt.getButton(DeckDialog.BUTTON_NEUTRAL);
+        audition.setOnClickListener(v -> {
+            if (wavAuditionPlaying) { stopWavAudition(); return; }
+            Uri uri = selection.get();
+            if (uri == null) return;
+            int request = ++wavAuditionRequest;
+            wavAuditionPlaying = true;
+            audition.setText("Stop");
+            files.execute(() -> {
+                try {
+                    Wav wav = Wav.read(getContentResolver().openInputStream(uri));
+                    long sample = TrkrAudio.prepareWavPreview(wav);
+                    if (sample == 0) throw new IOException("Could not prepare WAV audition.");
+                    long duration = wav.sourceFrames * 1000L / wav.sourceRate;
+                    ui.post(() -> {
+                        if (destroyed || !visible || !prompt.isShowing() || wavAuditionRequest != request) {
+                            TrkrAudio.discardSample(sample);
+                            return;
+                        }
+                        audio.previewWav(sample);
+                        ui.postDelayed(() -> {
+                            if (wavAuditionRequest == request) {
+                                wavAuditionPlaying = false;
+                                audition.setText("Audition");
+                            }
+                        }, duration);
+                    });
+                } catch (IOException | RuntimeException failure) {
+                    ui.post(() -> {
+                        if (destroyed || wavAuditionRequest != request) return;
+                        stopWavAudition();
+                        toast("Could not audition WAV. " + failure.getMessage());
+                    });
+                }
+            });
+        });
+        prompt.setOnDismissListener(d -> {
+            if (wavAuditionDialog != prompt) return;
+            stopWavAudition();
+            wavAuditionDialog = null;
+        });
+    }
+
+    void stopWavAudition() {
+        if (wavAuditionDialog == null) return;
+        if (wavAuditionPlaying) {
+            ++wavAuditionRequest;
+            wavAuditionPlaying = false;
+            wavAuditionDialog.getButton(DeckDialog.BUTTON_NEUTRAL).setText("Audition");
+        }
+        audio.stopWavPreview();
     }
 
     private void load(int g, Uri uri, boolean selected) {
@@ -1048,14 +1138,23 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         load(g, uri, selected, readCues, changeMode, null);
     }
 
-    void loadSharedSample(int target, File upload, String name) {
+    void loadSharedSample(int target, Uri source, String name) {
         int generation = ++sampleGeneration[target];
         files.execute(() -> {
             File destination = null;
             try {
                 File folder = java.nio.file.Files.createTempDirectory(getFilesDir().toPath(), "web-wav-").toFile();
-                destination = new File(folder, name);
-                java.nio.file.Files.copy(upload.toPath(), destination.toPath());
+                destination = new File(folder, name.replace('/', '_').replace('\\', '_'));
+                try (java.io.InputStream input = getContentResolver().openInputStream(source);
+                     java.io.OutputStream output = new java.io.FileOutputStream(destination)) {
+                    if (input == null) throw new IOException("Cannot read the WAV.");
+                    byte[] buffer = new byte[32768];
+                    long total = 0;
+                    for (int n; (n = input.read(buffer)) != -1;) {
+                        if ((total += n) > Wav.MAX_FILE_BYTES) throw new IOException("WAV exceeds the sample size limit.");
+                        output.write(buffer, 0, n);
+                    }
+                }
                 File ready = destination;
                 ui.post(() -> {
                     if (destroyed || sampleGeneration[target] != generation) {
@@ -1331,7 +1430,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         String name = sampleName[editor.source.group].replaceFirst("(?i)\\.wav$", "");
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("audio/wav")
             .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, name + " marked.wav");
-        try { startActivityForResult(intent, SAVE_MARKED_WAV); }
+        try { startActivityForResult(song.initialFolder(intent), SAVE_MARKED_WAV); }
         catch (android.content.ActivityNotFoundException failure) {
             pendingSliceSave = null;
             toast("No file picker");
@@ -1458,44 +1557,27 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         int head = group, engine = SoundPresets.engine(pattern, head);
         int currentType = sounds.active(pattern, head, engine, fileSlices(head)).type;
         Pattern source = new Pattern(pattern);
-        EditText entry = new EditText(this);
+        EditText entry = DeckStyle.input(this);
         entry.setSingleLine();
         entry.setFilters(new InputFilter[]{new InputFilter.LengthFilter(SoundLibrary.NAME_LENGTH)});
         entry.setHint("Preset name");
         String[] types = SoundPresets.types(engine);
         String engineName = SoundPresets.ENGINES[engine];
-        Spinner categoryPicker = new Spinner(this, Spinner.MODE_DIALOG);
         LinearLayout fields = new LinearLayout(this);
         fields.setOrientation(LinearLayout.VERTICAL);
-        int inset = Math.round(24 * getResources().getDisplayMetrics().density);
-        fields.setPadding(inset, 0, inset, 0);
-        fields.addView(entry);
-        if (SoundPresets.hasDrumCategories(engine)) {
-            LinearLayout categoryRow = new LinearLayout(this);
-            categoryRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            TextView label = new TextView(this);
-            label.setText("Category");
-            categoryPicker.setId(View.generateViewId());
-            categoryPicker.setPrompt("Category");
-            label.setLabelFor(categoryPicker.getId());
-            categoryRow.addView(label);
-            ArrayAdapter<String> choices = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, types);
-            choices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-            categoryPicker.setAdapter(choices);
-            categoryPicker.setSelection(currentType);
-            LinearLayout.LayoutParams categoryParams = new LinearLayout.LayoutParams(0, -2, 1);
-            categoryParams.setMarginStart(inset / 2);
-            categoryRow.addView(categoryPicker, categoryParams);
-            fields.addView(categoryRow);
-        }
+        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(-1, -2);
+        nameParams.bottomMargin = DeckStyle.dp(this, 10);
+        fields.addView(entry, nameParams);
+        DeckChoice categoryPicker = SoundPresets.hasDrumCategories(engine)
+            ? tableChoice(fields, "Category", types, currentType) : null;
         String engineLabel = SoundPresets.hasDrumCategories(engine) ? engineName : engineName + "  ·  " + types[currentType];
-        AlertDialog prompt = dialog().setTitle("Save preset").setMessage(engineLabel).setView(fields)
+        DeckDialog prompt = dialog().setTitle("Save preset").setMessage(engineLabel).setView(fields)
             .setPositiveButton("Save", null).setNegativeButton("Cancel", null).create();
         presetPrompt = prompt;
         prompt.setOnDismissListener(closed -> presetPrompt = null);
         prompt.show();
-        prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
-            int type = SoundPresets.hasDrumCategories(engine) ? categoryPicker.getSelectedItemPosition() : currentType;
+        prompt.getButton(DeckDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            int type = categoryPicker == null ? currentType : categoryPicker.selected();
             String category = engineName + "  ·  " + types[type];
             String name = SoundLibrary.cleanName(entry.getText().toString());
             if (name.isEmpty() || SoundLibrary.reserved(name, engine, type)) {
@@ -1695,6 +1777,20 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         return true;
     }
 
+    void togglePatternLockGlide() {
+        if (!editingLocks()) return;
+        pattern.toggleGlideAllLocks();
+        edited();
+    }
+
+    void toggleLockGlide() {
+        int field = focusedEnvelopeField();
+        if (!editingLocks() || !Pattern.supportsLockGlide(field, pattern.voiceLock(group, cell, field))) return;
+        lockUndo = new LockUndo(pattern, group, cell, field);
+        pattern.toggleVoiceLockGlide(group, cell, field);
+        edited();
+    }
+
     boolean canClearCellLocks() { return pattern.hasVoiceLocks(group, cell); }
 
     void clearCellLocks() {
@@ -1760,6 +1856,10 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         invalidateControls();
     }
 
+    void saveOutputHighPass(TrkrAudio.Output profile) {
+        store.edit().putInt("output.highPass." + profile.name(), audio.outputHighPass(profile)).apply();
+    }
+
     static String outputDbLabel(int db) { return (db > 0 ? "+" : "") + db + " dB"; }
     static String outputRateLabel(int rate) {
         return (rate % 1000 == 0 ? String.valueOf(rate / 1000) : String.valueOf(rate / 1000.0)) + " kHz";
@@ -1786,12 +1886,12 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     private void chooseMaster(TrkrAudio.Output profile) {
         String title = profile.label + " master";
         int initial = audio.outputDb(profile), min = TrkrAudio.MIN_OUTPUT_DB;
-        android.widget.SeekBar bar = new android.widget.SeekBar(this);
+        android.widget.SeekBar bar = DeckStyle.slider(this);
         bar.setMax(TrkrAudio.MAX_OUTPUT_DB - min);
         bar.setProgress(initial - min);
         bar.setContentDescription(title);
         boolean[] applied = {false};
-        AlertDialog prompt = dialog().setTitle(title + " · " + outputDbLabel(initial)).setView(bar)
+        DeckDialog prompt = dialog().setTitle(title + " · " + outputDbLabel(initial)).setView(bar)
             .setPositiveButton("Apply", (d, which) -> {
                 applied[0] = true;
                 store.edit().putInt("output.db." + profile.name(), audio.outputDb(profile)).apply();
@@ -1852,11 +1952,11 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     void chooseNumber(String title, int min, int max, int value,
                       java.util.function.IntFunction<String> format, java.util.function.IntConsumer apply) {
-        android.widget.SeekBar bar = new android.widget.SeekBar(this);
+        android.widget.SeekBar bar = DeckStyle.slider(this);
         bar.setMax(max - min);
         bar.setProgress(value - min);
         bar.setContentDescription(title);
-        AlertDialog d = dialog().setTitle(title + " · " + format.apply(value)).setView(bar)
+        DeckDialog d = dialog().setTitle(title + " · " + format.apply(value)).setView(bar)
             .setPositiveButton("Apply", (choice, which) -> apply.accept(min + bar.getProgress()))
             .setNegativeButton("Cancel", null).create();
         bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
@@ -1869,9 +1969,9 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         d.show();
     }
 
-    AlertDialog.Builder dialog() {
+    DeckDialog.Builder dialog() {
         releaseValueControls();
-        return new AlertDialog.Builder(this);
+        return new DeckDialog.Builder(this);
     }
 
     void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }

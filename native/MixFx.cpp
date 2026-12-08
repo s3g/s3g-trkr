@@ -1,4 +1,5 @@
 #include "MixFx.h"
+#include "Tempo.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,6 +7,7 @@
 namespace trkr {
 namespace {
 constexpr float tau = 6.28318530718f;
+constexpr float butterworthDamping = 1.41421356f;
 constexpr float divisions[] = {.125f, .25f, .5f, .75f, 1.f, 2.f};
 
 float coefficient(float seconds, int rate) { return 1.f - std::exp(-1.f / (seconds * rate)); }
@@ -30,6 +32,59 @@ float shapeSample(float input, int circuit, float shape) {
     return folded * (.88f - .23f * shape) + .18f * shape * fold(folded * 3.1f);
 }
 float magnitude(const MixFx::Stereo& signal) { return std::max(std::abs(signal[0]), std::abs(signal[1])); }
+}
+
+void OutputHighPass::prepare(int rate) {
+    *this = {};
+    rate_ = rate;
+    slew_ = 1.f - std::exp(-1.f / (.006f * rate_));
+}
+
+void OutputHighPass::setCutoff(int hz) {
+    targetWet_ = hz > 0 ? 1.f : 0.f;
+    if (hz <= 0) return;
+    targetCoefficient_ = std::tan(.5f * tau * std::clamp(hz, 20, 250) / rate_);
+    if (wet_ == 0.f) {
+        coefficient_ = targetCoefficient_;
+        updateCoefficients();
+    }
+}
+
+void OutputHighPass::updateCoefficients() {
+    const float g = coefficient_;
+    a1_ = 1.f / (1.f + g * (g + butterworthDamping));
+    a2_ = g * a1_;
+    a3_ = g * a2_;
+}
+
+void OutputHighPass::process(float& left, float& right) {
+    if (wet_ == 0.f && targetWet_ == 0.f) return;
+    if (wet_ != targetWet_) {
+        wet_ += (targetWet_ - wet_) * slew_;
+        if (std::abs(wet_ - targetWet_) < .0001f) wet_ = targetWet_;
+        if (wet_ == 0.f) {
+            integrator1_ = integrator2_ = {};
+            return;
+        }
+    }
+    if (coefficient_ != targetCoefficient_) {
+        coefficient_ += (targetCoefficient_ - coefficient_) * slew_;
+        if (std::abs(coefficient_ - targetCoefficient_) < 1.e-7f) coefficient_ = targetCoefficient_;
+        updateCoefficients();
+    }
+    left = channel(left, 0);
+    right = channel(right, 1);
+}
+
+float OutputHighPass::channel(float input, int channel) {
+    const float difference = input - integrator2_[channel];
+    const float band = a1_ * integrator1_[channel] + a2_ * difference;
+    const float low = integrator2_[channel] + a2_ * integrator1_[channel] + a3_ * difference;
+    const float state1 = 2.f * band - integrator1_[channel];
+    const float state2 = 2.f * low - integrator2_[channel];
+    integrator1_[channel] = std::abs(state1) > 1.e-20f ? state1 : 0.f;
+    integrator2_[channel] = std::abs(state2) > 1.e-20f ? state2 : 0.f;
+    return input - wet_ * (butterworthDamping * band + low);
 }
 
 void MixFx::prepare(int rate) {
@@ -80,7 +135,7 @@ void MixFx::configure(const int* words) {
 }
 
 void MixFx::setTempo(int bpm) {
-    bpm_ = std::clamp(bpm, 40, 240);
+    bpm_ = std::clamp(bpm, minBpm, maxBpm);
     int division = std::clamp(params_[DelayDivision], 0, 5);
     delayPending_ = std::clamp(int(std::round(rate_ * 60.f * divisions[division] / bpm_)),
         1, int(memory_.size()) - 1);

@@ -2,8 +2,8 @@ package com.s3g.trkr;
 
 final class MixEffects {
     static final int DELAY = 0, REVERB = 1, DRUM_BUS = 2, BUSSES = 3;
-    static final int PRIORITY = 3;
-    static final String[] NAMES = {"DELAY", "REVERB", "DRUM BUS", "PRIORITY DUCK"};
+    static final int PRIORITY = 3, HIGH_PASS = 4;
+    static final String[] NAMES = {"DELAY", "REVERB", "DRUM BUS", "DUCK", "HIGH PASS"};
     static final String[] SEND_LABELS = {"DLY", "REV", "BUS"};
     static final int DELAY_DIVISION = 0, DELAY_FEEDBACK = 1, DELAY_TONE = 2, DELAY_RETURN = 3;
     static final int REVERB_TYPE = 4, REVERB_DECAY = 5, REVERB_PRE = 6, REVERB_TONE = 7, REVERB_RETURN = 8;

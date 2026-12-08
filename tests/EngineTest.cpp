@@ -93,6 +93,198 @@ struct Fixture {
     }
 };
 
+void filterLockGlides() {
+    using namespace trkr;
+    constexpr int from = 200, to = 3200;
+    for (bool glide : {false, true}) {
+        Fixture f;
+        f.path(0, 0, 24, {0, 1, 2, 3});
+        for (int g = 1; g < groups; ++g) f.path(0, g, 24, {});
+        f.patch(0, 0, AmpSustain) = 100;
+        f.patch(0, 0, Gate) = 500;
+        for (int rest : {1, 2, 3}) f.settings[gateOffset + rest] = 0;
+        f.settings[lockCountOffset] = 2;
+        f.settings[lockOffset] = Cutoff;
+        f.settings[lockOffset + 1] = from + (glide ? lockGlideEncoding : 0);
+        f.settings[lockOffset + 2] = 2 * lockFields + Cutoff;
+        f.settings[lockOffset + 3] = to;
+        f.apply();
+        auto hz = [&] { return int(f.display[displayFilter] >> 16) & 0xffff; };
+        f.tick(0);
+        check(std::abs(hz() - from) < 2, "step and glide start at the first lock's cutoff");
+        f.tick(12);
+        check(std::abs(hz() - (glide ? 400 : from)) < 14, "cutoff glide progresses in octaves");
+        int beforePause = hz();
+        f.render(160, false);
+        check(std::abs(hz() - beforePause) < 14, "the head's pause freezes the sweep");
+        f.tick(24);
+        check(std::abs(hz() - (glide ? 800 : from)) < 16, "a glide passes through a rest on the pitch path");
+        f.tick(36);
+        check(std::abs(hz() - (glide ? 1600 : from)) < 25, "the held note continues gliding after the rest");
+        f.tick(48);
+        check(std::abs(hz() - (glide ? to : from)) < 3, "the glide reaches the second lock even on a rest");
+    }
+}
+
+void outputHighPass() {
+    using namespace trkr;
+    constexpr int cutoff = 100;
+    constexpr double tau = 6.283185307179586;
+    for (int rate : {48000, 96000}) {
+        auto measure = [&](int hz) {
+            OutputHighPass filter;
+            filter.prepare(rate);
+            filter.setCutoff(cutoff);
+            double dry = 0, wet = 0;
+            for (int frame = 0; frame < rate; ++frame) {
+                float left = float(.5 * std::sin(tau * hz * frame / rate)), right = 0;
+                const float input = left;
+                filter.process(left, right);
+                check(right == 0.f, "the output high-pass keeps stereo channels independent");
+                if (frame >= rate / 2) {
+                    dry += input * input;
+                    wet += left * left;
+                }
+            }
+            return 10 * std::log10(wet / dry);
+        };
+        check(std::abs(measure(25) + 24.1) < .2, "the final high-pass removes two octaves of low-end energy");
+        check(std::abs(measure(cutoff) + 3.01) < .1, "a Butterworth high-pass is -3 dB at its cutoff");
+        check(std::abs(measure(1000)) < .05, "the final high-pass has a flat passband");
+
+        Fixture dry(rate), filtered(rate);
+        for (auto* f : {&dry, &filtered}) {
+            f->group(0, 0) = 6;
+            f->patch(0, 6, Gate) = 2000;
+            auto* sample = new Sample {rate, std::vector<int16_t>(2 * rate, 12000)};
+            f->engine.swapSample(0, sample);
+            f->apply();
+        }
+        filtered.engine.setOutputHighPass(cutoff);
+        for (int elapsed = 0; elapsed < rate / 4; elapsed += blockFrames) {
+            dry.render(blockFrames, false, elapsed == 0 ? 1 : 0);
+            filtered.render(blockFrames, false, elapsed == 0 ? 1 : 0);
+        }
+        check(std::abs(dry.pcm.back()) > 100 && std::abs(filtered.pcm.back()) <= 1,
+            "the engine applies the high-pass to the final stereo PCM");
+        filtered.engine.setOutputHighPass(0);
+        for (int elapsed = 0; elapsed < rate / 4; elapsed += blockFrames) {
+            dry.render(blockFrames, false);
+            filtered.render(blockFrames, false);
+        }
+        check(dry.pcm == filtered.pcm, "bypassing the master filter returns to bit-identical PCM");
+        for (auto* f : {&dry, &filtered}) delete f->engine.swapSample(0, nullptr);
+    }
+}
+
+void patternWideLockGlides() {
+    using namespace trkr;
+    for (auto mode : {0, lockGlideAllFlag, lockGlideAllFlag | lockBypassFlag}) {
+        Fixture f;
+        // Only head A has two matching cutoffs on its pitch path. Head B
+        // visits its starting cell twice and has a second cutoff off-path.
+        f.path(0, 0, 24, {0, 1, 2, 3});
+        f.path(0, 1, 24, {4, 5, 4, 6});
+        for (int g = 2; g < groups; ++g) f.path(0, g, 24, {});
+        for (int g = 0; g < 2; ++g) {
+            f.patch(g, 0, AmpSustain) = 100;
+            f.patch(g, 0, Gate) = 1600;
+            f.patch(g, 0, Cutoff) = 2000;
+            f.cell(2, g) = 100;
+        }
+        for (int rest : {1, 2, 3, 5, 6}) f.settings[gateOffset + rest] = 0;
+        const int locks[][2] = {
+            {Cutoff, 200}, {2 * lockFields + Cutoff, 3200},
+            {(cells + 4) * lockFields + Cutoff, 350},
+            {(cells + 5) * lockFields + Resonance, 80},
+            {(cells + 7) * lockFields + Cutoff, 6000}
+        };
+        f.settings[lockBypassOffset] = mode;
+        f.settings[lockCountOffset] = int(sizeof(locks) / sizeof(*locks));
+        for (int i = 0; i < f.settings[lockCountOffset]; ++i) {
+            f.settings[lockOffset + 2 * i] = locks[i][0];
+            f.settings[lockOffset + 2 * i + 1] = locks[i][1];
+        }
+
+        f.apply();
+        const bool bypassed = (mode & lockBypassFlag) != 0;
+        const bool glides = mode == lockGlideAllFlag;
+        auto hz = [&](int group) { return int(f.display[displayFilter + group * displayFilterWords] >> 16) & 0xffff; };
+        f.tick(24);
+        check(std::abs(hz(0) - (glides ? 800 : bypassed ? 2000 : 200)) < 14,
+            "pattern-wide mode glides unmarked cutoffs across a rest and bypass overrides it");
+        check(std::abs(hz(1) - (bypassed ? 2000 : 350)) < 2,
+            "a different parameter or a lock outside the path never supplies a destination");
+        f.tick(48);
+        check(std::abs(hz(0) - (glides ? 3200 : bypassed ? 2000 : 200)) < 3,
+            "pattern-wide mode reaches a destination on a rest");
+        f.tick(72);
+        check(std::abs(hz(0) - (glides ? 800 : bypassed ? 2000 : 200)) < 15,
+            "pattern-wide mode glides back to the first lock through the loop");
+        if (glides) {
+            const int before = hz(0);
+            f.settings[lockBypassOffset] = 0;
+            f.apply();
+            f.tick(80);
+            check(std::abs(hz(0) - before) < 12, "disabling pattern-wide mode holds the current cutoff until the next note");
+        }
+    }
+}
+
+void headMeters() {
+    using namespace trkr;
+    Fixture reference(48000), meters(48000);
+    const int models[] = {0, grainModel, weaveModel, wavesetModel};
+    std::array<bool, groups> sawScope {}, sawPosition {};
+    for (auto* f : {&reference, &meters}) {
+        for (int g = 0; g < groups; ++g) {
+            f->group(g, 0) = models[g];
+            if (g == 0) continue;
+            auto* sample = new Sample {48000, std::vector<int16_t>(96000)};
+            for (int i = 0; i < int(sample->stereo.size()) / 2; ++i) {
+                int value = i % 96 < 48 ? 8000 : -8000;
+                sample->stereo[2 * i] = value;
+                sample->stereo[2 * i + 1] = value / 2;
+            }
+            sample->analyzeWavesets();
+            sample->prepareMeterWaveform();
+            f->engine.swapSample(g, sample);
+        }
+        f->apply();
+    }
+    std::array<int64_t, meterWords> readout {};
+    std::array<int16_t, 2 * blockFrames> pcm {};
+    for (int block = 0; block < 10; ++block) {
+        const int pads = block == 0 ? 15 : 0;
+        reference.render(blockFrames, false, pads);
+        meters.engine.render(pcm.data(), blockFrames, false, pads, false, meters.display.data(), meters.midi, 0, 0, readout.data());
+        check(std::equal(pcm.begin(), pcm.end(), reference.pcm.begin()), "head meters leave playback PCM identical");
+        for (int g = 0; g < groups; ++g) {
+            const auto* head = readout.data() + g * meterHeadWords;
+            sawScope[g] |= std::any_of(head + meterScope, head + meterWave, [](int64_t point) { return point != 0; });
+            const auto* fragments = head + meterVoices + 1;
+            sawPosition[g] |= std::any_of(fragments, fragments + meterFragments, [](int64_t point) { return point != 0; });
+        }
+    }
+    for (int g = 0; g < groups; ++g) {
+        const auto* head = readout.data() + g * meterHeadWords;
+        check(head[0] != 0 && head[1] != 0, "active strip has peak and RMS levels");
+        check(sawScope[g], "active strip has a stereo scope trace");
+        if (g > 0) {
+            check(uint32_t(head[2]) == 48000 && head[meterWave] != 0, "sample strip has its source waveform");
+            check(sawPosition[g], "sample voice reports native read positions");
+        }
+    }
+    meters.engine.setMixer(1 << 1, 0);
+    for (int i = 0; i < 10; ++i)
+        meters.engine.render(pcm.data(), blockFrames, false, 0, false, meters.display.data(), meters.midi, 0, 0, readout.data());
+    const auto* muted = readout.data() + meterHeadWords;
+    check(std::all_of(muted + meterScope, muted + meterWave, [](int64_t point) { return point == 0; }),
+        "muting a strip silences its post-fader scope");
+    for (auto* f : {&reference, &meters})
+        for (int g = 1; g < groups; ++g) delete f->engine.swapSample(g, nullptr);
+}
+
 void stolenVoiceFade() {
     using namespace trkr;
     for (int rate : {48000, 96000}) {
@@ -1755,7 +1947,61 @@ void collisionVoices() {
     check(simultaneous.display[displayCollision] == 5, "two separate cells can each trigger a collision on the same frame");
 }
 
+void tempoExtremes() {
+    using namespace trkr;
+    const auto framesPerStep = [](int bpm) {
+        const int numerator = Fixture::rate * 60 * stepTicks;
+        const int denominator = bpm * ppqn;
+        return (numerator + denominator - 1) / denominator;
+    };
+    for (int bpm : {1, 999}) {
+        Fixture f;
+        f.settings[0] = bpm;
+        f.settings[straightOffset] = 1;
+        f.group(0, 2) = 2;
+        f.path(0, 0, stepTicks, {0, 1});
+        f.apply();
+        f.render(framesPerStep(bpm));
+        check(f.position(0, 0) == 0 && f.midi.count == 1, "the second hit waits for its step at either tempo limit");
+        f.render(1);
+        check(f.position(0, 0) == 1 && f.midi.count == 1 && f.midi.hits[0].offset == 0,
+            "the second hit lands on the correct frame at either tempo limit");
+    }
+
+    Fixture song;
+    auto* arrangement = new Song{{song.settings}, {{0, stepTicks, 1}, {0, stepTicks, 999}}, 41, false};
+    song.engine.swapSong(arrangement);
+    song.render(framesPerStep(1));
+    check((song.display[displaySong] & 255) == 1, "the 1 BPM row holds until its boundary");
+    song.render(framesPerStep(999));
+    check((song.display[displaySong] & 255) == 2, "the next row plays at 999 BPM");
+    song.render(1);
+    check((song.display[displaySong] & (1 << 16)) != 0, "the 999 BPM row ends at its own boundary");
+
+    for (int bpm : {1, 999}) {
+        MixFx effects;
+        effects.prepare(Fixture::rate);
+        std::array<int, fxControls> params {};
+        params[DelayDivision] = 2;
+        params[DelayReturn] = 100;
+        effects.configure(params.data());
+        effects.setTempo(bpm);
+        const int lag = bpm == 1 ? Fixture::rate * 3 + 1 : int(std::round(Fixture::rate * 30.f / bpm));
+        MixFx::Sends impulse {};
+        impulse[Delay] = {1.f, 1.f};
+        check(effects.process(impulse)[0] == 0.f, "the delay starts silent");
+        for (int frame = 1; frame < lag; ++frame)
+            check(effects.process({})[0] == 0.f, "no delay return before the expected repeat");
+        check(effects.process({})[0] > 0.f, "the delay stays synced within its existing buffer limit");
+    }
+}
+
 int main() {
+    headMeters();
+    filterLockGlides();
+    patternWideLockGlides();
+    outputHighPass();
+    tempoExtremes();
     stolenVoiceFade();
     clipboardGapPlayback();
     fullNoiseVoices();

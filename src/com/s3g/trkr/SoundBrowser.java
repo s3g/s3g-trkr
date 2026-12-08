@@ -3,14 +3,30 @@ package com.s3g.trkr;
 import java.util.function.BiFunction;
 
 final class SoundBrowser {
-    static final int VISIBLE_ROWS = 4, ENGINE_ROWS = 6;
+    static final int VISIBLE_ROWS = 4, ENGINE_ROWS = 8;
+    private static final int[] ENGINE_ORDER = {
+        SoundPresets.FM_FULL_ENGINE, VoicePatch.FM, SoundPresets.NOISE_FULL_ENGINE, SoundPresets.NOISE_ENGINE,
+        SoundPresets.RESON_FULL_ENGINE, VoicePatch.RESON, SoundPresets.TABLE_FULL_ENGINE, VoicePatch.TABLE,
+        SoundPresets.CUT_UPS, SoundPresets.GRAINS, SoundPresets.SAMPLE, SoundPresets.SLICE,
+        SoundPresets.TEXTURE, SoundPresets.WAVESETS, SoundPresets.WEAVE
+    };
+    static final int ENGINE_COUNT = ENGINE_ORDER.length;
+
+    static int engineAt(int position) { return ENGINE_ORDER[position]; }
+
+    private static int enginePosition(int engine) {
+        for (int position = 0; position < ENGINE_COUNT; ++position)
+            if (engineAt(position) == engine) return position;
+        return 0;
+    }
+
     final Pattern pattern;
     final int head;
     private final int activeEngine, activeType;
     private final int[] filters = new int[SoundPresets.ENGINES.length];
     private final BiFunction<Integer, Integer, SoundPresets.Preset[]> options;
     private SoundPresets.Preset[] presets;
-    private int scroll, engineFocus = -1;
+    private int scroll, engineFocusPosition = -1;
     int engine, cursor;
     boolean autoplay;
 
@@ -56,15 +72,15 @@ final class SoundBrowser {
         return previous != cursor;
     }
 
-    boolean choosingEngine() { return engineFocus >= 0; }
-    int engineFocus() { return engineFocus; }
+    boolean choosingEngine() { return engineFocusPosition >= 0; }
+    int engineFocus() { return choosingEngine() ? engineAt(engineFocusPosition) : -1; }
 
-    void toggleEnginePicker() { engineFocus = choosingEngine() ? -1 : engine; }
+    void toggleEnginePicker() { engineFocusPosition = choosingEngine() ? -1 : enginePosition(engine); }
 
-    boolean selectEngine(int index) {
-        engineFocus = -1;
-        if (engine == index) return false;
-        engine = index;
+    boolean selectEngine(int engineId) {
+        engineFocusPosition = -1;
+        if (engine == engineId) return false;
+        engine = engineId;
         refresh();
         return true;
     }
@@ -78,13 +94,14 @@ final class SoundBrowser {
 
     boolean move(int dx, int dy) {
         if (choosingEngine()) {
-            int start = engineFocus / ENGINE_ROWS * ENGINE_ROWS;
+            int start = engineFocusPosition / ENGINE_ROWS * ENGINE_ROWS;
             if (dx != 0) {
-                int column = Math.max(0, Math.min((filters.length - 1) / ENGINE_ROWS, engineFocus / ENGINE_ROWS + dx));
-                engineFocus = Math.min(filters.length - 1, column * ENGINE_ROWS + engineFocus % ENGINE_ROWS);
+                int lastColumn = (ENGINE_COUNT - 1) / ENGINE_ROWS;
+                int column = Math.max(0, Math.min(lastColumn, engineFocusPosition / ENGINE_ROWS + dx));
+                engineFocusPosition = Math.min(ENGINE_COUNT - 1, column * ENGINE_ROWS + engineFocusPosition % ENGINE_ROWS);
             } else {
-                int last = Math.min(start + ENGINE_ROWS, filters.length) - 1;
-                engineFocus = Math.max(start, Math.min(last, engineFocus + dy));
+                int last = Math.min(start + ENGINE_ROWS, ENGINE_COUNT) - 1;
+                engineFocusPosition = Math.max(start, Math.min(last, engineFocusPosition + dy));
             }
             return false;
         }
@@ -93,10 +110,12 @@ final class SoundBrowser {
     }
 
     boolean cycleEngine(int delta) {
+        int position = choosingEngine() ? engineFocusPosition : enginePosition(engine);
+        int next = Math.floorMod(position + delta, ENGINE_COUNT);
         if (choosingEngine()) {
-            engineFocus = (engineFocus + delta + filters.length) % filters.length;
+            engineFocusPosition = next;
             return false;
         }
-        return selectEngine((engine + delta + filters.length) % filters.length);
+        return selectEngine(engineAt(next));
     }
 }

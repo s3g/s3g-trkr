@@ -24,6 +24,8 @@ final class TrkrView extends PanelView {
     private static final int UPPER_LOCK_W = 105, UPPER_LOCK_X = UPPER_SIZE_X - UPPER_CONTROL_GAP - UPPER_LOCK_W;
     private static final int UPPER_CLEAR_CELL_W = 114, UPPER_CLEAR_CELL_X = UPPER_LOCK_X - UPPER_CONTROL_GAP - UPPER_CLEAR_CELL_W;
     private static final int UPPER_FILTER_W = 109, UPPER_FILTER_X = UPPER_CLEAR_CELL_X - UPPER_CONTROL_GAP - UPPER_FILTER_W;
+    private static final int UPPER_GLIDE_W = 92, UPPER_GLIDE_X = UPPER_FILTER_X - UPPER_CONTROL_GAP - UPPER_GLIDE_W;
+    private static final int UPPER_CELL_GLIDE_X = UPPER_LEFT, UPPER_CELL_GLIDE_W = UPPER_GLIDE_X - UPPER_CONTROL_GAP - UPPER_LEFT;
     private static final int PLANE_Y = 7, PLANE_BOTTOM = 54, PLANE_PITCH = 230;
     private static final int DECK_HEAD_LEFT = 320, DECK_HEAD_WIDTH = 70;
     private static final int DECK_HEAD_BOTTOM = 122, ROW_HEIGHT = 56;
@@ -40,8 +42,13 @@ final class TrkrView extends PanelView {
     private static final int OUTPUT_Y = 122, OUTPUT_HEIGHT = 56, OUTPUT_WIDTH = 218;
     private static final int LEVEL_TOP = 239, LEVEL_BOTTOM = 311, PAN_TOP = 326, PAN_BOTTOM = 405;
     private static final int MIX_STRIP_TOP = 180, MIX_STRIP_HEIGHT = 56, MIX_BUTTON_TOP = 413;
-    private static final String[] MIX_VIEWS = {"LEVELS", "SENDS", "EFFECTS"};
-    private static final int MIX_LEVEL = 0, MIX_PAN = 1, MIX_SEND = 2, MIX_EFFECT = 3;
+    private static final String[] MIX_VIEWS = {"LEVELS", "SENDS", "EFFECTS", "METERS"};
+    private static final int MIX_LEVEL = 0, MIX_PAN = 1, MIX_SEND = 2, MIX_EFFECT = 3, MIX_HIGH_PASS = 4;
+    private static final int HIGH_PASS_CONTROL_Y = 404, HIGH_PASS_TRACK_X = DECK_LEFT + 12;
+    private static final int HIGH_PASS_TRACK_W = DECK_WIDTH - 24;
+    private static final float HIGH_PASS_OFF = .05f;
+    private static final int[] HIGH_PASS_PLOT_HZ = {10, 20, 50, 100, 200, 500, 1000};
+    private static final String[] HIGH_PASS_PLOT_LABEL = {"10", "20", "50", "100", "200", "500", "1K"};
     private static final int SEND_TOP = 236, SEND_STRIDE = 72, SEND_HEIGHT = 56;
     private static final int EFFECT_TOP = 236, EFFECT_STRIDE = 76, EFFECT_HEIGHT = 68;
     private static final int[] HEAD_RATE_ORDER = {3, 4, 0, 1, 5, 2, 6, 7, 8};
@@ -55,9 +62,8 @@ final class TrkrView extends PanelView {
     private static final int TOOLS_CLOSE_X = 414, TOOLS_CLOSE_Y = 11;
     private static final String TABLE_CONTROLS = "D-pad selects  ·  Left stick edits";
     private static final int BROWSER_ENGINE = 70, BROWSER_ENGINE_HEIGHT = 56, BROWSER_TYPE = 126, BROWSER_FILTER_HEIGHT = 56;
-    private static final int ENGINE_PICKER_TOP = 127, ENGINE_PICKER_STRIDE = 57, ENGINE_PICKER_GAP = 5;
-    private static final int ENGINE_PICKER_COLUMNS = (SoundPresets.ENGINES.length + SoundBrowser.ENGINE_ROWS - 1) / SoundBrowser.ENGINE_ROWS;
-    private static final int ENGINE_PICKER_WIDTH = (567 + ENGINE_PICKER_GAP) / ENGINE_PICKER_COLUMNS;
+    private static final int ENGINE_PICKER_COLUMNS = 2;
+    private static final int ENGINE_PICKER_TOP = 158, ENGINE_PICKER_STRIDE = 38, ENGINE_PICKER_GAP = 4;
     private static final int BROWSER_PRESETS = 194, BROWSER_ROW = 64, BROWSER_LIST_RIGHT = 536;
     private static final int BROWSER_END = BROWSER_PRESETS + SoundBrowser.VISIBLE_ROWS * BROWSER_ROW;
     private static final int BROWSER_SCROLL_MID = (BROWSER_PRESETS + BROWSER_END) / 2;
@@ -72,15 +78,17 @@ final class TrkrView extends PanelView {
     private static final String[] PROJECT_VIEWS = {"Patterns", "Kits", "Song", "Files"}, TIMING_VIEWS = {"Clock", "Warps"};
     private static final int FILE_PROJECT_Y = 153, FILE_PACK_Y = 234, FILE_SHEET_Y = 315, FILE_SHARE_Y = 396;
     private static final int CLOCK_BPM_Y = 154, CLOCK_WARP_Y = 289;
-    private static final int CLOCK_BPM_HEIGHT = 92, BPM_DRAG_DISTANCE = 2;
+    private static final int CLOCK_BPM_HEIGHT = 92;
+    private static final float BPM_FINE_DISTANCE = 2f, BPM_ACCELERATION_START = 48f, BPM_ACCELERATION_DISTANCE = 72f;
     private final TrkrActivity owner;
     private final float[] pageTabLeft = new float[PAGES.length];
     private float pageTabGap;
     private final boolean upper;
+    private final HeadMeters headMeters;
     private final int touchSlopSquared;
     private final Runnable cellHold = this::editHeldCell;
     private final Paint cellInk = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path warpTrace = new Path();
+    private final Path warpTrace = new Path(), highPassTrace = new Path();
     private final int[] baseEnvelope = new int[FILTER_TRACE_FIELDS.length], cellEnvelope = new int[FILTER_TRACE_FIELDS.length];
     private final int[] path = new int[Pattern.POINTS];
     private final long[] time = new long[Pattern.POINTS];
@@ -92,6 +100,7 @@ final class TrkrView extends PanelView {
     private int mixPointer = -1, mixGroup, mixControl, mixTarget;
     private int mixView, effectBus;
     private boolean mixDirty;
+    private TrkrAudio.Output highPassProfile;
     private int envelopePointer = -1, dragField, dragGroup, dragModel, dragInitial, dragCell;
     private boolean envelopeDirty, dragLock, dragTrack, dragThumb;
     private int dragIndex;
@@ -123,6 +132,7 @@ final class TrkrView extends PanelView {
         super(context);
         this.owner = owner;
         this.upper = upper;
+        headMeters = upper ? new HeadMeters(this) : null;
         int touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         touchSlopSquared = touchSlop * touchSlop;
         useDeckTypography();
@@ -142,8 +152,19 @@ final class TrkrView extends PanelView {
         canvas.restore();
     }
 
+    boolean showingMixMeters() { return headMeters.showingMix(); }
+
+    void enableMeterCapture(boolean enabled) {
+        headMeters.resetMix();
+        owner.audio.enableMeters(enabled, showingMixMeters());
+    }
+
     private void drawUpper(Canvas c) {
         Pattern pattern = owner.song.shownPattern();
+        if (owner.metersVisible) {
+            headMeters.draw(c, pattern, owner.group, owner.meterReadout, owner.audio);
+            return;
+        }
         fill(c, UPPER_LEFT, PLANE_BOTTOM - 1, UPPER_RIGHT - UPPER_LEFT, 1, LINE);
         for (int i = 0; i < Pattern.PLANES; ++i)
             deckTab(c, pattern.role(i, owner.group), UPPER_LEFT + PLANE_PITCH * i, PLANE_PITCH - 8,
@@ -166,10 +187,17 @@ final class TrkrView extends PanelView {
             if (owner.readout[hit] != 0) fill(c, x + width - 15, top + 9, 7, 7, COLORS[g]);
             fittedText(c, Pattern.MODELS[pattern.group(g, 0)], x + 34, top + 18, 15, width - 58, TEXT);
         }
-        drawUpperStatus(c, pattern, locks);
+        int field = locks ? owner.focusedEnvelopeField() : Pattern.NO_LOCK;
+        boolean glideAvailable = locks && Pattern.supportsLockGlide(field, pattern.voiceLock(owner.group, owner.cell, field));
+        drawUpperStatus(c, pattern, locks, glideAvailable);
 
         if (locks) {
-            deckAction(c, owner.lockValueView ? VoicePatch.lockLabel(owner.focusedEnvelopeField()) : "All",
+            if (glideAvailable)
+                deckAction(c, "Cell glide", UPPER_CELL_GLIDE_X, UPPER_CONTROL_Y, UPPER_CELL_GLIDE_W, UPPER_CONTROL_H,
+                    pattern.voiceLockGlides(owner.group, owner.cell, field), TEXT);
+            deckAction(c, "Glide all", UPPER_GLIDE_X, UPPER_CONTROL_Y, UPPER_GLIDE_W, UPPER_CONTROL_H,
+                pattern.glidesAllLocks(), TEXT);
+            deckAction(c, owner.lockValueView ? VoicePatch.lockLabel(field) : "All",
                 UPPER_FILTER_X, UPPER_CONTROL_Y, UPPER_FILTER_W, UPPER_CONTROL_H, owner.lockValueView, TEXT);
             deckAction(c, "Clear cell", UPPER_CLEAR_CELL_X, UPPER_CONTROL_Y, UPPER_CLEAR_CELL_W, UPPER_CONTROL_H,
                 false, owner.canClearCellLocks() ? TEXT : DIM);
@@ -202,7 +230,7 @@ final class TrkrView extends PanelView {
         text(c, label, right - paint.measureText(label), baseline, size, ink);
     }
 
-    private void drawUpperStatus(Canvas c, Pattern pattern, boolean locks) {
+    private void drawUpperStatus(Canvas c, Pattern pattern, boolean locks, boolean glideAvailable) {
         TrkrAudio audio = owner.audio;
         if (lastBuffer != audio.bufferFrames || lastRate != audio.sampleRate()
                 || lastXruns != audio.underruns || lastP99 != audio.p99Micros) {
@@ -233,8 +261,10 @@ final class TrkrView extends PanelView {
             status = meter;
             ink = lastXruns == 0 ? DIM : COLORS[1];
         }
-        text(c, "s3g TRKR", UPPER_GRID_X, UPPER_STATUS_BASELINE, 13, DIM);
-        int left = UPPER_GRID_X + 76, right = locks ? UPPER_FILTER_X : UPPER_LOCK_X;
+        if (glideAvailable) return;
+        if (!locks) text(c, "s3g TRKR", UPPER_GRID_X, UPPER_STATUS_BASELINE, 13, DIM);
+        int left = locks ? UPPER_LEFT : UPPER_GRID_X + 76;
+        int right = locks ? UPPER_GLIDE_X : UPPER_LOCK_X;
         fittedText(c, status, left, UPPER_STATUS_BASELINE, locks ? 12 : 13, right - left - 12, ink);
     }
 
@@ -413,7 +443,7 @@ final class TrkrView extends PanelView {
                 drawEngine(c, p, g);
                 break;
             case TrkrActivity.MIXER:
-                drawSectionTabs(c, MIX_VIEWS, mixView);
+                drawSectionTabs(c, MIX_VIEWS, mixView, owner.metersVisible ? MIX_VIEWS.length - 1 : -1);
                 drawMixer(c, p);
                 break;
         }
@@ -529,10 +559,14 @@ final class TrkrView extends PanelView {
     }
 
     private void drawSectionTabs(Canvas c, String[] labels, int selected) {
+        drawSectionTabs(c, labels, selected, -1);
+    }
+
+    private void drawSectionTabs(Canvas c, String[] labels, int selected, int secondary) {
         fill(c, DECK_LEFT, DECK_HEAD_BOTTOM - 1, DECK_WIDTH, 1, LINE);
         for (int i = 0; i < labels.length; ++i)
             deckTab(c, labels[i], columnX(i, labels.length), DECK_WIDTH / labels.length,
-                101, DECK_HEAD_BOTTOM, i == selected);
+                101, DECK_HEAD_BOTTOM, i == selected || i == secondary);
     }
 
     private void drawClipboard(Canvas c) {
@@ -677,14 +711,17 @@ final class TrkrView extends PanelView {
     }
 
     private void drawEnginePicker(Canvas c, SoundBrowser browser) {
-        int width = ENGINE_PICKER_WIDTH - ENGINE_PICKER_GAP, height = ENGINE_PICKER_STRIDE - ENGINE_PICKER_GAP;
-        for (int i = 0; i < SoundPresets.ENGINES.length; ++i) {
-            int x = DECK_LEFT + i / SoundBrowser.ENGINE_ROWS * ENGINE_PICKER_WIDTH;
+        int width = columnWidth(ENGINE_PICKER_COLUMNS), height = ENGINE_PICKER_STRIDE - ENGINE_PICKER_GAP;
+        text(c, "SYNTH", DECK_LEFT + 10, 149, 13, DIM);
+        text(c, "SAMPLE", columnX(1, ENGINE_PICKER_COLUMNS) + 10, 149, 13, DIM);
+        for (int i = 0; i < SoundBrowser.ENGINE_COUNT; ++i) {
+            int engine = SoundBrowser.engineAt(i);
+            int x = columnX(i / SoundBrowser.ENGINE_ROWS, ENGINE_PICKER_COLUMNS);
             int y = ENGINE_PICKER_TOP + i % SoundBrowser.ENGINE_ROWS * ENGINE_PICKER_STRIDE;
-            boolean focused = i == browser.engineFocus();
+            boolean focused = engine == browser.engineFocus();
             if (focused) fill(c, x, y, width, height, PANEL);
             fill(c, x, y, width, focused ? 2 : 1, focused ? HIT : LINE);
-            fittedText(c, SoundPresets.ENGINES[i], x + 10, y + 32, 17, width - 20, i == browser.engine ? HIT : TEXT);
+            fittedText(c, SoundPresets.ENGINES[engine], x + 10, y + 23, 17, width - 20, engine == browser.engine ? HIT : TEXT);
         }
         text(c, "D-pad selects  ·  A chooses  ·  B goes back", DECK_LEFT, 469, 13, DIM);
         drawPatternTransport(c, true);
@@ -750,6 +787,7 @@ final class TrkrView extends PanelView {
         rowAction(c, "Export tables", 1, 2, FILE_SHEET_Y, false);
         text(c, "WEB SHARING", DECK_LEFT, FILE_SHARE_Y - 6, 14, DIM);
         rowAction(c, "Open sharing", 0, 2, FILE_SHARE_Y, false);
+        rowAction(c, "TRKR folder", 1, 2, FILE_SHARE_Y, false);
     }
 
     private void drawArrangement(Canvas c, SongDesk desk) {
@@ -942,8 +980,9 @@ final class TrkrView extends PanelView {
                     else desk.exportPatterns();
                 } else if (rowAt(y, FILE_SHEET_Y)) {
                     desk.openWorkbook(!left);
-                } else if (left && rowAt(y, FILE_SHARE_Y)) {
-                    desk.webShareMenu();
+                } else if (rowAt(y, FILE_SHARE_Y)) {
+                    if (left) desk.webShareMenu();
+                    else desk.openTrkrFolder();
                 }
                 break;
         }
@@ -1022,7 +1061,10 @@ final class TrkrView extends PanelView {
         }
         if (tempoDragging) {
             float travel = (tempoVertical ? dy : dx) / scale;
-            owner.setProjectTempo(startBpm + Math.round(travel / BPM_DRAG_DISTANCE), true);
+            float distance = Math.abs(travel);
+            float extra = Math.max(0f, distance - BPM_ACCELERATION_START);
+            float change = distance / BPM_FINE_DISTANCE + extra * extra / BPM_ACCELERATION_DISTANCE;
+            owner.setProjectTempo(startBpm + Math.round(Math.copySign(change, travel)), true);
         }
         if (released) finishTempo();
         return true;
@@ -1126,7 +1168,7 @@ final class TrkrView extends PanelView {
         text(c, "PEAK " + dbFs(peak), 460, 143, 12, DIM);
         text(c, "RMS  " + dbFs(rms), 460, 163, 12, DIM);
         if (mixView == 1) { drawSends(c, p); return; }
-        if (mixView == 2) { drawEffects(c, p); return; }
+        if (mixView == 2) { drawEffects(c, p, profile); return; }
         for (int g = 0; g < Pattern.GROUPS; ++g) {
             int x = 24 + g * MIX_STRIDE;
             boolean active = p.internal(g);
@@ -1181,9 +1223,15 @@ final class TrkrView extends PanelView {
         }
     }
 
-    private void drawEffects(Canvas c, Pattern pattern) {
-        for (int i = 0; i < MixEffects.NAMES.length; ++i)
-            deckTab(c, MixEffects.NAMES[i], DECK_LEFT + i * MIX_STRIDE, MIX_WIDTH, 211, MIX_STRIP_TOP + MIX_STRIP_HEIGHT, effectBus == i);
+    private void drawEffects(Canvas c, Pattern pattern, TrkrAudio.Output profile) {
+        int tabs = MixEffects.NAMES.length;
+        for (int i = 0; i < tabs; ++i)
+            deckTab(c, MixEffects.NAMES[i], columnX(i, tabs), columnWidth(tabs),
+                211, MIX_STRIP_TOP + MIX_STRIP_HEIGHT, effectBus == i);
+        if (effectBus == MixEffects.HIGH_PASS) {
+            drawHighPass(c, owner.audio.outputHighPass(profile));
+            return;
+        }
         int[] fields = MixEffects.CONTROLS[effectBus];
         for (int i = 0; i < fields.length; ++i) {
             int field = fields[i], value = pattern.effect(field);
@@ -1204,6 +1252,52 @@ final class TrkrView extends PanelView {
             text(c, "GAIN REDUCTION  " + amount, 24, 467, 12, reduction > 0 ? HIT : DIM);
         }
     }
+
+    private void drawHighPass(Canvas c, int cutoff) {
+        int x = DECK_LEFT + 42, y = EFFECT_TOP + 18, w = DECK_WIDTH - 58, h = 113;
+        fill(c, x, y, w, h, DECK_PLOT_BG);
+        for (int i = 0; i <= 4; ++i) {
+            int py = y + h * i / 4;
+            fill(c, x, py, w, 1, LINE);
+            rightText(c, i == 0 ? "0" : "−" + i * 12, x - 8, py + 4, 12, DIM);
+        }
+        for (int i = 0; i < HIGH_PASS_PLOT_HZ.length; ++i) {
+            float px = x + highPassFrequencyPosition(HIGH_PASS_PLOT_HZ[i]) * w;
+            fill(c, px, y, 1, h, LINE);
+            centered(c, HIGH_PASS_PLOT_LABEL[i], px - 18, y + h + 19, 36, 12, DIM);
+        }
+        if (cutoff > 0) {
+            float px = x + highPassFrequencyPosition(cutoff) * w;
+            fill(c, px, y, 1, h, DIM);
+        }
+        highPassTrace.rewind();
+        for (int i = 0; i <= 90; ++i) {
+            double position = i / 90.;
+            double hz = 10 * Math.pow(100, position);
+            double ratio = cutoff / hz;
+            double square = ratio * ratio;
+            float atten = (float) (10 * Math.log10(1 + square * square));
+            float px = x + (float) (position * w), py = y + 1 + h * Math.min(48, atten) / 48f;
+            if (i == 0) highPassTrace.moveTo(px, py);
+            else highPassTrace.lineTo(px, py);
+        }
+        paint.setColor(cutoff > 0 ? HIT : DIM);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(2);
+        c.drawPath(highPassTrace, paint);
+        paint.setStyle(Paint.Style.FILL);
+
+        fill(c, DECK_LEFT, HIGH_PASS_CONTROL_Y, DECK_WIDTH - 6, 1, LINE);
+        text(c, "CUTOFF", HIGH_PASS_TRACK_X, HIGH_PASS_CONTROL_Y + 22, 14, DIM);
+        text(c, cutoff == 0 ? "OFF" : cutoff + " HZ", HIGH_PASS_TRACK_X + 86, HIGH_PASS_CONTROL_Y + 23, 19, TEXT);
+        rightText(c, "12 DB/OCT", HIGH_PASS_TRACK_X + HIGH_PASS_TRACK_W, HIGH_PASS_CONTROL_Y + 22, 13, DIM);
+        float position = cutoff == 0 ? 0 : HIGH_PASS_OFF + (1 - HIGH_PASS_OFF)
+            * (float) (Math.log((double) cutoff / TrkrAudio.MIN_HIGH_PASS_HZ)
+                / Math.log((double) TrkrAudio.MAX_HIGH_PASS_HZ / TrkrAudio.MIN_HIGH_PASS_HZ));
+        slider(c, HIGH_PASS_TRACK_X, HIGH_PASS_CONTROL_Y + 48, HIGH_PASS_TRACK_W, position, 0, HIT);
+    }
+
+    private static float highPassFrequencyPosition(int hz) { return (float) (Math.log10(hz / 10.) / 2); }
 
     private static boolean effectEnabled(Pattern pattern, int field) {
         return field != MixEffects.BUS_SHAPE || pattern.effect(MixEffects.BUS_CIRCUIT) != MixEffects.SOFT;
@@ -1238,8 +1332,12 @@ final class TrkrView extends PanelView {
 
     private void tapMixer(float x, float y) {
         if (y >= TAB_BOTTOM && y < DECK_HEAD_BOTTOM) {
-            mixView = columnAt(x, MIX_VIEWS.length);
-            invalidate();
+            int tab = columnAt(x, MIX_VIEWS.length);
+            if (tab == MIX_VIEWS.length - 1) owner.showMeters(!owner.metersVisible);
+            else {
+                mixView = tab;
+                invalidate();
+            }
             return;
         }
         if (x < 24 + OUTPUT_WIDTH && y >= OUTPUT_Y && y < OUTPUT_Y + OUTPUT_HEIGHT) {
@@ -1248,9 +1346,9 @@ final class TrkrView extends PanelView {
         }
         if (mixView == 2) {
             if (y >= MIX_STRIP_TOP && y < MIX_STRIP_TOP + MIX_STRIP_HEIGHT) {
-                int tab = mixerStripAt(x);
-                if (tab >= 0) { effectBus = tab; invalidate(); }
-            } else {
+                effectBus = columnAt(x, MixEffects.NAMES.length);
+                invalidate();
+            } else if (effectBus != MixEffects.HIGH_PASS) {
                 int index = mixFieldIndex(x, y);
                 if (index < 0) return;
                 int field = MixEffects.CONTROLS[effectBus][index];
@@ -1279,7 +1377,11 @@ final class TrkrView extends PanelView {
             case MotionEvent.ACTION_DOWN:
                 if (owner.page != TrkrActivity.MIXER) return false;
                 float x = (event.getX() - x0) / scale, y = (event.getY() - y0) / scale;
-                if (mixView == 2) {
+                if (mixView == 2 && effectBus == MixEffects.HIGH_PASS) {
+                    if (x < DECK_LEFT || x >= DECK_RIGHT || y < HIGH_PASS_CONTROL_Y || y >= 475) return false;
+                    mixControl = MIX_HIGH_PASS;
+                    highPassProfile = owner.audio.outputProfile();
+                } else if (mixView == 2) {
                     int index = mixFieldIndex(x, y);
                     if (index < 0) return false;
                     int field = MixEffects.CONTROLS[effectBus][index];
@@ -1333,6 +1435,21 @@ final class TrkrView extends PanelView {
     private void updateMixer(MotionEvent event, int pointer) {
         Pattern p = owner.pattern;
         float x = (event.getX(pointer) - x0) / scale;
+        if (mixControl == MIX_HIGH_PASS) {
+            float fraction = (x - HIGH_PASS_TRACK_X) / HIGH_PASS_TRACK_W;
+            int cutoff = 0;
+            if (fraction >= HIGH_PASS_OFF) {
+                float position = Math.min(1f, (fraction - HIGH_PASS_OFF) / (1 - HIGH_PASS_OFF));
+                double ratio = (double) TrkrAudio.MAX_HIGH_PASS_HZ / TrkrAudio.MIN_HIGH_PASS_HZ;
+                cutoff = (int) Math.round(TrkrAudio.MIN_HIGH_PASS_HZ * Math.pow(ratio, position));
+            }
+            if (cutoff != owner.audio.outputHighPass(highPassProfile)) {
+                owner.audio.setOutputHighPass(highPassProfile, cutoff);
+                mixDirty = true;
+                invalidate();
+            }
+            return;
+        }
         if (mixControl == MIX_SEND) {
             int value = Math.round(x - (40 + mixGroup * MIX_STRIDE));
             value = Math.max(0, Math.min(100, value));
@@ -1363,8 +1480,12 @@ final class TrkrView extends PanelView {
 
     private void finishMix() {
         mixPointer = -1;
-        if (mixDirty) owner.saveWorkspace();
+        if (mixDirty) {
+            if (mixControl == MIX_HIGH_PASS) owner.saveOutputHighPass(highPassProfile);
+            else owner.saveWorkspace();
+        }
         mixDirty = false;
+        highPassProfile = null;
     }
 
     @Override protected void onDetachedFromWindow() {
@@ -1535,7 +1656,8 @@ final class TrkrView extends PanelView {
         if (focused) fill(c, x, y, EDIT_FIELD_WIDTH, height, PANEL);
         fill(c, x, y, EDIT_FIELD_WIDTH, focused ? 2 : 1, focused ? HIT : LINE);
         if (adjusting) fill(c, x, y, 3, height, HIT);
-        text(c, caps(label), x + 8, y + 16, 14, DIM);
+        boolean glides = editing && pattern.voiceLockGlides(g, owner.cell, field);
+        text(c, caps(label) + (glides ? " ↗" : ""), x + 8, y + 16, 14, glides && !bypassed ? COLORS[g] : DIM);
         boolean choice = VoicePatch.choices(field).length > 0;
         String formatted = caps(VoicePatch.display(field, value));
         editValue(c, formatted, x + 8, y + (hasLock ? 35 : 42), choice ? 118 : 126, valueColor);
@@ -1566,7 +1688,9 @@ final class TrkrView extends PanelView {
         if (owner.editingLocks()) {
             int field = owner.focusedEnvelopeField();
             text(c, "LOCK " + Pattern.PADS[owner.group] + " " + coordinate(owner.cell) + "  ·  "
-                + VoicePatch.lockLabel(field), DECK_LEFT, 471, 12, COLORS[owner.group]);
+                + VoicePatch.lockLabel(field) + (owner.pattern.glidesAllLocks() ? "  ·  GLIDE ALL"
+                    : owner.pattern.voiceLockGlides(owner.group, owner.cell, field) ? "  ·  CELL GLIDE" : ""),
+                DECK_LEFT, 471, 12, COLORS[owner.group]);
         } else {
             text(c, owner.envelopeEditing ? "D-pad adjust  ·  Select done" : "D-pad focus  ·  Select adjust",
                 DECK_LEFT, 471, 12, DIM);
@@ -1829,6 +1953,30 @@ final class TrkrView extends PanelView {
     @Override public boolean onTouchEvent(MotionEvent event) {
         if (!event.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) return false;
         if (scale <= 0 || owner.modalEditorOpen()) return true;
+        if (upper && owner.metersVisible) {
+            cancelCellHold();
+            capturePointer = -1;
+            count = 0;
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                downX = event.getX();
+                downY = event.getY();
+            } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                float dx = event.getX() - downX, dy = event.getY() - downY;
+                if (dx * dx + dy * dy <= touchSlopSquared) {
+                    performClick();
+                    float x = (event.getX() - x0) / scale, y = (event.getY() - y0) / scale;
+                    boolean wasMix = showingMixMeters();
+                    int action = headMeters.tap(x, y);
+                    if (wasMix != showingMixMeters()) enableMeterCapture(true);
+                    if (action == HeadMeters.GRID) owner.showMeters(false);
+                    else if (action >= 0) {
+                        owner.group = action;
+                        owner.invalidateControls();
+                    } else invalidate();
+                }
+            }
+            return true;
+        }
         if (owner.clipboardOpen) {
             if (upper) {
                 if (touchClipboardGrid(event)) return true;
@@ -1953,6 +2101,10 @@ final class TrkrView extends PanelView {
         if (y >= UPPER_CONTROL_Y && y < UPPER_CONTROL_Y + UPPER_CONTROL_H) {
             if (x >= UPPER_SIZE_X && x < UPPER_SIZE_X + UPPER_SIZE_W) owner.toggleGridSize();
             else if (x >= UPPER_LOCK_X && x < UPPER_LOCK_X + UPPER_LOCK_W) owner.toggleLocksView();
+            else if (x >= UPPER_GLIDE_X && x < UPPER_GLIDE_X + UPPER_GLIDE_W && owner.editingLocks())
+                owner.togglePatternLockGlide();
+            else if (x >= UPPER_CELL_GLIDE_X && x < UPPER_CELL_GLIDE_X + UPPER_CELL_GLIDE_W && owner.editingLocks())
+                owner.toggleLockGlide();
             else if (x >= UPPER_CLEAR_CELL_X && x < UPPER_CLEAR_CELL_X + UPPER_CLEAR_CELL_W && owner.editingLocks())
                 owner.clearCellLocks();
             else if (x >= UPPER_FILTER_X && x < UPPER_FILTER_X + UPPER_FILTER_W && owner.editingLocks()) {
@@ -2162,13 +2314,13 @@ final class TrkrView extends PanelView {
             invalidate();
         } else if (browser.choosingEngine()) {
             if (y >= ENGINE_PICKER_TOP && y < ENGINE_PICKER_TOP + SoundBrowser.ENGINE_ROWS * ENGINE_PICKER_STRIDE) {
-                int column = (int) (x - 24) / ENGINE_PICKER_WIDTH;
+                int column = columnAt(x, ENGINE_PICKER_COLUMNS);
                 int row = (int) (y - ENGINE_PICKER_TOP) / ENGINE_PICKER_STRIDE;
-                int engine = column * SoundBrowser.ENGINE_ROWS + row;
-                if (engine < SoundPresets.ENGINES.length
-                        && (x - 24) % ENGINE_PICKER_WIDTH < ENGINE_PICKER_WIDTH - ENGINE_PICKER_GAP
+                int position = column * SoundBrowser.ENGINE_ROWS + row;
+                if (position < SoundBrowser.ENGINE_COUNT
+                        && x < columnX(column, ENGINE_PICKER_COLUMNS) + columnWidth(ENGINE_PICKER_COLUMNS)
                         && (y - ENGINE_PICKER_TOP) % ENGINE_PICKER_STRIDE < ENGINE_PICKER_STRIDE - ENGINE_PICKER_GAP)
-                    owner.soundBrowserChanged(browser.selectEngine(engine));
+                    owner.soundBrowserChanged(browser.selectEngine(SoundBrowser.engineAt(position)));
             }
         } else if (y >= BROWSER_TYPE && y < BROWSER_TYPE + BROWSER_FILTER_HEIGHT) {
             int count = browser.types().length;

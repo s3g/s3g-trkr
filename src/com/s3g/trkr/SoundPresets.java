@@ -7,7 +7,8 @@ final class SoundPresets {
     static final int SAMPLE = 3, SLICE = 4, CUT_UPS = 5, TEXTURE = 6, GRAINS = 7, WEAVE = 8, NOISE_ENGINE = 9, WAVESETS = 10, SAMPLE_MODEL = 6;
     static final int FM_FULL_ENGINE = 11, RESON_FULL_ENGINE = 12, TABLE_FULL_ENGINE = 13, NOISE_FULL_ENGINE = 14;
     static final String[] ENGINES = {SYNTH_NAMES[FM], SYNTH_NAMES[RESON], SYNTH_NAMES[TABLE], "SAMPLE", "SLICE",
-        "CUT-UPS", "TEXTURE", "GRAINS", "WEAVE", "NOISE", "WAVESETS", SYNTH_NAMES[FULL_FM], SYNTH_NAMES[FULL_RESON], SYNTH_NAMES[FULL_TABLE], "NOISE FULL"};
+        "CUT-UPS", "TEXTURE", "GRAINS", "WEAVE", Pattern.MODELS[NOISE_MODEL], "WAVESETS",
+        SYNTH_NAMES[FULL_FM], SYNTH_NAMES[FULL_RESON], SYNTH_NAMES[FULL_TABLE], Pattern.MODELS[FULL_NOISE_MODEL]};
     private static final String[] DRUM_TYPES = {"KICK", "SNARE", "HAT", "METAL", "TOM", "CLAP", "PERC", "MISC"};
     private static final int[] DRUM_MODELS = {0, 1, 2, 3, 4, 5, 3, 5};
     private static final String[] SAMPLE_TYPES = {"ONE-SHOT", "PITCHED", "SPEED"};
