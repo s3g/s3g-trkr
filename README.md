@@ -5,7 +5,7 @@ of values to make a rhythm, then draw another route for velocity, chance, or
 effects. Four independent head groups can run different path lengths and rates.
 Play with the onboard drum engines, trigger external gear over MIDI, or do both.
 
-[Read the illustrated manual](docs/index.html)
+[Read the illustrated manual](https://s3g.github.io/s3g-trkr/)
 
 ![s3g TRKR on the AYN Thor. Four colored paths overlap in the Pitch grid, beside the four mixer strips.](docs/images/cover.webp)
 
@@ -77,5 +77,6 @@ more than once in the same take.
 - [Wi-Fi and USB sharing](docs/projects.html#web-sharing-over-wi-fi-or-usb)
 - [Build from source and run tests](docs/building.md)
 
-Grid values and titles use IBM Plex Mono.
-[SIL Open Font License](assets/fonts/OFL.txt)
+## License
+
+[BSD 3-Clause](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

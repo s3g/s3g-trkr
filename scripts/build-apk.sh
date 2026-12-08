@@ -45,9 +45,14 @@ work=$(mktemp -d "$build/apk.XXXXXXXX")
 trap 'rm -r -- "$work"' EXIT
 mkdir -p "$work/classes" "$work/dex" "$work/lib/arm64-v8a"
 cp -R "$root/assets" "$work/assets"
+mkdir -p "$work/assets/licenses"
+cp "$root/LICENSE" "$work/assets/licenses/s3g-TRKR-LICENSE.txt"
+cp "$root/THIRD_PARTY_NOTICES.md" "$work/assets/licenses/THIRD_PARTY_NOTICES.md"
+if [[ -f "$ndk/NOTICE.toolchain" ]]; then
+    cp "$ndk/NOTICE.toolchain" "$work/assets/licenses/Android-NDK-NOTICE.toolchain.txt"
+fi
 if [[ -f "$analysis_deps/flucoma-core/include/flucoma/algorithms/public/MelBands.hpp" &&
       -f "$analysis_deps/eigen/Eigen/Core" ]]; then
-    mkdir -p "$work/assets/licenses"
     cp "$analysis_deps/flucoma-core/LICENSE.md" "$work/assets/licenses/FluCoMa-LICENSE.txt"
     for license in "$analysis_deps"/eigen/COPYING.*; do cp "$license" "$work/assets/licenses/Eigen-${license##*/}"; done
 fi
