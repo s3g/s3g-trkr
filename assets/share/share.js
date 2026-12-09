@@ -11,6 +11,9 @@ const chooseFolder = document.querySelector("#choose-folder");
 const send = document.querySelector("#send");
 const selection = document.querySelector("#selection");
 const issues = document.querySelector("#issues");
+const recordings = document.querySelector("#recordings");
+const recordingsEmpty = document.querySelector("#recordings-empty");
+const refreshRecordingsButton = document.querySelector("#refresh-recordings");
 let selected = [], skipped = 0;
 let token = sessionStorage.getItem("trkr-usb") || "";
 
@@ -60,6 +63,7 @@ pairing.addEventListener("submit", event => {
     paired(await response.text());
     code.value = "";
     notice("Paired with TRKR.");
+    await refreshRecordings();
   });
 });
 
@@ -78,6 +82,37 @@ for (const button of document.querySelectorAll("[data-file]")) {
     notice("Downloaded " + name + ".");
   }));
 }
+
+async function refreshRecordings() {
+  const response = await request("/recordings");
+  const names = (await response.text()).split("\n").filter(Boolean);
+  recordingsEmpty.hidden = Boolean(names.length);
+  recordings.replaceChildren();
+  for (const name of names) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = name;
+    button.addEventListener("click", () => perform(button, "Preparing " + name + "…", async () => {
+      const response = await request("/recordings", {
+        method: "POST",
+        headers: { "X-TRKR-Recording": encodeURIComponent(name) }
+      });
+      const link = document.createElement("a");
+      link.href = await response.text();
+      link.download = name;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      notice("Download started for " + name + ".");
+    }));
+    recordings.append(button);
+  }
+}
+
+refreshRecordingsButton.addEventListener("click", () => perform(refreshRecordingsButton, "Checking recordings…", async () => {
+  await refreshRecordings();
+  notice("");
+}));
 
 function updateSelection() {
   send.disabled = !selected.length;
@@ -175,5 +210,8 @@ upload.addEventListener("submit", async event => {
 });
 
 if (token) {
-  request("/session").then(() => paired(token)).catch(failure => notice(failure.message, true));
+  request("/session").then(() => {
+    paired(token);
+    return refreshRecordings();
+  }).catch(failure => notice(failure.message, true));
 }

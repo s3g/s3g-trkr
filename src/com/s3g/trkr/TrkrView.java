@@ -495,7 +495,7 @@ final class TrkrView extends PanelView {
         deckField(c, "Rate", HEAD_RATE_LABELS[headRateIndex(p.rate(plane, g))], rateColumn, FIRST_ROW, rateWidth, ROW_HEIGHT, TEXT);
         text(c, "▾", rateColumn + rateWidth - 18, FIRST_ROW + 17, 13, HIT);
         rowField(c, "At crossing", p.bounce(plane) ? "Bounce" : "Cross", 2, 3, FIRST_ROW);
-        String pathStatus = size == 0 ? "NO PATH" : size == 1 ? "PINNED" : size + " CELLS";
+        String pathStatus = size == 0 ? "NO PATH" : size == 1 ? "PINNED" : size + " VISITS";
         text(c, "PATH TIMING", DECK_LEFT, 207, 15, TEXT);
         text(c, pathStatus, 161, 207, 14, DIM);
         drawTiming(c, p, plane, g);
@@ -1159,6 +1159,13 @@ final class TrkrView extends PanelView {
 
     private void drawTiming(Canvas c, Pattern p, int plane, int g) {
         int total = p.loopTicks(plane, g), count = p.activeVisits(plane, g, timingVisits), recorded = 0;
+        int selectedVisit = Arrays.binarySearch(timingVisits, 0, count, owner.selectedPathVisit());
+        if (count != 0) {
+            text(c, plane == 0 ? "Right stick  ·  ←→ visits  ↑↓ hits" : "Right stick  ·  Step through visits",
+                DECK_LEFT, 469, 13, DIM);
+        }
+        if (selectedVisit >= 0)
+            text(c, "VISIT " + (selectedVisit + 1) + " / " + count + "  ·  " + coordinate(owner.cell), 368, 469, 15, HIT);
         for (int i = 0; i < count; ++i) recorded += p.dwell(plane, g, timingVisits[i]);
         boolean straight = p.straight(plane, g);
         int[] shared = owner.song.workingWarpOffsets(0);
@@ -1195,6 +1202,7 @@ final class TrkrView extends PanelView {
                 long time = mode == 2 ? warpedTime(warpedTime(base, local), shared) : base;
                 float marker = x + (width - 2) * time / (float) elapsed;
                 fill(c, marker, y + 23, 1, 26, active ? COLORS[g] : DIM);
+                if (i == selectedVisit) fill(c, marker, y + 7, 3, 12, HIT);
                 int address = p.clipCell(p.pathCell(plane, g, timingVisits[i]));
                 if (active && i == playingVisit && address == position(plane, g))
                     fill(c, marker, y + 16, 3, 35, TEXT);
@@ -2231,12 +2239,14 @@ final class TrkrView extends PanelView {
         return row * Pattern.COLS + column;
     }
 
+    boolean capturingPath() { return capturePointer != -1; }
+
     private void addPoint(float x, float y, long now) {
         int cell = atGrid(x, y);
         if (cell < 0 || count >= path.length || (count > 0 && path[count - 1] == cell)) return;
         path[count] = cell;
         time[count++] = now;
-        owner.cell = cell;
+        owner.selectGridCell(cell);
         if ((!editOnTap || count > 1) && capturePlane == 0
             && !owner.audio.playing && now - lastPreview >= 28) {
             lastPreview = now;

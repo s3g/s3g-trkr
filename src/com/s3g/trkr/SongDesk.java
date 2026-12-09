@@ -1266,7 +1266,8 @@ final class SongDesk {
         files.execute(() -> {
             try {
                 InetAddress address = wifi ? wifiAddress() : InetAddress.getByName("127.0.0.1");
-                WebShare ready = new WebShare(owner.getAssets(), owner.getCacheDir(), address, this::download, folder);
+                WebShare ready = new WebShare(owner.getAssets(), owner.getCacheDir(), address, this::download,
+                    owner.recording::sharedTakes, folder);
                 ui.post(() -> {
                     shareStarting = false;
                     if (owner.isFinishing() || owner.isDestroyed()) {

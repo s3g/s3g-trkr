@@ -53,7 +53,7 @@ final class TrkrAudio {
     private static native void setMixer(long handle, int muted, int soloed);
     private static native void setFxZonePosition(long handle, int x, int y);
     private static native void bufferedCue(long handle, int slot, int action,
-        int ticks, int repeats, int speed, boolean resume);
+        int ticks, int repeats, int speed, boolean resume, int preRollMs);
     private static native void setOutputGain(long handle, float gain);
     private static native void setOutputHighPass(long handle, int hz);
     private static native void checkOutput(long handle, int channels);
@@ -130,7 +130,7 @@ final class TrkrAudio {
     private static final class CueCommand {
         final int slot;
         final CueAction action;
-        final int ticks, repeats, speed;
+        final int ticks, repeats, speed, preRollMs;
         final boolean resume;
 
         CueCommand(int slot, CueAction action, int[] values) {
@@ -140,6 +140,7 @@ final class TrkrAudio {
             repeats = values[CueEffects.REPEATS];
             speed = values[CueEffects.SPEED];
             resume = values[CueEffects.REENTRY] != 0;
+            preRollMs = values[CueEffects.PRE_ROLL];
         }
     }
     private final ConcurrentLinkedQueue<CueCommand> cueCommands = new ConcurrentLinkedQueue<>();
@@ -730,7 +731,7 @@ final class TrkrAudio {
             }
             CueCommand cue;
             while ((cue = cueCommands.poll()) != null)
-                bufferedCue(handle, cue.slot, cue.action.ordinal(), cue.ticks, cue.repeats, cue.speed, cue.resume);
+                bufferedCue(handle, cue.slot, cue.action.ordinal(), cue.ticks, cue.repeats, cue.speed, cue.resume, cue.preRollMs);
             for (int g = 0; g < Pattern.GROUPS; ++g) {
                 if (retired.get(g) != 0 || incoming.get(g) == 0) continue;
                 long sample = incoming.getAndSet(g, 0);

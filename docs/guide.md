@@ -84,10 +84,17 @@ on the lower panel. Lift your finger to set the value.
   Press the left stick to toggle the selected cell between a hit and a rest.
   Left and right adjust by one. Up and down adjust by five. In DRUM mode,
   right or up sets a hit, and left or down sets a rest.
+- On **HEAD**, move the **right stick** left/right for the previous/next
+  recorded visit of the selected head and plane. On Pitch, up/down goes to the
+  previous/next hit and skips rests. On the other planes every visit is eligible.
+  Hold a direction to repeat. The grid outlines the selected cell and the
+  timeline marks the visit. Navigation wraps at the path ends.
 - Tap **L1** or **R1** to mark the recent head audio for cue 1 or 2.
   Tap **L2** or **R2** to play that cue. Customize each slot under
   **MIX → EFFECTS → CUES** with **LENGTH**, **REPEATS**, **SPEED**,
-  and **RE-ENTRY**. **HOLD** toggles playback with each tap. A numbered
+  **RE-ENTRY**, and **PRE-ROLL**. Set pre-roll before marking to start the
+  loop up to 500 ms before the mark press. Triggering early waits for the
+  selected loop length to finish recording. **HOLD** toggles playback with each tap. A numbered
   cue plays the full repeat count per tap. **RUNNING** keeps the sequence
   advancing, while **RESUME** holds its position until the chop ends.
   Chops continue as you switch pages and feed each head's XY FX and mixer strip.
@@ -757,6 +764,10 @@ On macOS, run `python3 scripts/usb-share.py --install` once with the Thor
 connected. The Mac restores the USB forward automatically while you are
 signed in. Enable sharing on the Thor and open the same browser address.
 Allow a few seconds after reconnecting the USB cable.
+
+Under **Recordings**, click a finished MP4 or stereo WAV to download it.
+This includes takes kept in the app and those saved in **s3g TRKR → Recordings**.
+Click **Refresh recordings** after saving a new take.
 
 Download a complete song backup, the saved pattern bank, or the original
 WAV assigned to any head. WAV downloads and uploads preserve existing cue

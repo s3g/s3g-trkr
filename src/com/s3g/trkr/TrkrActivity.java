@@ -53,6 +53,10 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     private int hatX, hatY, lastDx, lastDy, stickStep, sampleTarget, midiChoice;
     private boolean lastWasHat;
     private long lastMove, nextValueEdit = Long.MAX_VALUE, nextStatus;
+    private int pathDirection, pathVisit = -1, pathHead;
+    private long nextPathStep = Long.MAX_VALUE;
+    private Pattern pathPattern;
+    private final int[] pathVisits = new int[Pattern.POINTS];
     private final Random random = new Random();
     private final Handler ui = new Handler();
     private final ExecutorService files = Executors.newSingleThreadExecutor();
@@ -191,6 +195,12 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             else if (now >= nextValueEdit) {
                 adjust(stickStep, true);
                 nextValueEdit = now + STICK_REPEAT_INTERVAL;
+            }
+            if (now >= nextPathStep) {
+                nextPathStep = Long.MAX_VALUE;
+                if (canStepPath() && selectedPathVisit() >= 0
+                        && (hasWindowFocus() || (deck != null && deck.hasWindowFocus()))
+                        && stepPath()) nextPathStep = now + STICK_REPEAT_INTERVAL;
             }
             if (now >= nextStatus) {
                 audio.reclaimSamples();
@@ -710,7 +720,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     void tablesChanged() {
-        cell = pattern.clipCell(cell);
+        selectGridCell(pattern.clipCell(cell));
         clipboardSelection = null;
         clipboardTarget = -1;
         edited();
@@ -820,7 +830,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     void selectLockCell(int address) {
-        cell = address;
+        selectGridCell(address);
         envelopeEditing = false;
         invalidateControls();
     }
@@ -2080,12 +2090,14 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         recording.controls.clear();
         selectHeld = selectChord = false;
         releaseValueControls();
+        pathDirection = 0;
         hatX = hatY = 0;
     }
 
     private void releaseValueControls() {
         stickStep = 0;
         nextValueEdit = Long.MAX_VALUE;
+        nextPathStep = Long.MAX_VALUE;
     }
 
     private boolean canEditWithStick() {
@@ -2100,16 +2112,60 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     private void stick(float x, float y, long time) {
-        // A wider threshold to start a nudge keeps small movements around center quiet.
-        float threshold = stickStep == 0 ? .55f : .42f;
         float horizontal = Math.abs(x), vertical = Math.abs(y);
         int step = 0;
-        if (Math.max(horizontal, vertical) >= threshold)
+        if (stickEngaged(horizontal, vertical, stickStep != 0))
             step = horizontal >= vertical ? (x > 0 ? 1 : -1) : (y < 0 ? 5 : -5);
         if (step == stickStep) return;
         stickStep = step;
         nextValueEdit = Long.MAX_VALUE;
         if (step != 0 && canEditWithStick()) startStickEdit(time);
+    }
+
+    private static boolean stickEngaged(float horizontal, float vertical, boolean held) {
+        // A wider threshold to start a nudge keeps small movements around center quiet.
+        return Math.max(horizontal, vertical) >= (held ? .42f : .55f);
+    }
+
+    private boolean canStepPath() {
+        return page == HEAD && canEditWithStick() && collisionEditor == null && sliceEditor == null
+            && !grid.capturingPath();
+    }
+
+    void selectGridCell(int address) {
+        cell = address;
+        pathVisit = -1;
+        nextPathStep = Long.MAX_VALUE;
+    }
+
+    int selectedPathVisit() {
+        if (pattern != pathPattern || pattern.head(plane, group) != pathHead
+                || pathVisit < 0 || pathVisit >= pattern.length(plane, group)) return -1;
+        return pattern.clipCell(pattern.pathCell(plane, group, pathVisit)) == cell ? pathVisit : -1;
+    }
+
+    private boolean stepPath() {
+        int current = selectedPathVisit();
+        int visit = pattern.stepPathVisit(plane, group, current, cell,
+            Integer.signum(pathDirection), Math.abs(pathDirection) == 2, pathVisits);
+        if (visit < 0 || visit == current) return false;
+        pathVisit = visit;
+        pathPattern = pattern;
+        pathHead = pattern.head(plane, group);
+        cell = pattern.clipCell(pattern.pathCell(plane, group, visit));
+        invalidateControls();
+        return true;
+    }
+
+    private void pathStick(float x, float y, long time) {
+        float horizontal = Math.abs(x), vertical = Math.abs(y);
+        int direction = 0;
+        if (stickEngaged(horizontal, vertical, pathDirection != 0))
+            direction = horizontal >= vertical ? (x > 0 ? 1 : -1) : (y > 0 ? 2 : -2);
+        if (direction == pathDirection) return;
+        pathDirection = direction;
+        nextPathStep = Long.MAX_VALUE;
+        if (direction != 0 && canStepPath() && stepPath()) nextPathStep = time + STICK_REPEAT_DELAY;
     }
 
     boolean duplicateDirection(int dx, int dy, long time, boolean hat) {
@@ -2126,7 +2182,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         int edge = pattern.gridSize() - 1;
         int x = Math.max(0, Math.min(edge, cell % Pattern.COLS + dx));
         int y = Math.max(0, Math.min(edge, cell / Pattern.COLS + dy));
-        cell = y * Pattern.COLS + x;
+        selectGridCell(y * Pattern.COLS + x);
         if (clipboardOpen && clipboardPlacing) clipboardTarget = cell;
         invalidateControls();
     }
@@ -2336,10 +2392,12 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     private boolean motion(MotionEvent event) {
         if (event.isFromSource(InputDevice.SOURCE_JOYSTICK) && event.getAction() == MotionEvent.ACTION_MOVE) {
+            float rx = event.getAxisValue(MotionEvent.AXIS_Z), ry = event.getAxisValue(MotionEvent.AXIS_RZ);
             recording.controls.motion(event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y),
-                event.getAxisValue(MotionEvent.AXIS_Z), event.getAxisValue(MotionEvent.AXIS_RZ),
+                rx, ry,
                 Math.round(event.getAxisValue(MotionEvent.AXIS_HAT_X)),
                 Math.round(event.getAxisValue(MotionEvent.AXIS_HAT_Y)), event.getEventTime());
+            pathStick(rx, ry, event.getEventTime());
         }
         if (collisionEditor != null) return collisionEditor.motion(event);
         if (sliceEditor != null) return sliceEditor.motion(event);

@@ -16,16 +16,19 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.Collections;
+import java.util.function.Predicate;
 
 import static android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME;
 import static android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID;
 import static android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE;
+import static android.provider.DocumentsContract.Document.COLUMN_SIZE;
 import static android.provider.DocumentsContract.Document.MIME_TYPE_DIR;
 
 /** The directory tree selected in Android Files and shared by imports and browser transfers. */
 final class SharedFolder {
     static final String NAME = "s3g TRKR";
-    private static final String[] COLUMNS = {COLUMN_DOCUMENT_ID, COLUMN_DISPLAY_NAME, COLUMN_MIME_TYPE};
+    private static final String[] COLUMNS = {COLUMN_DOCUMENT_ID, COLUMN_DISPLAY_NAME, COLUMN_MIME_TYPE, COLUMN_SIZE};
     final Uri tree, root;
     private final ContentResolver resolver;
 
@@ -33,11 +36,13 @@ final class SharedFolder {
         final Uri uri;
         final String name;
         final boolean directory;
+        final long bytes;
 
-        Entry(Uri uri, String name, String mime) {
+        Entry(Uri uri, String name, String mime, long bytes) {
             this.uri = uri;
             this.name = name;
             directory = MIME_TYPE_DIR.equals(mime);
+            this.bytes = bytes;
         }
 
         boolean hasExtension(String extension) {
@@ -69,13 +74,23 @@ final class SharedFolder {
     }
 
     synchronized List<Entry> list(Uri directory) throws IOException {
+        return list(directory, entry -> entry.directory || entry.supported());
+    }
+
+    synchronized List<Entry> recordings(String name) throws IOException {
+        Uri directory = findDirectory(root, name);
+        return directory == null ? Collections.emptyList()
+            : list(directory, entry -> entry.hasExtension(".wav") || entry.hasExtension(".mp4"));
+    }
+
+    private List<Entry> list(Uri directory, Predicate<Entry> included) throws IOException {
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(directory));
         List<Entry> entries = new ArrayList<>();
         try (Cursor cursor = resolver.query(children, COLUMNS, null, null, null)) {
             if (cursor == null) throw new FileNotFoundException("Cannot read this folder. Choose it again in Android Files.");
             while (cursor.moveToNext()) {
                 Entry entry = entry(cursor);
-                if (!entry.name.startsWith(".") && (entry.directory || entry.supported())) entries.add(entry);
+                if (!entry.name.startsWith(".") && included.test(entry)) entries.add(entry);
             }
         }
         entries.sort(Comparator.comparing((Entry entry) -> !entry.directory)
@@ -128,6 +143,11 @@ final class SharedFolder {
     }
 
     private Uri directory(Uri parent, String name) throws IOException {
+        Uri existing = findDirectory(parent, name);
+        return existing == null ? create(parent, MIME_TYPE_DIR, name) : existing;
+    }
+
+    private Uri findDirectory(Uri parent, String name) throws IOException {
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(parent));
         try (Cursor cursor = resolver.query(children, COLUMNS, null, null, null)) {
             if (cursor == null) throw new FileNotFoundException("Cannot open the upload folder.");
@@ -136,7 +156,7 @@ final class SharedFolder {
                 if (entry.name.equals(name) && entry.directory) return entry.uri;
             }
         }
-        return create(parent, MIME_TYPE_DIR, name);
+        return null;
     }
 
     private Uri create(Uri parent, String mime, String name) throws IOException {
@@ -148,6 +168,6 @@ final class SharedFolder {
     private Entry entry(Cursor cursor) {
         String name = cursor.getString(1);
         return new Entry(DocumentsContract.buildDocumentUriUsingTree(tree, cursor.getString(0)),
-            name == null ? "" : name, cursor.getString(2));
+            name == null ? "" : name, cursor.getString(2), cursor.isNull(3) ? -1 : cursor.getLong(3));
     }
 }

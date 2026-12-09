@@ -2080,6 +2080,46 @@ static void bufferedChopAudio() {
     }
 }
 
+static void bufferedChopPreRoll() {
+    using Chop = trkr::BufferedChops;
+    using Action = Chop::Action;
+    const Chop::Settings settings {24, 0, 100, true, 50};
+    for (int rate : {48000, 96000}) {
+        Chop chops;
+        chops.prepare(rate);
+        const int press = rate / 2, anchor = press - rate / 20, end = anchor + rate / 8;
+        const int fade = rate / 250;
+        auto source = [rate](int frame) { return Chop::Frame {{{float(frame) / rate, 0}, {}, {}, {}}}; };
+        for (int i = 0; i < press; ++i) chops.process(source(i));
+        check(chops.cue(0, Action::Mark, 120, settings) && chops.cue(0, Action::Trigger, 120, settings),
+            "an immediate trigger queues the anchored chop");
+        for (int i = press; i < end - 1; ++i) {
+            check(!chops.freezesTransport() && chops.process(source(i)) == source(i),
+                "the live signal and clock continue while the end of the take is captured");
+        }
+        chops.process(source(end - 1));
+        check(chops.freezesTransport(), "the queued chop starts when all of its frames are present");
+        for (int phase = 1; phase <= 2 * fade; ++phase) {
+            const auto frame = chops.process({});
+            if (phase >= fade)
+                check(std::abs(frame[0][0] - source(anchor + phase)[0][0]) < 1.e-6f,
+                    "the loop starts at mark minus the requested milliseconds");
+        }
+        check(chops.cue(0, Action::Trigger, 120, settings), "stop the anchored Hold cue");
+        for (int i = 0; i < 3 * rate; ++i) chops.process({});
+        check(chops.cue(0, Action::Trigger, 120, settings), "trigger the same take after the ring has wrapped");
+        for (int phase = 0; phase < fade; ++phase) chops.process({});
+        check(std::abs(chops.process({})[0][0] - source(anchor + fade)[0][0]) < 1.e-6f,
+            "the anchored audio survives expiration from the live ring");
+        check(chops.cue(0, Action::Trigger, 120, settings), "stop playback before testing another mark");
+        for (int i = 0; i < fade + 1; ++i) chops.process({});
+        check(chops.cue(1, Action::Mark, 120, settings) && chops.cue(1, Action::Trigger, 120, settings)
+                && chops.cue(1, Action::Trigger, 120, settings), "a second Hold press cancels a waiting trigger");
+        for (int i = 0; i < rate / 8; ++i) chops.process({});
+        check(!chops.freezesTransport(), "a cancelled trigger never freezes the transport");
+    }
+}
+
 static void bufferedChopsKeepTime() {
     using namespace trkr;
     using Action = BufferedChops::Action;
@@ -2290,6 +2330,7 @@ static void newEnginesAndFxZones() {
 int main() {
     newEnginesAndFxZones();
     bufferedChopAudio();
+    bufferedChopPreRoll();
     bufferedChopsKeepTime();
     bufferedChopsResumeAndRoute();
     headMeters();

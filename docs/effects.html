@@ -46,10 +46,12 @@
             <tr><td>LENGTH</td><td>1/32–1/2</td><td>Amount of audio taken from the end of the mark, sized at the tempo when you marked it. The list includes triplet and dotted values. History holds up to two seconds.</td></tr>
             <tr><td>REPEATS</td><td>HOLD / 1–16</td><td>Hold toggles the loop on and off. A number sets the total passes per tap.</td></tr>
             <tr><td>SPEED</td><td>0.25–4×</td><td>Playback speed. At 0.5×, the loop lasts twice as long and pitches down an octave.</td></tr>
-            <tr><td>RE-ENTRY</td><td>RUNNING / RESUME</td><td>Running keeps the pattern, song and MIDI advancing. Resume holds the sequence at the trigger point and continues from there when the chop ends.</td></tr>
+            <tr><td>RE-ENTRY</td><td>RUNNING / RESUME</td><td>Running keeps the pattern, song and MIDI advancing. Resume holds the sequence where the chop starts and continues from there when it ends.</td></tr>
+            <tr><td>PRE-ROLL</td><td>OFF / 5–500 ms</td><td>Set how far before the mark press the loop starts. Off captures a loop that ends at the mark.</td></tr>
           </tbody>
         </table></div>
-        <p>A playing chop continues as you switch pages or edit downstream effects. Cue settings apply the next time you start playback, and you can change the length of an existing mark. A cue plays each head into its current <a href="xy-effects.html">XY FX</a>, fader and sends. Delay and reverb tails can carry over the chop.</p>
+        <p>Set <strong>PRE-ROLL</strong> before marking. Try 100 ms when you hear the attack before you press the shoulder button. The chop records forward from that earlier point for its chosen length. If you trigger while the take is still filling, playback starts as soon as the full loop is ready.</p>
+        <p>A playing chop continues as you switch pages or edit downstream effects. Length, repeats, speed, and re-entry take effect the next time you trigger the cue. A cue plays each head into its current <a href="xy-effects.html">XY FX</a>, fader and sends. Delay and reverb tails can carry over the chop.</p>
         <h2 id="duck">Duck</h2>
         <p>Choose the kick’s head for <strong>KEY</strong>. Start with <strong>DEPTH → 6 dB</strong> and <strong>THRESHOLD → −24 dBFS</strong>. Adjust the threshold while watching <strong>GAIN REDUCTION</strong>. Then set Attack and Release to bring the other heads back between kick hits. If you want new reverb input to duck as well, choose <strong>DRY + SENDS</strong>. Existing tails continue.</p>
         <figure class="screen-narrow">

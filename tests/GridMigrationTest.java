@@ -34,6 +34,38 @@ public final class GridMigrationTest {
         if (!condition) throw new AssertionError(description);
     }
 
+    private static void pathNavigation() {
+        Pattern pattern = new Pattern();
+        pattern.setGridSize(8);
+        int[] notes = {34, 4, 34, 9, 2};
+        long[] times = {0, 100, 200, 300, 400};
+        pattern.record(0, 0, notes, times, notes.length, 500);
+        pattern.setGate(34, true);
+        pattern.setGate(4, false);
+        pattern.setGate(2, true);
+        int[] visits = new int[Pattern.POINTS];
+        check(pattern.stepPathVisit(0, 0, 0, 34, 1, false, visits) == 1, "visit stepping includes rests");
+        check(pattern.stepPathVisit(0, 0, 2, 34, 1, false, visits) == 4, "out-of-grid visits are skipped");
+        check(pattern.stepPathVisit(0, 0, 0, 34, -1, false, visits) == 4, "visit stepping wraps backwards");
+        check(pattern.stepPathVisit(0, 0, 4, 2, 1, false, visits) == 0, "visit stepping wraps forwards");
+        check(pattern.stepPathVisit(0, 0, -1, 34, 1, false, visits) == 1, "the grid cursor anchors a first step");
+        check(pattern.stepPathVisit(0, 0, -1, 8, 1, false, visits) == 0, "off-path selections enter at the start");
+        check(pattern.stepPathVisit(0, 0, 0, 34, 1, true, visits) == 2, "hit stepping keeps repeated visits");
+        check(pattern.stepPathVisit(0, 0, 2, 34, 1, true, visits) == 4, "hit stepping resumes from the exact visit");
+        check(pattern.stepPathVisit(0, 0, 2, 34, -1, true, visits) == 0, "backwards hit stepping skips a rest");
+
+        pattern.record(1, 0, new int[]{34, 4}, times, 2, 200);
+        check(pattern.stepPathVisit(1, 0, 0, 34, 1, true, visits) == 1, "velocity visits are independent of rhythm gates");
+        pattern.setGate(34, false);
+        pattern.setGate(2, false);
+        check(pattern.stepPathVisit(0, 0, 0, 34, 1, true, visits) == -1, "a path with no hits has no hit destination");
+        pattern.values[pattern.head(1, 0)] = 0;
+        check(pattern.stepPathVisit(1, 0, -1, 34, 1, false, visits) == -1, "an empty path has no destination");
+        pattern.record(0, 0, new int[]{9, 13}, times, 2, 200);
+        pattern.setGate(7, true);
+        check(pattern.stepPathVisit(0, 0, -1, 34, 1, true, visits) == 0, "a clipped path uses the pinned cell's gate");
+    }
+
     private static void pitchScaleAndFill() {
         Pattern pattern = new Pattern();
         check(pattern.stepPitch(67, 1) == 68, "C minor includes Ab");
@@ -670,6 +702,7 @@ public final class GridMigrationTest {
     }
 
     public static void main(String[] args) {
+        pathNavigation();
         pitchScaleAndFill();
         motionLowformAndZones();
         Pattern extremes = new Pattern();

@@ -21,6 +21,7 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -51,6 +52,36 @@ final class WebShare implements AutoCloseable {
         void write(String name, OutputStream output) throws IOException;
     }
 
+    interface Recordings {
+        List<Recording> list(SharedFolder folder) throws IOException;
+    }
+
+    interface OpenRecording {
+        InputStream open() throws IOException;
+    }
+
+    static final class Recording {
+        final String name;
+        final long bytes;
+        final OpenRecording source;
+
+        Recording(String name, long bytes, OpenRecording source) {
+            this.name = name;
+            this.bytes = bytes;
+            this.source = source;
+        }
+    }
+
+    private static final class RecordingTicket {
+        final Recording recording;
+        final long expires;
+
+        RecordingTicket(Recording recording, long expires) {
+            this.recording = recording;
+            this.expires = expires;
+        }
+    }
+
     static final class Received {
         final File file;
         final String name, folder, uploadId;
@@ -73,11 +104,13 @@ final class WebShare implements AutoCloseable {
     private final String token = UUID.randomUUID().toString();
     private final File cache;
     private final Download download;
+    private final Recordings recordings;
+    private final Map<String, RecordingTicket> recordingTickets = new HashMap<>();
     private final Map<String, byte[]> assets = new HashMap<>();
     private final List<Received> inbox = new ArrayList<>();
     // Accessed under the upload semaphore, including when moving a staged inbox.
     private final Set<String> savedUploads = new HashSet<>();
-    private SharedFolder folder;
+    private volatile SharedFolder folder;
     private final Semaphore uploading = new Semaphore(1), downloading = new Semaphore(1);
     private final ServerSocket server;
     final boolean wifi;
@@ -88,10 +121,12 @@ final class WebShare implements AutoCloseable {
     private volatile boolean closed;
     private long pairAfter, inboxBytes;
 
-    WebShare(AssetManager source, File cache, InetAddress address, Download download, SharedFolder folder) throws IOException {
+    WebShare(AssetManager source, File cache, InetAddress address, Download download,
+             Recordings recordings, SharedFolder folder) throws IOException {
         this.folder = folder;
         this.cache = cache;
         this.download = download;
+        this.recordings = recordings;
         wifi = !address.isLoopbackAddress();
         authority = address.getHostAddress() + ":" + PORT;
         assets.put("/", asset(source, "index.html"));
@@ -207,19 +242,88 @@ final class WebShare implements AutoCloseable {
             } else if (method.equals("POST") && path.equals("/pair") && origin != null) {
                 if (pair(headers.get("x-trkr-code"))) respond(out, "200 OK", token);
                 else respond(out, "403 Forbidden", "Enter the pairing code shown on the Thor.");
-            } else if (path.equals("/session") || path.equals("/upload") || path.startsWith("/download/")) {
+            } else if (method.equals("GET") && path.startsWith("/recording/")) {
+                sendRecording(out, path.substring("/recording/".length()));
+            } else if (path.equals("/session") || path.equals("/upload") || path.equals("/recordings")
+                    || path.startsWith("/download/")) {
                 if (closed || !equal(token, headers.get("x-trkr-token"))) {
                     respond(out, "401 Unauthorized", "Pair with TRKR to transfer files.");
                 } else if (method.equals("GET") && path.equals("/session")) {
                     respond(out, "200 OK", "");
                 } else if (method.equals("GET") && path.startsWith("/download/")) {
                     sendFile(out, path.substring("/download/".length()));
+                } else if (path.equals("/recordings") && (method.equals("GET") || method.equals("POST") && origin != null)) {
+                    listRecordings(out, method.equals("POST"), headers.get("x-trkr-recording"));
                 } else if (method.equals("POST") && path.equals("/upload") && origin != null) {
                     receiveFile(client, in, out, headers);
                 } else respond(out, "404 Not Found", "");
             } else respond(out, "404 Not Found", "");
         } catch (IOException disconnected) {
             // Closing sharing or losing the connection interrupts open transfers.
+        }
+    }
+
+    private void listRecordings(DataOutputStream out, boolean selecting, String requested) throws IOException {
+        String name = null;
+        if (selecting) {
+            try {
+                if (requested != null) name = URLDecoder.decode(requested, "UTF-8");
+            } catch (IllegalArgumentException invalid) {
+                respond(out, "400 Bad Request", "Invalid recording name.");
+                return;
+            }
+        }
+        List<Recording> available;
+        try { available = recordings.list(folder); }
+        catch (IOException | SecurityException failure) {
+            respond(out, "500 Internal Server Error", "Could not read Recordings. Check the TRKR folder.");
+            return;
+        }
+        List<String> names = new ArrayList<>();
+        for (Recording recording : available) {
+            if (recording.name.chars().anyMatch(Character::isISOControl)) continue;
+            if (!selecting) names.add(recording.name);
+            else if (recording.name.equals(name)) {
+                String ticket = grantRecording(recording);
+                if (ticket == null) respond(out, "409 Conflict", "Could not prepare another recording download. Try again.");
+                else respond(out, "200 OK", "/recording/" + ticket);
+                return;
+            }
+        }
+        if (selecting) respond(out, "404 Not Found", "Recording unavailable. Refresh the list and try again.");
+        else respond(out, "200 OK", String.join("\n", names));
+    }
+
+    private synchronized String grantRecording(Recording recording) {
+        long now = SystemClock.elapsedRealtime();
+        recordingTickets.values().removeIf(ticket -> ticket.expires <= now);
+        if (closed || recordingTickets.size() >= 16) return null;
+        String key = UUID.randomUUID().toString();
+        recordingTickets.put(key, new RecordingTicket(recording, now + 30_000));
+        return key;
+    }
+
+    private void sendRecording(DataOutputStream out, String key) throws IOException {
+        RecordingTicket ticket;
+        synchronized (this) { ticket = recordingTickets.remove(key); }
+        if (closed || ticket == null || ticket.expires <= SystemClock.elapsedRealtime()) {
+            respond(out, "404 Not Found", "This recording link is unavailable. Start a new download from TRKR.");
+            return;
+        }
+        Recording recording = ticket.recording;
+        InputStream source;
+        try { source = recording.source.open(); }
+        catch (IOException | SecurityException missing) { source = null; }
+        if (source == null) {
+            respond(out, "404 Not Found", "Recording unavailable. Refresh the list and try again.");
+            return;
+        }
+        try (InputStream file = source) {
+            String type = recording.name.toLowerCase(Locale.ROOT).endsWith(".wav") ? "audio/wav" : "video/mp4";
+            headers(out, "200 OK", type, recording.bytes, recording.name);
+            byte[] buffer = new byte[32768];
+            for (int read; (read = file.read(buffer)) != -1;) out.write(buffer, 0, read);
+            out.flush();
         }
     }
 
@@ -396,8 +500,13 @@ final class WebShare implements AutoCloseable {
 
     private static void headers(DataOutputStream out, String status, String type, long length, String name)
             throws IOException {
-        out.writeBytes("HTTP/1.1 " + status + "\r\nContent-Type: " + type + "\r\nContent-Length: " + length + "\r\n");
-        if (name != null) out.writeBytes("Content-Disposition: attachment; filename=\"" + name + "\"\r\n");
+        out.writeBytes("HTTP/1.1 " + status + "\r\nContent-Type: " + type + "\r\n");
+        if (length >= 0) out.writeBytes("Content-Length: " + length + "\r\n");
+        if (name != null) {
+            String ascii = name.replaceAll("[^a-zA-Z0-9_.() -]", "_");
+            String encoded = URLEncoder.encode(name, "UTF-8").replace("+", "%20").replace("*", "%2A");
+            out.writeBytes("Content-Disposition: attachment; filename=\"" + ascii + "\"; filename*=UTF-8''" + encoded + "\r\n");
+        }
         out.writeBytes("Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n"
             + "Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'none'\r\n"
             + "Connection: close\r\n\r\n");
@@ -431,6 +540,7 @@ final class WebShare implements AutoCloseable {
 
     @Override public synchronized void close() {
         closed = true;
+        recordingTickets.clear();
         try { server.close(); } catch (IOException ignored) { }
         clients.shutdownNow();
         for (Socket socket : sockets) closeSocket(socket);

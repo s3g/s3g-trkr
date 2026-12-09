@@ -458,6 +458,27 @@ final class Pattern {
         return 1;
     }
 
+    int stepPathVisit(int p, int g, int currentVisit, int cell, int direction, boolean hitsOnly, int[] visits) {
+        int count = activeVisits(p, g, visits);
+        if (count == 0) return -1;
+        int index = Arrays.binarySearch(visits, 0, count, currentVisit);
+        if (index < 0) {
+            // Start at the selected cell's first occurrence, or enter at the end facing the stick.
+            index = direction > 0 ? count - 1 : 0;
+            for (int i = 0; i < count; ++i) {
+                if (clipCell(pathCell(p, g, visits[i])) != cell) continue;
+                index = i;
+                break;
+            }
+        }
+        for (int i = 0; i < count; ++i) {
+            index = Math.floorMod(index + direction, count);
+            int visit = visits[index];
+            if (!hitsOnly || p != 0 || gate(clipCell(pathCell(p, g, visit)))) return visit;
+        }
+        return -1;
+    }
+
     int firstPlayableCell(int p, int g) {
         if (length(p, g) == 0) return -1;
         for (int i = 0; i < length(p, g); ++i) {

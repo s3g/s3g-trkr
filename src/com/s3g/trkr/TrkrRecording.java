@@ -16,12 +16,16 @@ import android.view.View;
 import android.view.Window;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 
 final class TrkrRecording implements TrkrTake.Listener {
@@ -73,14 +77,36 @@ final class TrkrRecording implements TrkrTake.Listener {
         }
         labels.add("Stereo audio only · WAV");
         actions.add(this::startWav);
-        File[] pending = pendingFolder.listFiles((dir, name) -> name.startsWith("TRKR-")
-            && (name.endsWith(".wav") || name.endsWith(".mp4")));
+        File[] pending = pendingTakes();
         if (pending != null && pending.length != 0) {
             labels.add("Save a take");
             actions.add(() -> choosePending(pending));
         }
         owner.dialog().setTitle("Capture").setItems(labels.toArray(new String[0]), (d, which) -> actions.get(which).run())
             .setNegativeButton("Cancel", null).show();
+    }
+
+    private File[] pendingTakes() {
+        return pendingFolder.listFiles(file -> file.isFile() && file.getName().startsWith("TRKR-")
+            && (file.getName().endsWith(".wav") || file.getName().endsWith(".mp4")));
+    }
+
+    List<WebShare.Recording> sharedTakes(SharedFolder folder) throws IOException {
+        Map<String, WebShare.Recording> takes = new LinkedHashMap<>();
+        if (folder != null) {
+            for (SharedFolder.Entry entry : folder.recordings(DIRECTORY))
+                takes.put(entry.name, new WebShare.Recording(entry.name, entry.bytes,
+                    () -> owner.getContentResolver().openInputStream(entry.uri)));
+        }
+        File[] pending = pendingTakes();
+        if (pending != null) {
+            for (File file : pending)
+                takes.putIfAbsent(file.getName(), new WebShare.Recording(file.getName(), file.length(),
+                    () -> new FileInputStream(file)));
+        }
+        List<WebShare.Recording> ordered = new ArrayList<>(takes.values());
+        ordered.sort(Comparator.comparing((WebShare.Recording take) -> take.name).reversed());
+        return ordered;
     }
 
     private void requestVideo(boolean both) {
