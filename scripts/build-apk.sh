@@ -60,8 +60,9 @@ javac --release 8 -encoding UTF-8 -classpath "$android" \
     -d "$work/classes" "$root"/src/com/s3g/trkr/*.java ${extra_sources[@]+"${extra_sources[@]}"}
 jar cf "$work/classes.jar" -C "$work/classes" .
 "$tools/d8" --min-api 26 --lib "$android" --output "$work/dex" "$work/classes.jar"
-"$tools/aapt2" link --manifest "$manifest" -I "$android" -A "$work/assets" \
-    --min-sdk-version 26 --target-sdk-version 34 --version-code 39 --version-name 0.22.2 \
+"$tools/aapt2" compile --dir "$root/res" -o "$work/resources.zip"
+"$tools/aapt2" link -R "$work/resources.zip" --manifest "$manifest" -I "$android" -A "$work/assets" \
+    --min-sdk-version 26 --target-sdk-version 34 --version-code 41 --version-name 0.22.4 \
     -o "$work/trkr.apk"
 cp "$work/dex/classes.dex" "$work/"
 cp "$native/libtrkr.so" "$work/lib/arm64-v8a/"

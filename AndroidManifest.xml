@@ -3,7 +3,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
-    <application android:label="s3g TRKR" android:theme="@android:style/Theme.Material.NoActionBar"
+    <application android:label="s3g TRKR" android:icon="@mipmap/ic_trkr" android:roundIcon="@mipmap/ic_trkr"
+        android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false" android:extractNativeLibs="true">
         <service android:name="com.s3g.trkr.TrkrRecordService" android:exported="false"
             android:foregroundServiceType="mediaProjection" />
