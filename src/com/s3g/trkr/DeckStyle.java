@@ -1,6 +1,7 @@
 package com.s3g.trkr;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.ClipDrawable;
 import android.graphics.drawable.ColorDrawable;
@@ -144,9 +145,11 @@ final class DeckStyle {
         return slider;
     }
 
-    static Drawable checkMark(Context c) {
+    static Drawable checkMark(Context c) { return checkMark(c, DECK_PLOT_BG); }
+
+    private static Drawable checkMark(Context c, int fill) {
         StateListDrawable marks = new StateListDrawable();
-        GradientDrawable active = surface(c, HIT, HIT), idle = surface(c, DECK_PLOT_BG, DIM);
+        GradientDrawable active = surface(c, HIT, HIT), idle = surface(c, fill, DIM);
         active.setSize(dp(c, 12), dp(c, 12));
         idle.setSize(dp(c, 12), dp(c, 12));
         marks.addState(new int[]{android.R.attr.state_checked}, active);
@@ -155,6 +158,10 @@ final class DeckStyle {
     }
 
     static BaseAdapter choices(Context context, String[] labels, boolean checkable, float textPixels) {
+        return choices(context, labels, checkable, textPixels, false);
+    }
+
+    static BaseAdapter choices(Context context, String[] labels, boolean checkable, float textPixels, boolean sceneStyle) {
         return new BaseAdapter() {
             @Override public int getCount() { return labels.length; }
             @Override public String getItem(int position) { return labels[position]; }
@@ -170,18 +177,98 @@ final class DeckStyle {
                     row.setEllipsize(TextUtils.TruncateAt.END);
                     row.setMinimumHeight(dp(context, 48));
                     row.setPadding(dp(context, 12), 0, dp(context, 12), 0);
-                    if (checkable) row.setCheckMarkDrawable(checkMark(context));
+                    if (checkable) row.setCheckMarkDrawable(checkMark(context, sceneStyle ? BACK : DECK_PLOT_BG));
                     StateListDrawable background = new StateListDrawable();
                     background.addState(new int[]{android.R.attr.state_pressed}, new ColorDrawable(FOCUSED));
                     background.addState(new int[]{android.R.attr.state_selected}, surface(context, FOCUSED, HIT));
                     background.addState(new int[]{android.R.attr.state_checked}, new ColorDrawable(FOCUSED));
                     background.addState(new int[0], new ColorDrawable(PANEL));
                     row.setBackground(background);
+                    if (sceneStyle) menuRow(row);
                 }
                 row.setText(labels[position]);
                 return row;
             }
         };
+    }
+
+    static void menuRow(TextView row) {
+        Context context = row.getContext();
+        label(row);
+        row.setIncludeFontPadding(false);
+        row.setSingleLine(true);
+        row.setEllipsize(TextUtils.TruncateAt.END);
+        row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(context, 46));
+        row.setPaddingRelative(dp(context, 12), 0, dp(context, 12), 0);
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed}, new ColorDrawable(FOCUSED));
+        states.addState(new int[]{android.R.attr.state_selected}, surface(context, FOCUSED, HIT));
+        states.addState(new int[]{android.R.attr.state_activated}, new ColorDrawable(FOCUSED));
+        states.addState(new int[0], new ColorDrawable(PANEL));
+        row.setBackground(states);
+    }
+
+    static void menuToggle(android.widget.CheckBox box) {
+        label(box);
+        box.setIncludeFontPadding(false);
+        box.setButtonTintList(null);
+        Context context = box.getContext();
+        box.setButtonDrawable(new android.graphics.drawable.InsetDrawable(checkMark(context, BACK), dp(context, 10), 0, dp(context, 10), 0));
+        box.setPadding(0, 0, 0, 0);
+        box.setBackground(new ColorDrawable(PANEL));
+    }
+
+    static void action(Button button, int background, int ink) {
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed}, surface(button.getContext(), background, HIT));
+        states.addState(new int[]{android.R.attr.state_focused}, surface(button.getContext(), background, HIT));
+        states.addState(new int[0], new ColorDrawable(background));
+        button.setBackground(states);
+        button.setTextColor(colors(ink));
+    }
+    static void tab(Button button, boolean selected, int accent) {
+        StateListDrawable states = new StateListDrawable();
+        int ink = selected ? accent : LINE;
+        int height = Math.max(1, dp(button.getContext(), selected ? 2 : 1));
+        states.addState(new int[]{android.R.attr.state_pressed}, tabSurface(PANEL, accent, height));
+        states.addState(new int[]{android.R.attr.state_focused}, tabSurface(PANEL, accent, height));
+        states.addState(new int[0], tabSurface(BACK, ink, height));
+        button.setBackground(states);
+        button.setTextColor(colors(selected ? accent : DIM));
+        button.setSelected(selected);
+    }
+    private static ColorStateList colors(int ink) {
+        return new ColorStateList(new int[][]{{-android.R.attr.state_enabled}, {}}, new int[]{DIM, ink});
+    }
+    private static Drawable tabSurface(int face, int rule, int height) {
+        LayerDrawable background = new LayerDrawable(new Drawable[]{new ColorDrawable(face), new ColorDrawable(rule)});
+        background.setLayerHeight(1, height);
+        background.setLayerGravity(1, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL);
+        return background;
+    }
+
+    static void sceneButton(Button button, boolean primary) {
+        styleButton(button, primary);
+        button.setIncludeFontPadding(false);
+        button.setMaxLines(2);
+        button.setMinHeight(dp(button.getContext(), 46));
+        button.setMinimumHeight(dp(button.getContext(), 46));
+        button.setTextColor(new android.content.res.ColorStateList(
+            new int[][]{{-android.R.attr.state_enabled}, {}}, new int[]{DIM, primary ? BACK : TEXT}));
+    }
+
+    static EditText sceneInput(Context context) {
+        EditText input = input(context);
+        input.setIncludeFontPadding(false);
+        input.setTextSize(14);
+        input.setMinimumHeight(dp(context, 44));
+        input.setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6));
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_focused}, surface(context, BACK, HIT));
+        states.addState(new int[0], surface(context, BACK, LINE));
+        input.setBackground(states);
+        return input;
     }
 
     static void styleList(ListView list) {

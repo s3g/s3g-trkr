@@ -7,10 +7,11 @@
 #include "FullNoise.h"
 #include "LowformVoice.h"
 #include "Motion.h"
+#include "MembraneKick.h"
+#include "MediumBody.h"
+#include "ScannedVoice.h"
 #include "thru/thru_reson_density.h"
 #include "MixFx.h"
-#include "FxZones.h"
-#include "BufferedChops.h"
 #include "PriorityDuck.h"
 #include "Tempo.h"
 #include <array>
@@ -22,6 +23,7 @@
 
 namespace trkr {
 constexpr int groups = 4, planes = 4, cells = 256, maxPoints = 256;
+constexpr int timingPlane = planes, sheets = planes + 1;
 constexpr int stepTicks = ppqn / 4;
 constexpr int clockOne = 65536;
 constexpr int maxWarpTicks = maxPoints * stepTicks * 4;
@@ -36,7 +38,19 @@ constexpr int drumModels = 6, drumWords = 8, burstOffset = drumOffset + groups *
 constexpr int firstBurst = 5, burstSlots = 8, burstEvents = 8, burstWords = 1 + 3 * burstEvents;
 constexpr int synthesisOffset = burstOffset + burstSlots * burstWords, synthesisPatchOffset = synthesisOffset + groups;
 constexpr int synthesisWords = 8, sliceOffset = synthesisPatchOffset + groups * drumModels * 2 * synthesisWords;
+// Slice IDs occupy seven bits. Signed cell timing lives in the upper bits of the same word.
+inline constexpr int cellMicrotimeBits = 8, neutralMicrotimeOverride = 21;
+
+inline int visitMicrotime(const int* words, int lane, int packedVisit, int cell) {
+    int override = packedVisit >> 8;
+    return override == neutralMicrotimeOverride ? 0 : override != 0 ? override
+        : words[sliceOffset + lane * cells + cell] >> cellMicrotimeBits;
+}
 constexpr int gridSizeOffset = sliceOffset + groups * cells;
+inline int activeGridSize(int code) {
+    constexpr std::array<int, 5> sizes {16, 8, 12, 10, 14}; // Pattern.GRID_SIZES_BY_CODE
+    return code >= 0 && code < int(sizes.size()) ? sizes[code] : sizes.front();
+}
 constexpr int lockBypassOffset = gridSizeOffset + 1, lockCountOffset = lockBypassOffset + 1, lockOffset = lockCountOffset + 1;
 constexpr int lockCapacity = 1024;
 constexpr int lockBypassFlag = 1, lockGlideAllFlag = 2;
@@ -70,7 +84,11 @@ enum SampleEngineControl {
 };
 constexpr int lowformField = sampleEngineField + sampleEngineWords, lowformWords = s3g_thru_lowform::fields;
 constexpr int motionField = lowformField + lowformWords, motionWords = MotionRead::words;
-constexpr int lockFields = motionField + motionWords;
+constexpr int ampCurveField = motionField + motionWords, filterCurveField = ampCurveField + 1;
+constexpr int membraneField = filterCurveField + 1, membraneWords = rout::MembraneKick::FieldCount;
+constexpr int mediumField = membraneField + membraneWords, mediumWords = 9;
+constexpr int scannedField = mediumField + mediumWords, scannedWords = rout::ScannedVoice::FieldCount;
+constexpr int lockFields = scannedField + scannedWords;
 inline constexpr std::array<int, sampleEngineWords> sampleEngineDefaults {
     0, 50, 100, 100, 5, 0, 100,
     0, 50, 100, 100, 5, 0, 8, 0,
@@ -100,13 +118,11 @@ constexpr int extendedToneField(Synthesis synthesis) {
 constexpr int mixFxOffset = lockOffset + 2 * lockCapacity, fxControlOffset = mixFxOffset + groups * fxBusses;
 constexpr int duckOffset = fxControlOffset + fxControls;
 constexpr int phraseOffset = duckOffset + PriorityDuck::controls, phraseWords = voiceWords + synthesisWords;
-constexpr int fxZoneMixerOffset = 2 * groups + phraseOffset - mixFxOffset;
-constexpr int fxReturnMixerOffset = fxZoneMixerOffset + FxZones::words;
-constexpr int mixerWords = fxReturnMixerOffset + 1;
+constexpr int mixerWords = 2 * groups + phraseOffset - mixFxOffset;
 static_assert(groups == PriorityDuck::parts);
 constexpr int sliceModel = 7, cutModel = 8, textureModel = 9, grainModel = 10, weaveModel = 11;
 constexpr int noiseModel = 12, wavesetModel = 13, fullNoiseModel = 14, legacyModelCount = 15;
-constexpr int lowformModel = 15, motionModel = 16, modelCount = 17, sliceMode = 3;
+constexpr int lowformModel = 15, motionModel = 16, membraneModel = 17, mediumModel = 18, scannedModel = 19, modelCount = 20, sliceMode = 3;
 struct SampleEngineLayout {
     int first, words, base;
 };
@@ -121,6 +137,9 @@ constexpr SampleEngineLayout sampleEngineLayout(int model) {
     }
 }
 constexpr int previewToneWords(int model, Synthesis synthesis) {
+    if (model == membraneModel) return membraneWords;
+    if (model == mediumModel) return mediumWords;
+    if (model == scannedModel) return scannedWords;
     if (model == lowformModel) return lowformWords;
     if (model == motionModel) return motionWords;
     const auto layout = sampleEngineLayout(model);
@@ -151,13 +170,25 @@ constexpr int weaveControlsOffset = collisionGrainOffset + groups * grainControl
 constexpr int collisionWeaveOffset = weaveControlsOffset + groups * weaveControlWords;
 constexpr int sampleEngineOffset = collisionWeaveOffset + groups * weaveControlWords;
 constexpr int collisionSampleEngineOffset = sampleEngineOffset + groups * sampleEngineWords;
-constexpr int fxZoneOffset = collisionSampleEngineOffset + groups * sampleEngineWords;
-constexpr int lowformOffset = fxZoneOffset + FxZones::words, lowformPatchWords = voiceWords + 1 + lowformWords;
+constexpr int legacyXyOffset = collisionSampleEngineOffset + groups * sampleEngineWords;
+constexpr int lowformOffset = legacyXyOffset + 39, lowformPatchWords = voiceWords + 1 + lowformWords;
 constexpr int collisionLowformOffset = lowformOffset + groups * lowformPatchWords;
 constexpr int motionOffset = collisionLowformOffset + groups * lowformWords, motionPatchWords = voiceWords + 1 + motionWords;
 constexpr int collisionMotionOffset = motionOffset + groups * motionPatchWords;
-constexpr int fxReturnOffset = collisionMotionOffset + groups * motionWords;
-constexpr int settingsSize = fxReturnOffset + 1;
+constexpr int legacyXyReturnOffset = collisionMotionOffset + groups * motionWords;
+constexpr int timingPathOffset = legacyXyReturnOffset + 1;
+constexpr int attackCurveOffset = timingPathOffset + groups * headWords;
+constexpr int collisionCurveOffset = attackCurveOffset + 2 * groups * (motionModel + 1);
+constexpr int physicalOffset = collisionCurveOffset + 2 * groups;
+constexpr int physicalWords = voiceWords + 3 + 2 * membraneWords;
+constexpr int physicalBase(int model, int lane) {
+    return physicalOffset + ((model - membraneModel) * groups + lane) * physicalWords;
+}
+constexpr int settingsSize = physicalBase(modelCount, 0);
+constexpr int pathOffset(int plane, int lane) {
+    return (plane == timingPlane ? timingPathOffset : headOffset + plane * groups * headWords) + lane * headWords;
+}
+bool hasMicrotime(const int* words);
 constexpr int fullNoisePatchOffset(int group) {
     return fullNoiseOffset + group * (voiceWords + fullNoiseWords);
 }
@@ -178,6 +209,7 @@ constexpr int extendedPatchOffset(Synthesis synthesis, int group, int model) {
     return model < 0 ? collisionFmOffset + group * fullFmWords : fullFmPatchOffset(group, model);
 }
 constexpr int voicePatchOffset(int group, int model) {
+    if (model >= membraneModel) return physicalBase(model, group);
     if (model < cutModel) return voiceOffset + (group * engineCount + model) * voiceWords;
     if (model < noiseModel) return phraseOffset + (group * (noiseModel - engineCount) + model - engineCount) * phraseWords;
     if (model == fullNoiseModel) return fullNoisePatchOffset(group);
@@ -185,7 +217,7 @@ constexpr int voicePatchOffset(int group, int model) {
     if (model == motionModel) return motionOffset + group * motionPatchWords;
     return extendedOffset + (group * (fullNoiseModel - noiseModel) + model - noiseModel) * phraseWords;
 }
-constexpr bool usesSample(int model) { return model >= drumModels && model != noiseModel && model != fullNoiseModel && model != lowformModel; }
+constexpr bool usesSample(int model) { return model >= drumModels && model < membraneModel && model != noiseModel && model != fullNoiseModel && model != lowformModel; }
 constexpr bool usesRegions(int model) { return model >= sliceModel && usesSample(model); }
 enum VoiceField {
     DrumNote, AmpAttack, AmpDecay, AmpSustain, AmpRelease, Gate, Tune, Cutoff,
@@ -202,7 +234,9 @@ constexpr int displayRms = displayPeak + 1, displayDuck = displayRms + 1;
 constexpr int displayFilter = displayDuck + 1, displayFilterWords = 4;
 constexpr int displayCollision = displayFilter + groups * displayFilterWords;
 constexpr int displayAmp = displayCollision + 1, displayAmpWords = 3;
-constexpr int displaySize = displayAmp + groups * displayAmpWords, blockFrames = 192, midiCapacity = 64;
+constexpr int displayTiming = displayAmp + groups * displayAmpWords;
+constexpr int displayBankPeak = displayTiming + displayStride + 1;
+constexpr int displaySize = displayBankPeak + 1, blockFrames = 192, midiCapacity = 64;
 
 // Native meter snapshots are read by HeadMeters on the UI thread.
 constexpr int meterPoints = 192, meterWavePoints = 96, meterFragments = 16;
@@ -248,9 +282,9 @@ struct Song {
     struct LoopStart {
         struct Head { int index = 0, direction = 1, remaining = 0; bool fresh = true; };
         struct Clock { int64_t tick = 0, origin = 0, due = 0; };
-        std::array<std::array<Head, groups>, planes> heads {};
+        std::array<std::array<Head, groups>, sheets> heads {};
         std::array<Clock, groups> clocks {};
-        std::array<std::bitset<cells>, planes> contacts {};
+        std::array<std::bitset<cells>, sheets> contacts {};
     };
     std::vector<std::array<int, settingsSize>> patterns;
     std::vector<Row> rows;
@@ -260,6 +294,7 @@ struct Song {
     std::vector<Kit> kits;
     std::vector<std::unique_ptr<Sample>> samples;
     std::vector<LoopStart> loopStarts;
+    bool microtime = false;
 };
 
 struct WorkingLoad {
@@ -277,27 +312,41 @@ public:
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
     void configure(const int* words);
+    void setTempo(int bpm);
     void configureMixer(const int* words);
-    void setFxZonePosition(int x, int y) { fxZones_.position(x, y); }
     void setMixer(int muted, int soloed);
-    void setOutputGain(float gain);
+    void setOutputGain(float gain, float trim = 1.f);
     void setOutputHighPass(int hz) { outputHighPass_.setCutoff(hz); }
     void checkOutput(int channels);
     void setPatternWarp(const int* offsets, int count);
     void setHeadWarp(int group, const int* offsets, int count);
     void setWarpBypass(int mask);
-    bool bufferedCue(int slot, BufferedChops::Action action, BufferedChops::Settings settings) {
-        return chops_.cue(slot, action, bpm_, settings);
-    }
     void render(int16_t* stereo, int frames, bool playing, int pads, bool rewind,
-                int64_t* display, MidiBlock& midi, int preview = 0, int queue = 0, int64_t* meters = nullptr);
+                int64_t* display, MidiBlock& midi, int preview = 0, int queue = 0, int64_t* meters = nullptr, float* bankMix = nullptr, bool rackMicrotime = false);
+    using MeterLevels = std::array<MixFx::Stereo, groups>;
+    struct RenderBank {
+        Engine* engine = nullptr;
+        bool playing = false, rewind = false;
+        int pads = 0, preview = 0, queue = 0;
+        int64_t* display = nullptr;
+        MidiBlock* midi = nullptr;
+        int64_t* meters = nullptr;
+        MeterLevels strips {}, stripPeak {}, stripEnergy {};
+        int meterStride = 0;
+        float leftPeak = 0, rightPeak = 0, energy = 0;
+    };
+    static void renderGlobal(RenderBank* banks, int count, int frames, float* sum, bool rackMicrotime, PriorityDuck& shared);
+    int sampleRate() const { return rate_; }
+    uint64_t finishBankMix(float* mix, int16_t* stereo, int frames, int16_t* capture = nullptr);
+    void setBankControls(int channel, const int* numbers, bool highResolution, bool glide, int lanes, int bankLevel, bool synthBank = false);
     void reopen(int rate);
     Sample* swapSample(int group, Sample* sample);
     void previewSlice(int group, int start, int end);
     Sample* swapWavPreview(Sample* sample);
     Sample* takeFinishedWavPreview();
-    void previewPreset(int group, int model, int synthesis, int mode, int slices, int cueEnd, const int* patch, int filterPeak = 0);
+    void previewPreset(int group, int model, int synthesis, int mode, int slices, int cueEnd, const int* patch, int filterPeak = 0, int ampCurve = 0, int filterCurve = 0);
     Song* swapSong(Song* song);
+    void setSongLoop(bool loop) { if (song_) song_->loop = loop; }
     static void prepareSongLoops(Song& song, int rate);
     WorkingLoad* queueWorkingLoad(WorkingLoad* load);
     WorkingLoad* takeWorkingLoad();
@@ -305,7 +354,8 @@ public:
 private:
     struct Head {
         std::array<int, maxPoints> cell {}, time {}, warped {};
-        int count = 1, rate = 1, index = 0, direction = 1, remaining = 0;
+        std::array<int8_t, maxPoints> microtime {};
+        int count = 1, rate = 1, grid = 0, index = 0, direction = 1, remaining = 0;
         bool fresh = true, straight = false;
         int position() const { return cell[index]; }
         int visitDuration(int visit) const;
@@ -315,7 +365,7 @@ private:
     };
     struct Envelope {
         int attack = 1, decay = 1, gate = 1, release = 1;
-        float sustain = 0, atRelease = 0;
+        float sustain = 0, atRelease = 0, curve = 0;
         float held(int frames) const;
         float at(int frames) const;
         bool finished(int frames) const;
@@ -339,7 +389,7 @@ private:
         ResonPatch reson;
         TablePatch table;
         Synthesis synthesis = Synthesis::FM;
-        int filterPeak = 0;
+        int filterPeak = 0, ampCurve = 0, filterCurve = 0;
         float tune = 1, cutoff = 18000, damping = 2, amount = 0;
         float gain = 0, pan = .5f;
         float left = 0, right = 0, targetLeft = 0, targetRight = 0, deltaLeft = 0, deltaRight = 0;
@@ -424,9 +474,21 @@ private:
     };
     using LockGlides = std::array<LockGlide, glideFields>;
 
+    struct MembraneVoice {
+        rout::MembraneKick kick;
+        OutputHighPass highPass;
+        bool filtered = false;
+    };
+    struct MediumPickup {
+        MediumBody* body = nullptr;
+        uint32_t ticket = 0;
+        int lane = 0;
+        MixFx::Stereo last {};
+    };
+    using StringVoice = std::shared_ptr<rout::ScannedVoice>;
     struct Voice {
         Envelope amplitude, filter;
-        std::variant<std::monostate, FullFmVoice, FullResonVoice, FullTableVoice, FullNoiseVoice, LowformVoice, MotionRead> fullSynth;
+        std::variant<std::monostate, FullFmVoice, FullResonVoice, FullTableVoice, FullNoiseVoice, LowformVoice, MotionRead, MembraneVoice, MediumPickup, StringVoice> fullSynth;
         DrumPatch drum;
         ResonPatch reson;
         TablePatch table;
@@ -436,7 +498,8 @@ private:
         float level = 0, lastAmp = 0, step = 0, phase = 0, modPhase = 0, noiseLow = 0;
         float pitchEnvelope = 1, fmEnvelope = 1, noiseEnvelope = 1;
         float cutoff = 0, filterHz = 0, damping = 2, amount = 0, a1 = 1, a2 = 0, a3 = 0;
-        std::array<float, 2> integrator1 {}, integrator2 {};
+        std::array<float, 2> integrator1 {}, integrator2 {}, dc {};
+        bool percussion = false, synthPatch = false, singlePole = false;
         bool filtered = false, filterDirty = false;
         float peakCutoffLog = 0;
         int filterGlideMask = 0;
@@ -470,13 +533,26 @@ private:
         std::array<int, lockFields> locked {};
     };
     struct Repeat { Strike strike {}; int64_t frame = 0; };
+    static constexpr int microtimeMs = 20, scheduledCapacity = 48;
+    struct TimedHit {
+        Strike strike {};
+        std::array<int, burstEvents> shifts {};
+        int64_t due = 0;
+        int count = 0, cc = -1, glideFrames = 0;
+        bool collision = false;
+    };
+    struct TimedLane {
+        std::array<TimedHit, scheduledCapacity> hits;
+        int start = 0, size = 0;
+        int64_t previous = -1;
+    };
     struct EnvelopeReadout {
         uint64_t timing = 0, other = 0;
         int locks = 0;
     };
     struct HitReadout {
         int64_t frame = -1;
-        int voice = 0, cell = -1, filterPeak = 0;
+        int voice = 0, cell = -1, filterPeak = 0, filterCurve = 0;
         EnvelopeReadout filter, amp;
     };
     struct HeadClock {
@@ -484,6 +560,20 @@ private:
         int64_t origin = 0, tick = 0, due = 0;
     };
 
+    void updateOutputMeter(float peak, float energy, int frames);
+    void finishOutput(float& left, float& right, int16_t* capture = nullptr);
+    bool synthBank_ = false;
+    int controlChannel_ = -1, playingLanes_ = (1 << groups) - 1;
+    struct ControlRamp {
+        int last = -1, from = 0, target = 0;
+        int64_t start = 0, end = 0, next = 0;
+    };
+    bool highResolutionCc_ = false, ccGlide_ = false;
+    float bankGain_ = 1.f, bankTarget_ = 1.f;
+    std::array<ControlRamp, groups> ccRamps_ {};
+    void sendControl(int group, int value, int offset, MidiBlock& midi);
+    void advanceControls(int offset, MidiBlock& midi);
+    std::array<int, groups> controllers_ {-1, -1, -1, -1};
     void reset();
     void updateMixTargets();
     void resetHeads();
@@ -503,7 +593,13 @@ private:
     void startSamplePreview(const Sample* sample, int start, int end);
     void refreshTickThreshold();
     int64_t framesAfterTicks(int group, int64_t numerator, int denominator) const;
+    int triggerMicrotime(int lane) const;
     void scheduleHeads(bool sharedTick, int pads, int offset, MidiBlock& midi, bool positionOnly = false);
+    bool queueTimedHit(int group, TimedHit& hit, int ms, int nextFrames);
+    void playTimedHit(int group, const TimedHit& hit, int offset, MidiBlock& midi);
+    void dispatchTimedHits(int offset, MidiBlock& midi);
+    void clearTimedHits(int group);
+    bool fireCollisionVoice(int group, const Strike& strike);
     void step(int groupsToAdvance, int pads, int offset, MidiBlock& midi, bool positionOnly);
     void restartHeadClock(int group, int64_t tick);
     int64_t linearTime(int64_t tick) const;
@@ -562,9 +658,12 @@ private:
     void attachLockGlide(Voice& voice, int field, const LockGlide& glide);
     void applyFilterGlides(const Voice& voice, float& cutoff, float& damping, float& amount) const;
     void filter(Voice& voice, std::array<float, 2>& signal, int age) const;
-    Envelope envelope(const int* data, int start) const;
+    Envelope envelope(const int* data, int start, int curve) const;
     void describe(int64_t* display, bool playing) const;
-    using MeterLevels = std::array<MixFx::Stereo, groups>;
+    void beginRender(RenderBank& bank, bool rackMicrotime, bool global);
+    void renderStrips(RenderBank& bank, int i);
+    void mixFrame(RenderBank& bank, int i, int16_t* stereo, float* sum, const PriorityDuck* shared, float target);
+    void endRender(RenderBank& bank, int frames, bool summed);
     void traceMeters(const MeterLevels& strips, bool ducking, int stride, MeterLevels& peak, MeterLevels& energy);
     void describeMeters(int64_t* snapshot, const MeterLevels& peak, const MeterLevels& energy, int frames);
     void describeMeterVoice(int64_t* snapshot, const Voice& voice, const Sample& sample) const;
@@ -588,8 +687,7 @@ private:
     std::array<CellLock, lockCapacity> locks_ {};
     int lockCount_ = 0;
     std::bitset<cells> hitsEnabled_;
-    std::array<std::array<Head, groups>, planes> heads_ {};
-    BufferedChops chops_;
+    std::array<std::array<Head, groups>, sheets> heads_ {};
     std::array<Group, groups> group_ {};
     std::array<CutPath, groups> cutPaths_ {};
     std::array<Glitch, groups> glitches_ {};
@@ -610,25 +708,33 @@ private:
     uint32_t collisionSeed_ = 0x54a36c1bu;
     Voice slicePreview_ {};
     Sample* wavPreviewSample_ = nullptr;
+    // At most seven playing or retiring voices per lane, plus the independent browser preview.
+    std::array<StringVoice, groups * 7 + 1> strings_;
+    std::unique_ptr<MediumBody> medium_, mediumPreview_;
+    std::array<std::bitset<cells>, groups> blankCells_{};
     Voice presetPreview_ {};
     std::array<std::array<Repeat, burstEvents>, groups> repeat_ {};
+    std::array<TimedLane, groups> timedLanes_;
+    int timedHits_ = 0;
+    bool microtimeActive_ = false, rackMicrotime_ = false, songMicrotime_ = false;
     std::array<std::array<int, burstWords>, burstSlots> bursts_ {};
-    std::array<std::bitset<cells>, planes> contacts_ {};
-    std::array<std::array<int64_t, cells>, planes> flashes_ {};
+    std::array<std::bitset<cells>, sheets> contacts_ {};
+    std::array<std::array<int64_t, cells>, sheets> flashes_ {};
     std::array<int64_t, groups> hits_ {};
     std::array<float, 128> ratios_ {};
     static constexpr int sineSize = 2048;
     std::array<float, sineSize> sine_ {};
     const TableWaves& waves_;
     std::array<float, drumModels> pitchStep_ {};
-    float noiseSmoothing_ = 0;
+    float noiseSmoothing_ = 0, drumDcSlew_ = 0;
     MixFx mixFx_;
-    FxZones fxZones_;
     PriorityDuck priorityDuck_;
+    bool globalDuck_ = false;
     bool mixSends_ = false;
     OutputHighPass outputHighPass_;
     float outputGain_ = 1, outputTarget_ = 1, outputSlew_ = 0;
-    float limiter_ = 1, limiterRelease_ = 0, outputPeak_ = 0, outputPower_ = 0;
+    float outputPeak_ = 0, outputPower_ = 0;
+    float trimGain_ = 1, trimTarget_ = 1;
     int checkChannels_ = 0, checkFrames_ = 0;
     std::unique_ptr<WorkingLoad> pendingLoad_, appliedLoad_;
     int64_t loadAt_ = 0;

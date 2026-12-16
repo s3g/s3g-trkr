@@ -50,8 +50,9 @@ final class SongDesk {
     static final int SAVE_ARCHIVE = 101, OPEN_SONG = 102, SAVE_TABLES = 104, OPEN_TABLES = 105, OPEN_PACK = 106;
     static final int CHOOSE_TRKR_FOLDER = 107;
     static final int VISIBLE_ROWS = 5;
-    static final int PATTERNS = 0, KITS = 1, SONG = 2, FILES = 3;
+    static final int PATTERNS = 0, KITS = 1, SONG = 2;
     private static final String STORAGE = "song-library.v1";
+    private static final String DRAFT_STORAGE = "warp-drawing.v1";
     private static final String FOLDER_TREE = "trkr.folder.tree", FOLDER_ROOT = "trkr.folder.root";
     private static final ExecutorService RESAMPLE_FILES = Executors.newSingleThreadExecutor();
     private static final int[] NO_WARP = new int[0];
@@ -63,6 +64,8 @@ final class SongDesk {
     int cursor, scroll;
     private int serial, token, row = -1, queued = -1;
     private boolean ended, busy;
+    private int songLaunch;
+    private boolean startingSong, rewindingSong;
     private int view = PATTERNS, songBaseBpm;
     int warpPass;
     private String editorWarpId = SongWarps.OFF;
@@ -95,13 +98,30 @@ final class SongDesk {
         if (!tree.isEmpty() && !root.isEmpty())
             folder = new SharedFolder(owner.getContentResolver(), Uri.parse(tree), Uri.parse(root));
         String stored = store.getString(STORAGE, "");
-        if (stored.isEmpty()) return;
-        try { library = ProjectLibrary.decode(new JSONObject(stored), owner.pattern); }
-        catch (IOException | JSONException | IllegalArgumentException invalid) { owner.toast("Song library could not be read"); }
+        if (!stored.isEmpty()) {
+            try { library = ProjectLibrary.decode(new JSONObject(stored), owner.pattern); }
+            catch (IOException | JSONException | IllegalArgumentException invalid) { owner.toast("Song library could not be read"); }
+        }
+        String drawing = store.getString(DRAFT_STORAGE, "");
+        if (!drawing.isEmpty()) {
+            try { library.warpDraft = SongWarps.decode(new JSONObject(drawing)); }
+            catch (IOException | JSONException invalid) { owner.toast("Warp draft could not be read"); }
+        }
+    }
+
+    static SharedPreferences.Editor writeLibrary(SharedPreferences.Editor editor, String state) {
+        return editor.putString(STORAGE, state).remove(DRAFT_STORAGE);
+    }
+
+    void saveWarpDraft() {
+        try { store.edit().putString(DRAFT_STORAGE, library.warpDraft.encode().toString()).apply(); }
+        catch (JSONException failure) { owner.toast("Could not save the warp draft"); }
+        if (patternDraft) refreshPatternWarp();
+        owner.invalidateControls();
     }
 
     void save() {
-        try { store.edit().putString(STORAGE, library.encode(true, null).toString()).apply(); }
+        try { writeLibrary(store.edit(), library.encode(true, null).toString()).apply(); }
         catch (JSONException failure) { owner.toast("Could not save the song library"); }
         refreshPatternWarp();
         owner.invalidateControls();
@@ -120,21 +140,24 @@ final class SongDesk {
 
     void chooseFactoryKit(boolean assign) {
         if (active() || busy) return;
-        FactoryKits.Kit[] catalog = FactoryKits.catalog();
+        FactoryKits.Kit[] catalog = java.util.Arrays.stream(FactoryKits.catalog())
+            .filter(kit -> owner.bankMode().accepts(kit.snapshot().sound)).toArray(FactoryKits.Kit[]::new);
+        if (catalog.length == 0) { owner.toast("No factory kits for " + owner.bankMode().label); return; }
         String[] names = new String[catalog.length];
         for (int i = 0; i < names.length; ++i) names[i] = catalog[i].name;
         owner.dialog().setTitle("Factory kits").setItems(names, (d, which) -> {
             FactoryKits.Kit factory = catalog[which];
-            DeckDialog.Builder detail = owner.dialog().setTitle(factory.name).setMessage(factory.details())
-                .setNegativeButton("Back", (cancel, button) -> chooseFactoryKit(assign));
-            if (assign) detail.setPositiveButton("Assign", (confirm, button) -> useFactoryKit(factory, true));
-            else detail.setPositiveButton("Load kit", (confirm, button) -> useFactoryKit(factory, false));
-            detail.show();
+            DeckDialog detail = owner.dialog().setTitle(factory.name).setMessage(factory.details())
+                .setNegativeButton("Back", (cancel, button) -> chooseFactoryKit(assign))
+                .setNeutralButton("Audition", null)
+                .setPositiveButton(assign ? "Assign" : "Load kit", (confirm, button) -> useFactoryKit(factory, assign)).show();
+            owner.attachKitAudition(detail, factory.snapshot());
         }).setNegativeButton("Cancel", null).show();
     }
 
     private void useFactoryKit(FactoryKits.Kit factory, boolean assign) {
         ProjectLibrary.Kit kit = factory.snapshot();
+        if (!owner.bankMode().accepts(kit.sound)) return;
         try {
             if (assign) {
                 int index = library.index(library.selected);
@@ -187,14 +210,17 @@ final class SongDesk {
         if (active() || busy) return;
         int index = library.index(library.selected);
         if (assign && index < 0) { owner.toast("Save or load a pattern first"); return; }
-        if (!assign && library.kits.isEmpty()) { owner.toast("Save a kit first"); return; }
+        ArrayList<ProjectLibrary.Kit> compatible = new ArrayList<>();
+        for (ProjectLibrary.Kit kit : library.kits)
+            if (owner.bankMode().accepts(kit.sound)) compatible.add(kit);
+        if (!assign && compatible.isEmpty()) { owner.toast("No saved kits for " + owner.bankMode().label); return; }
         int offset = assign ? 2 : 0;
-        String[] names = new String[library.kits.size() + offset];
+        String[] names = new String[compatible.size() + offset];
         if (assign) {
             names[0] = "Current sound edits";
             names[1] = "Factory kits";
         }
-        for (int i = 0; i < library.kits.size(); ++i) names[i + offset] = library.kits.get(i).name;
+        for (int i = 0; i < compatible.size(); ++i) names[i + offset] = compatible.get(i).name;
         owner.dialog().setTitle(assign ? "Assign kit to " + library.label(index) : "Load kit")
             .setItems(names, (dialog, which) -> {
                 if (assign && which == 1) { chooseFactoryKit(true); return; }
@@ -202,13 +228,44 @@ final class SongDesk {
                     boolean edited = assign && which == 0;
                     ProjectLibrary.Entry selected = assign ? library.patterns.get(index) : null;
                     ProjectLibrary.Kit kit = edited ? captureKit(selected.name + " kit", true)
-                        : library.kits.get(which - offset);
-                    if (assign)
-                        library.patterns.set(index, new ProjectLibrary.Entry(selected.id, selected.name, selected.pattern, kit.id));
-                    if (!edited) owner.loadKit(kit);
+                        : compatible.get(which - offset);
+                    if (!edited) {
+                        showKitDetail(kit, assign, () -> chooseSavedKit(assign));
+                        return;
+                    }
+                    library.patterns.set(index, new ProjectLibrary.Entry(selected.id, selected.name, selected.pattern, kit.id));
                     save();
                 } catch (IOException failure) { owner.toast(failure.getMessage()); }
             }).setNegativeButton("Cancel", null).show();
+    }
+
+    void auditionKit() {
+        if (active() || busy) return;
+        int index = library.index(library.selected);
+        ProjectLibrary.Kit kit = index < 0 ? null : library.kit(library.patterns.get(index).kit);
+        if (kit != null && owner.bankMode().accepts(kit.sound)) showKitDetail(kit, false, null);
+        else owner.dialog().setTitle("Audition a kit")
+            .setItems(new String[]{"Factory kits", "Saved kits"}, (d, choice) -> {
+                if (choice == 0) chooseFactoryKit(false);
+                else chooseSavedKit(false);
+            }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void showKitDetail(ProjectLibrary.Kit kit, boolean assign, Runnable back) {
+        int index = library.index(library.selected);
+        DeckDialog prompt = owner.dialog().setTitle(kit.name)
+            .setMessage("Audition the kit with a short phrase.")
+            .setNeutralButton("Audition", null)
+            .setNegativeButton(back == null ? "Close" : "Back", back == null ? null : (d, button) -> back.run())
+            .setPositiveButton(assign ? "Assign" : "Load kit", (d, button) -> {
+                if (assign && index >= 0 && index < library.patterns.size()) {
+                    ProjectLibrary.Entry entry = library.patterns.get(index);
+                    library.patterns.set(index, new ProjectLibrary.Entry(entry.id, entry.name, entry.pattern, kit.id));
+                }
+                owner.loadKit(kit);
+                save();
+            }).show();
+        owner.attachKitAudition(prompt, kit);
     }
 
     boolean active() { return token != 0; }
@@ -217,13 +274,52 @@ final class SongDesk {
 
     void selectView(int value) {
         if (value == view || active() && value != SONG) return;
+        if (startingSong && value != SONG) stop();
         view = value;
         owner.invalidateControls();
     }
 
-    void moveView(int direction) { selectView(Math.max(PATTERNS, Math.min(FILES, view + direction))); }
+    void moveView(int direction) {
+        selectView(Math.max(PATTERNS, Math.min(KITS, view + direction)));
+    }
 
     boolean ended() { return ended; }
+    boolean startingSong() { return startingSong; }
+    boolean busy() { return busy; }
+
+    void play() {
+        if (active() && ended) {
+            rewind();
+            owner.audio.playing = true;
+            owner.invalidateControls();
+        } else if (!active() || !owner.audio.playing) togglePlay();
+    }
+
+    void pause() {
+        if (active() && owner.audio.playing) togglePlay();
+    }
+
+    void rewind() {
+        if (!active()) {
+            moveCursor(0);
+            return;
+        }
+        owner.audio.rewindSong();
+        rewindingSong = true;
+        row = queued = -1;
+        ended = false;
+        moveCursor(0);
+        owner.resetSongReadout();
+    }
+
+    void stop() {
+        if (startingSong) {
+            songLaunch++;
+            startingSong = false;
+        }
+        if (active()) exit();
+        moveCursor(0);
+    }
     int activeRow() { return row; }
     int queuedRow() { return queued; }
 
@@ -240,6 +336,8 @@ final class SongDesk {
         int nextRow = ((int) display & 255) - 1;
         int nextQueue = (((int) display >>> 8) & 255) - 1;
         boolean finished = (display & (1 << 16)) != 0;
+        if (rewindingSong && (finished || nextRow > 0 || nextQueue >= 0)) return;
+        rewindingSong = false;
         if (nextRow == row && nextQueue == queued && finished == ended) return;
         row = nextRow;
         queued = nextQueue;
@@ -251,7 +349,11 @@ final class SongDesk {
 
     void togglePlay() {
         if (busy) return;
-        if (active() && !ended) {
+        if (active() && ended) {
+            play();
+            return;
+        }
+        if (active()) {
             owner.audio.playing = !owner.audio.playing;
             if (!owner.audio.playing) owner.audio.midi.silence();
             owner.invalidateControls();
@@ -259,6 +361,7 @@ final class SongDesk {
         }
         if (library.song.isEmpty()) { owner.toast("Add a row in Project → Song"); return; }
         owner.cancelWorkingLoad();
+        int launch = ++songLaunch;
         ArrayList<String> ids = new ArrayList<>();
         ArrayList<Pattern> bank = new ArrayList<>();
         ArrayList<ProjectLibrary.Kit> kits = new ArrayList<>();
@@ -277,7 +380,13 @@ final class SongDesk {
                 Pattern p = new Pattern(saved.pattern);
                 ProjectLibrary.Kit kit = library.kit(saved.kit);
                 if (kit == null) p.useKit(owner.pattern);
-                else p.copyKit(kit.sound);
+                else {
+                    if (!owner.bankMode().accepts(kit.sound)) {
+                        owner.toast("Kit " + kit.name + " uses engines outside " + owner.bankMode().label);
+                        return;
+                    }
+                    p.copyKit(kit.sound);
+                }
                 p.setTempo(projectTempo);
                 found = ids.size();
                 ids.add(entry.pattern);
@@ -312,7 +421,7 @@ final class SongDesk {
             playPreparedSong(prepared, nextToken, visuals, projectTempo);
             return;
         }
-        busy = true;
+        busy = startingSong = true;
         owner.audio.playing = false;
         owner.audio.midi.silence();
         owner.invalidateControls();
@@ -355,8 +464,10 @@ final class SongDesk {
             if (prepared == 0) for (long handle : handles) TrkrAudio.discardSample(handle);
             ui.post(() -> {
                 busy = false;
-                if (owner.isDestroyed() || !owner.isVisible()) {
+                startingSong = false;
+                if (launch != songLaunch || owner.isDestroyed() || !owner.isVisible()) {
                     TrkrAudio.releaseSong(prepared);
+                    owner.invalidateControls();
                     return;
                 }
                 playPreparedSong(prepared, nextToken, visuals, projectTempo);
@@ -367,7 +478,8 @@ final class SongDesk {
 
     private void playPreparedSong(long prepared, int nextToken, Pattern[] visuals, int tempo) {
         if (prepared == 0) { owner.toast("Song could not be prepared"); return; }
-        owner.audio.startSong(prepared);
+        owner.audio.startSong(prepared, library.loop);
+        rewindingSong = false;
         token = nextToken;
         songBaseBpm = tempo;
         view = SONG;
@@ -395,6 +507,7 @@ final class SongDesk {
     void exit() {
         if (!active()) return;
         token = 0;
+        rewindingSong = false;
         playingRows = null;
         row = queued = -1;
         ended = false;
@@ -779,6 +892,15 @@ final class SongDesk {
         owner.audio.changePatternWarps(patternWarpOffsets(owner.pattern, true), owner.pattern.warpBypass);
     }
 
+    boolean auditioningWarp() { return patternDraft; }
+
+    void toggleWarpAudition() {
+        if (active() || busy) return;
+        patternDraft = !patternDraft;
+        refreshPatternWarp();
+        owner.invalidateControls();
+    }
+
     void endWarpAudition() {
         patternDraft = false;
     }
@@ -915,7 +1037,7 @@ final class SongDesk {
             choice.setOnClickListener(button -> {
                 if (!active() && !busy) {
                     library.warpDraft.setCycle(value);
-                    save();
+                    saveWarpDraft();
                 }
                 prompt.dismiss();
             });
@@ -939,7 +1061,7 @@ final class SongDesk {
     void updateWarpField(SongWarps draft, int pass, int field, int value) {
         if (active() || busy || library.warpDraft != draft) return;
         draft.set(pass, field, value);
-        save();
+        saveWarpDraft();
     }
 
     private static String[] numbers(int max, String unit) {
@@ -970,9 +1092,11 @@ final class SongDesk {
     }
 
     void toggleLoop() {
-        if (active() || busy) return;
+        if (library.song.isEmpty()) return;
         library.loop = !library.loop;
+        if (active()) owner.audio.setSongLoop(library.loop);
         save();
+        owner.invalidateControls();
     }
 
     private void generate(boolean euclidean) {
@@ -1498,7 +1622,7 @@ final class SongDesk {
 
     private String[] sampleSources() {
         String[] sources = new String[Pattern.GROUPS];
-        for (int g = 0; g < sources.length; ++g) sources[g] = store.getString("wav." + g, "");
+        for (int g = 0; g < sources.length; ++g) sources[g] = owner.sampleUri(g);
         return sources;
     }
 
@@ -1759,9 +1883,9 @@ final class SongDesk {
                         }
                         if (kit != null)
                             owner.restoreProject(pattern, java.util.Arrays.copyOf(installed, Pattern.GROUPS),
-                                archive.manifest.optInt("fileSlices", 0), STORAGE, state);
+                                archive.manifest.optInt("fileSlices", 0), state);
                         else {
-                            store.edit().putString(STORAGE, state).apply();
+                            writeLibrary(store.edit(), state).apply();
                             owner.invalidateControls();
                         }
                         if (draft != null) owner.toast("Song loaded");

@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Screens and controls · s3g TRKR manual</title>
-    <meta name="description" content="AYN Thor control diagram, display guide and buffered chop controls for s3g TRKR.">
+    <meta name="description" content="AYN Thor control diagram, display guide and controller shortcuts for s3g TRKR.">
     <link rel="stylesheet" href="assets/styles.css">
     <script src="assets/lightbox.js" defer></script>
   </head>
@@ -26,7 +26,8 @@
     <div class="page-shell">
       <main class="content" id="content">
         <h1>Screens and controls</h1>
-        <p class="lead">Follow the running paths on the upper display and edit the selected head, cell or sound on the lower panel.</p>
+        <p class="lead">Draw and follow paths on the upper display. The lower panel selects heads and pages and keeps cell editing within reach.</p>
+        <p>Double-tap a sound parameter box to restore its default, including fields with a choice list. The same gesture centers mixer pan, clears a send or restores a level. Drag to adjust continuously. On the lock page, double-tap clears that cell’s lock for the selected parameter.</p>
         <h2 id="thor-controls">Thor controls</h2>
         <figure class="diagram">
           <a class="figure-link" href="assets/diagrams/thor-controls.svg">
@@ -47,7 +48,7 @@
         <tr>
         <td>1</td>
         <td>Upper screen</td>
-        <td>Select a plane, draw a path, or work in Slice Edit, XY FX or Meters.</td>
+        <td>Select a plane, draw a path, or open the Sound Browser, sound editor, Slice Edit, or meters.</td>
         </tr>
         <tr>
         <td>2</td>
@@ -57,27 +58,27 @@
         <tr>
         <td>3</td>
         <td>Left stick</td>
-        <td>On a table, edit the selected value. Press to toggle the hit or rest.</td>
+        <td>On a table, edit the selected value. Press to toggle a hit or rest, or to clear a Microtime cell.</td>
         </tr>
         <tr>
         <td>4</td>
         <td>D-pad</td>
-        <td>Select a cell or move focus between fields, depending on the page.</td>
+        <td>Select a cell or move focus between fields. On LANES, SCENES, PATTERNS, KITS, FILES, SETUP or the bank’s sound or MIDI CC page, hold Select and press a direction to focus the lower panel. Use the D-pad to navigate and Select to act. Press Android Back or hold Select and press L1 to return D-pad focus to the Grid.</td>
         </tr>
         <tr>
         <td>5</td>
         <td>Select</td>
-        <td>Cycle planes on the grid. Hold with A/B/X/Y to choose a plane. On EDIT and MIX, activate the focused control or enter value adjustment.</td>
+        <td>Cycle planes on the grid. Hold with A/B/X/Y to choose a plane. On SOUND → EDIT and MIX, activate the focused control or enter value adjustment.</td>
         </tr>
         <tr>
         <td>6</td>
         <td>A, B, X, Y</td>
-        <td>Select a head group. In pickers and the Slice Editor these buttons follow their on-screen tasks.</td>
+        <td>Select the corresponding lane while staying on the current page. In SOUND → EDIT, use the four buttons to move between the lanes’ Amp ADSR, Filter ADSR or engine controls. Use the visible Back button or Android Back to close an editor.</td>
         </tr>
         <tr>
         <td>7</td>
         <td>Right stick</td>
-        <td>On HEAD, step through the selected path. On Pitch, up and down skip rests. Press to cycle the grid size.</td>
+        <td>On LANES, step through the selected path. On Pitch, up and down skip rests. Press to cycle the grid size.</td>
         </tr>
         <tr>
         <td>8</td>
@@ -87,12 +88,12 @@
         <tr>
         <td>9</td>
         <td>L1 / L2</td>
-        <td>Mark cue 1 / trigger playback.</td>
+        <td><strong>L1</strong> moves to the previous sound or mixer strip, or nudges a slice marker left. <strong>L2</strong> goes to the previous engine parameter page while editing.</td>
         </tr>
         <tr>
         <td>10</td>
         <td>R1 / R2</td>
-        <td>Mark cue 2 / trigger playback.</td>
+        <td><strong>R1</strong> moves to the next sound or mixer strip, or nudges a slice marker right. <strong>R2</strong> goes to the next engine parameter page while editing.</td>
         </tr>
         </tbody>
         </table></div>
@@ -105,15 +106,22 @@
           <figcaption>Upper screen. The active Rhythm plane shows the recorded paths and the grid cursors.</figcaption>
         </figure>
         <figure class="screen">
-          <a class="figure-link" href="images/table.webp">
-            <img src="images/table.webp" width="1240" height="1080" alt="TABLE shows the Cell Value, Randomize, Euclid and Pitch Fill controls with Density, Bias and Pulses." loading="lazy" decoding="async">
+          <a class="figure-link" href="images/reference/table-sheet.webp">
+            <img src="images/reference/table-sheet.webp" width="1240" height="1080" alt="The lower TABLE page with Offset, Size, Reset Cell, Region and Restore Saved." loading="lazy" decoding="async">
           </a>
-          <figcaption>Lower screen. Adjust Density, Bias and Pulses next to the fill actions.</figcaption>
+          <figcaption>Lower screen. TABLE holds the grid size and editing controls for the selected sheet.</figcaption>
         </figure>
         </div>
 
-        <p>Tap a plane name in the top row. The grid draws A, B, X and Y in red, yellow, blue and green. Shared cells split their color between heads. The footer shows the grid size, tempo and beat, with <strong>LOCKS</strong> and, while editing locks, <strong>CLEAR CELL</strong>. <strong>GRID</strong> brings you back from views such as XY FX and Meters.</p>
+        <p>Tap a plane name in the top row. The grid draws A, B, X and Y in red, yellow, blue and green. Shared cells split their color between heads. The footer shows tempo and beat. Change the grid size in TABLE. Open the upper Tempo panel with BPM on the bank’s mode tab. Use <strong>LOCKS</strong> to open the lock editor and <strong>CLEAR CELL</strong> to clear the selected cell’s locks. <strong>GRID</strong> brings you back from views such as Meters.</p>
         <h2 id="lower-panel">Lower panel</h2>
+        <figure class="screen">
+          <a class="figure-link" href="images/reference/console-sound.webp">
+            <img src="images/reference/console-sound.webp" width="1240" height="1080" alt="Lower Perc console with four lane cards, the Sound, Mix, Sends, FX and BPM tabs, and the Sound actions." loading="lazy" decoding="async">
+          </a>
+          <figcaption>The PERC bank’s Sound page.</figcaption>
+        </figure>
+        <p>The four lane cards show each lane’s path through the selected grid plane. The white marker follows its current visit during playback. Tap the trace to select a lane. Tap the transport below it to pause or resume that lane.</p>
         <div class="table-scroll"><table>
         <thead>
         <tr>
@@ -122,46 +130,30 @@
         </tr>
         </thead>
         <tbody>
-        <tr>
-        <td>HEAD</td>
-        <td>Path, rate, timing and Collision sound for the selected head.</td>
-        </tr>
-        <tr>
-        <td>TABLE</td>
-        <td>Cell values, fills, Cell FX, and editing tools.</td>
-        </tr>
-        <tr>
-        <td>ENGINE</td>
-        <td>Sound browser, playback mode, sample loading and MIDI output.</td>
-        </tr>
-        <tr>
-        <td>EDIT</td>
-        <td>Amp and filter envelopes, engine parameters and MIDI Learn.</td>
-        </tr>
-        <tr>
-        <td>MIX</td>
-        <td>XY FX, levels, sends, effects, meters and audio output.</td>
-        </tr>
-        <tr>
-        <td>TIMING</td>
-        <td>Tempo, pattern and song warps, and the Warp Library.</td>
-        </tr>
-        <tr>
-        <td>PROJECT</td>
-        <td>Patterns, kits, song rows, file transfers and archives.</td>
-        </tr>
+        <tr><td>LANES</td><td>Choose Cross or Bounce, audition the selected lane, open Collision, or copy paths, sounds and banks with Clipboard.</td></tr>
+        <tr><td>TABLE</td><td>Set grid size and edit cell values, hits, rests or Cell FX. Open Region to copy or cut cells, or use Restore Saved to recall the last saved tables.</td></tr>
+        <tr><td>FILL</td><td>Choose how a drawn path is populated. Apply and Variation reuse the existing path.</td></tr>
+        <tr><td>SCENES</td><td>Save, update and recall scenes. Open Patterns, Kits and Chains from this page.</td></tr>
+        <tr><td>SETUP</td><td>MIDI I/O, MIDI Learn, audio output, recording, Files and USB MIDI. Open <strong>FILES</strong> for projects, packs, tables, sharing and the TRKR folder. Tap <strong>RECORD</strong> to open capture and resampling, then tap <strong>BACK</strong> in the same spot to return.</td></tr>
+        <tr><td>PERC / SAMPLE / SYNTH</td><td>Sound, Mix, Sends, FX and BPM. Choose a lane from the four cards.</td></tr>
+        <tr><td>MIDI CC</td><td>Set the bank’s CC resolution, glide, lane assignments and destination. MIDI Monitor shows the most recent output value.</td></tr>
+        <tr><td>BANK</td><td>Select and configure banks A–H or open Mix All.</td></tr>
         </tbody>
         </table></div>
-        <p><strong>PLAY</strong> and <strong>PAUSE</strong> share the leftmost footer button. <strong>AUDITION</strong> is
-        always next to it when available. On <strong>HEAD</strong> it triggers the selected head
-        at its playhead position. In <strong>ENGINE</strong> and <strong>EDIT</strong> it previews the selected
-        sound, and in lock editing it previews the selected cell. The right-hand
-        buttons follow the page you are working in.</p>
+        <p>The second row chooses <strong>GRID</strong>, <strong>GEOMETRY</strong>, <strong>WARPS</strong>, or <strong>METERS</strong> on the upper screen. It keeps the lower page and selected lane. On Grid, tap <strong>MICROTIME</strong> to draw separate timing paths for each lane. Hold a Microtime cell to edit its offset.</p>
+        <h2 id="banks">Banks and transport</h2>
+        <figure class="screen">
+          <a class="figure-link" href="images/reference/console-bank.webp">
+            <img src="images/reference/console-bank.webp" width="1240" height="1080" alt="Lower Bank picker with banks A to H, the MIDI CC, Perc, Synth and Sample mode choices, and Mix All." loading="lazy" decoding="async">
+          </a>
+          <figcaption>Choose a bank, then select its instrument mode.</figcaption>
+        </figure>
+        <p>Tap <strong>BANK</strong> to choose A–H and set the bank mode. Press <strong>L2 / R2</strong> to step between banks, or hold to skip unused banks. The other banks keep their transport positions. On <strong>LANES</strong>, use <strong>PAUSE BANK</strong> or <strong>RESUME BANK</strong> to pause or resume the selected bank. <strong>REWIND BANK</strong> resets its lane positions.</p>
+        <p><strong>BANK → MIX ALL</strong> opens the eight bank faders on the upper display. Each meter follows its own bank after the level fader. MUTE fades that bank while its sequencer continues. Use the D-pad to focus a bank’s fader or mute. Press Select to adjust its level or toggle its mute. Press Back to finish an adjustment, then Back again to return to the bank picker. The mode tab’s <strong>MIX</strong> page has the four lane strips and shared returns for that bank.</p>
+        <p><strong>PERC</strong> offers FM Lite, Reson Lite, WT Lite and Noise Lite. <strong>SAMPLE</strong> offers the WAV playback engines. <strong>SYNTH</strong> offers the full FM, Reson and WT engines, Noise Full and Lowform. The browser, Collision editor and kit lists follow the selected bank’s mode. Changing modes replaces any incompatible active engines while preserving the grid and paths.</p>
+        <p><strong>PLAY</strong> and <strong>PAUSE</strong> share the leftmost footer button. <strong>REWIND ALL</strong> restarts all banks. <strong>UNDO</strong> and <strong>REDO</strong> work on table edits. Use <strong>TABLE → REGION</strong> to select, copy and paste cells.</p>
+        <p>The Sound Browser, base sound editor, Collision editor, and mixer use the width of the upper display. Use <strong>Back</strong> in the editor header, or <strong>Cancel</strong> to discard a Collision draft. Trig locks open below the grid so the selected cell stays visible. <strong>AUDITION</strong> in the lock editor previews that cell. <strong>PLAY / PAUSE</strong> controls transport from either editor.</p>
         <p>In <strong>EDIT</strong> and <strong>MIX</strong>, move focus with the D-pad and press <strong>Select</strong> to adjust a field. Left and right move one step. Up and down move ten steps for numeric fields. Press <strong>Select</strong> again to resume navigation. Tap a field with a down arrow to choose from its menu.</p>
-        <h2 id="sequence-cues">Buffered chops</h2>
-        <p>Tap <strong>L1</strong> or <strong>R1</strong> just after the sound you want to catch. Tap <strong>L2</strong> or <strong>R2</strong> to trigger playback. By default, cue 1 repeats a sixteenth note at full speed and cue 2 repeats an eighth note at half speed.</p>
-        <p>Set each cue’s length, repeats, speed, re-entry and pre-roll in <a href="effects.html#cues">MIX → EFFECTS → CUES</a>. <strong>PRE-ROLL</strong> places the loop start before the mark press. With <strong>HOLD</strong>, tap the same trigger again to stop the chop. A numbered cue ends after its selected count. Chops keep playing as you navigate. <strong>RUNNING</strong> brings you back to the current position. <strong>RESUME</strong> continues the sequence from the point where the chop starts.</p>
-        <p>Settings survive an app restart. Captured audio survives pattern and song row changes and is cleared when the audio stream reopens. The shoulder buttons have their own functions while <a href="sequence.html#table-tools">Table Tools</a>, the sound browser or <a href="sound.html#slice-editor">Slice Edit</a> is open.</p>
         <nav class="chapter-nav" aria-label="Adjacent chapters">
           <a href="index.html" rel="prev">← Start</a>
           <a href="sequence.html" rel="next">Sequencing →</a>
@@ -169,7 +161,7 @@
       </main>
       <nav class="toc" aria-label="On this page">
         <h2>On this page</h2>
-        <ul><li><a href="#thor-controls">Thor controls</a></li><li><a href="#upper-display">Upper display</a></li><li><a href="#lower-panel">Lower panel</a></li><li><a href="#sequence-cues">Buffered chops</a></li></ul>
+        <ul><li><a href="#thor-controls">Thor controls</a></li><li><a href="#upper-display">Upper display</a></li><li><a href="#lower-panel">Lower panel</a></li><li><a href="#banks">Banks and transport</a></li></ul>
       </nav>
     </div>
     <dialog class="lightbox" aria-label="Enlarged manual figure">

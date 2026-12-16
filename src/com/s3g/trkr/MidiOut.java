@@ -4,22 +4,25 @@ import android.media.midi.MidiDevice;
 import android.media.midi.MidiInputPort;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 
 final class MidiOut {
-    private static final int SIZE = 256;
+    private static final int SIZE = 1024;
     private static final long GATE_NS = 35_000_000;
     private static final Connection DISCONNECT = new Connection(null, null, "NO PORT");
     private final long[] times = new long[SIZE];
     private final int[] notes = new int[SIZE], strengths = new int[SIZE];
-    private final int[] revisions = new int[SIZE];
+    private final int[] revisions = new int[SIZE], banks = new int[SIZE], epochs = new int[SIZE];
+    private final AtomicIntegerArray bankEpoch = new AtomicIntegerArray(TrkrAudio.BANK_COUNT);
     private final AtomicReference<Connection> pending = new AtomicReference<>();
     private final Thread thread;
     private volatile int head, tail, revision;
     private volatile boolean closed, connected;
     volatile String name = "NO PORT";
     volatile int dropped;
+    volatile int lastCc = -1;
 
     MidiOut() {
         thread = new Thread(this::run, "trkr-midi");
@@ -40,13 +43,15 @@ final class MidiOut {
         LockSupport.unpark(thread);
     }
 
-    void submit(long when, int channel, int note, int velocity) {
+    void submit(int bank, long when, int channel, int note, int velocity) {
         if (!connected || closed) return;
         int at = head;
         int next = (at + 1) % SIZE;
         if (next == tail) { ++dropped; return; }
         times[at] = when;
         revisions[at] = revision;
+        epochs[at] = bankEpoch.get(bank);
+        banks[at] = bank;
         notes[at] = channel * 128 + note;
         strengths[at] = velocity;
         head = next;
@@ -58,6 +63,11 @@ final class MidiOut {
         LockSupport.unpark(thread);
     }
 
+    void silenceBank(int bank) {
+        bankEpoch.incrementAndGet(bank);
+        LockSupport.unpark(thread);
+    }
+
     void close() {
         closed = true;
         LockSupport.unpark(thread);
@@ -65,6 +75,7 @@ final class MidiOut {
 
     private void run() {
         long[] off = new long[16 * 128];
+        int[] offBank = new int[off.length], offEpoch = new int[off.length];
         byte[] bytes = new byte[3];
         Connection active = null;
         int currentRevision = revision;
@@ -80,6 +91,7 @@ final class MidiOut {
                         next = null;
                         name = active == null ? "NO PORT" : active.name;
                         connected = active != null;
+                        lastCc = -1;
                     }
                     if (epoch != currentRevision) {
                         quiet(active, off, bytes);
@@ -89,14 +101,15 @@ final class MidiOut {
                     long wake = Long.MAX_VALUE;
                     for (int note = 0; note < off.length; ++note) {
                         if (off[note] == 0) continue;
-                        if (off[note] <= now) {
+                        if (off[note] <= now || offEpoch[note] != bankEpoch.get(offBank[note])) {
                             send(active, bytes, note, 0);
                             off[note] = 0;
                         } else wake = Math.min(wake, off[note]);
                     }
                     while (tail != head) {
                         int at = tail;
-                        if (active == null || revisions[at] != currentRevision) {
+                        int bank = banks[at], bankVersion = epochs[at];
+                        if (active == null || revisions[at] != currentRevision || bankVersion != bankEpoch.get(bank)) {
                             tail = (at + 1) % SIZE;
                             continue;
                         }
@@ -104,13 +117,23 @@ final class MidiOut {
                             wake = Math.min(wake, times[at]);
                             break;
                         }
-                        int note = notes[at];
-                        int velocity = strengths[at];
+                        int address = notes[at];
+                        int value = strengths[at];
                         tail = (at + 1) % SIZE;
-                        if (off[note] != 0) send(active, bytes, note, 0);
-                        send(active, bytes, note, velocity);
-                        off[note] = now + GATE_NS;
-                        wake = Math.min(wake, off[note]);
+                        if (address >= off.length) {
+                            bytes[0] = (byte) (0xb0 | (address / 128 - 16));
+                            bytes[1] = (byte) (address % 128);
+                            bytes[2] = (byte) value;
+                            active.port.send(bytes, 0, 3);
+                            lastCc = ((address - off.length) << 7) | value;
+                        } else {
+                            if (off[address] != 0) send(active, bytes, address, 0);
+                            send(active, bytes, address, value);
+                            offBank[address] = bank;
+                            offEpoch[address] = bankVersion;
+                            off[address] = now + GATE_NS;
+                            wake = Math.min(wake, off[address]);
+                        }
                     }
                     if (wake == Long.MAX_VALUE) LockSupport.park();
                     else LockSupport.parkNanos(Math.max(1, wake - System.nanoTime()));

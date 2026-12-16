@@ -7,7 +7,7 @@ final class LowformPatch {
     static final int MODEL = 15, FIRST = SamplePatch.FIRST + SamplePatch.COUNT, COUNT = 32;
     static final int BODY = FIRST, FOUNDATION = FIRST + 6, BODY_LEVEL = FIRST + 7;
     static final int TEXTURE = FIRST + 14, TEXTURE_LEVEL = FIRST + 15, FILTER = FIRST + 19;
-    static final int FILTER_ENV = FIRST + 24, PUNCH = FIRST + 26;
+    static final int FILTER_CUTOFF = FIRST + 20, FILTER_ENV = FIRST + 24, FILTER_DECAY = FIRST + 25, PUNCH = FIRST + 26;
     static final String[] BODIES = {"PRESS", "SWARM", "ACID", "RAVE", "THROAT", "SYNC"};
 
     static final TonePages PAGES = new TonePages(FIRST,

@@ -6,6 +6,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.Window;
+import android.view.WindowManager;
 
 /** Edits an independent Collision patch in the same panel layout as EDIT. */
 final class CollisionEditor extends PanelView {
@@ -14,13 +15,15 @@ final class CollisionEditor extends PanelView {
     private static final String[] PLAYBACK_NAMES = {"NOTE", "SPEED", "ONE SHOT"};
     private static final int TAB_TOP = 82, TAB_BOTTOM = 144;
     private static final int PAGE_Y = 164, PAGE_HEIGHT = 58, PAGE_ARROW = 58;
-    private static final int FIELD_HEIGHT = 78, TRACK_INSET = 9;
-    private static final String[] AMP_LABELS = {"Attack", "Decay", "Sustain", "Release", "Gate", "Tune"};
-    private static final String[] FILTER_LABELS = {"Attack", "Decay", "Sustain", "Release", "Cutoff", "Resonance", "Peak Cutoff", "Env amount"};
+    private static final int FIELD_HEIGHT = 78, FIELD_GAP = 8, TRACK_INSET = 13;
+    private static final String[] AMP_LABELS = {"Attack", "Attack Curve", "Decay", "Sustain", "Release", "Gate", "Tune"};
+    private static final String[] FILTER_LABELS = {"Attack", "Attack Curve", "Decay", "Sustain", "Release", "Cutoff", "Resonance", "Peak Cutoff", "Env amount"};
 
     private final TrkrActivity owner;
-    private final int head;
+    private int head, visitedLanes, editedLanes;
     private final Pattern original, draft;
+    private final int[] models, synths;
+    private final String[] modelLabels, synthLabels;
     private final Dialog dialog;
     private final int[] setup = new int[7];
     private final int[] envelope = new int[FILTER_TRACE_FIELDS.length];
@@ -37,9 +40,15 @@ final class CollisionEditor extends PanelView {
         super(owner);
         useDeckTypography();
         this.owner = owner;
-        this.head = head;
         original = owner.pattern;
         draft = new Pattern(original);
+        TrkrBanks.Mode mode = owner.bankMode();
+        models = java.util.stream.IntStream.range(0, Pattern.MODELS.length)
+            .filter(model -> mode.offers(SoundPresets.engine(model, mode.defaultSynth()))).toArray();
+        synths = java.util.stream.IntStream.range(0, VoicePatch.SYNTH_NAMES.length)
+            .filter(synth -> mode.offers(SoundPresets.engine(0, synth))).toArray();
+        modelLabels = java.util.Arrays.stream(models).mapToObj(model -> Pattern.MODELS[model]).toArray(String[]::new);
+        synthLabels = java.util.Arrays.stream(synths).mapToObj(synth -> VoicePatch.SYNTH_NAMES[synth]).toArray(String[]::new);
         dialog = new Dialog(owner) {
             @Override public boolean dispatchKeyEvent(KeyEvent event) {
                 return key(event) || super.dispatchKeyEvent(event);
@@ -51,23 +60,33 @@ final class CollisionEditor extends PanelView {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setContentView(this);
         dialog.getWindow().setBackgroundDrawable(new ColorDrawable(BACK));
-        dialog.getWindow().setDimAmount(.58f);
         TrkrActivity.immersive(dialog.getWindow());
         dialog.setOnDismissListener(window -> owner.collisionEditorClosed(this));
+        showLane(head);
+    }
+
+    private void showLane(int lane) {
+        head = lane;
+        owner.selectHead(lane);
+        if ((visitedLanes & (1 << lane)) == 0) {
+            owner.bankMode().fitCollision(draft, lane);
+            visitedLanes |= 1 << lane;
+        }
         setContentDescription("Collision sound for head " + Pattern.PADS[head]);
         for (int other = 0, i = 0; other < Pattern.GROUPS; ++other)
             if (other != head) setup[i++] = WEIGHT_BASE + other;
         setup[3] = EMPTY;
         setup[4] = MODEL;
+        adjusting = false;
+        pointer = -1;
         updateFields();
+        invalidate();
     }
 
     void show() {
         dialog.show();
-        int availableWidth = owner.getWindow().getDecorView().getWidth();
-        int availableHeight = owner.getWindow().getDecorView().getHeight();
-        int height = Math.min(Math.round(availableHeight * .91f), Math.round(availableWidth * .91f * HEIGHT / WIDTH));
-        dialog.getWindow().setLayout(Math.round(height * (float) WIDTH / HEIGHT), height);
+        dialog.getWindow().setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+        TrkrActivity.immersive(dialog.getWindow());
     }
 
     void dismiss() { dialog.dismiss(); }
@@ -98,12 +117,9 @@ final class CollisionEditor extends PanelView {
     }
 
     @Override protected void onDraw(Canvas c) {
-        beginPanel(c, WIDTH);
-        box(c, 1, 1, WIDTH - 2, HEIGHT - 2, LINE, 1);
-        fill(c, DECK_LEFT, 36, 4, 24, COLORS[head]);
-        text(c, "COLLISION", DECK_LEFT + 12, 57, 26, TEXT);
-        centered(c, Pattern.PADS[head], DECK_RIGHT - 58, 57, 58, 22, COLORS[head]);
-        fill(c, DECK_LEFT, TAB_BOTTOM - 1, DECK_WIDTH, 1, LINE);
+        beginPanel(c, WIDE_WIDTH);
+        drawPanelHeader(c, "COLLISION  ·  " + Pattern.PADS[head], "Cancel");
+        fill(c, DECK_LEFT, TAB_BOTTOM - 1, panelSpan(), 1, LINE);
         drawTab(c, "Matchups", MATCHUP);
         drawTab(c, "Amp ADSR", AMP);
         drawTab(c, "Filter ADSR", FILTER);
@@ -117,13 +133,12 @@ final class CollisionEditor extends PanelView {
         footer(c, FOOT_PLAY, playbackLabel(owner.audio.playing), false);
         footer(c, FOOT_AUDITION, "Audition", false);
         if (tab != MATCHUP) footer(c, FOOT_LEFT, "Reset", false);
-        footer(c, FOOT_MIDDLE, "Cancel", false);
         footer(c, FOOT_RIGHT, "Apply", true);
         c.restore();
     }
 
     private void drawTab(Canvas c, String label, int index) {
-        deckTab(c, label, columnX(index, 4), DECK_WIDTH / 4, 120, TAB_BOTTOM, tab == index);
+        deckTab(c, label, panelColumnX(index, 4), panelSpan() / 4, 120, TAB_BOTTOM, tab == index);
     }
 
     private void drawFields(Canvas c) {
@@ -135,48 +150,54 @@ final class CollisionEditor extends PanelView {
             fittedText(c, title, DECK_LEFT, 189, 19, 269, COLORS[head]);
             if (tone() != null) {
                 int position = engineSelection.position(page), count = engineSelection.count();
-                int start = DECK_RIGHT - 294;
+                int start = panelRight() - 294;
                 if (position > 0) deckAction(c, "‹", start, PAGE_Y, PAGE_ARROW, PAGE_HEIGHT, false, TEXT);
                 centered(c, caps(engineSelection.name(page)) + "  " + (position + 1) + "/" + count,
                     start + PAGE_ARROW, 199, 294 - PAGE_ARROW * 2, 14, TEXT);
                 if (position + 1 < count)
-                    deckAction(c, "›", DECK_RIGHT - PAGE_ARROW, PAGE_Y, PAGE_ARROW, PAGE_HEIGHT, false, TEXT);
+                    deckAction(c, "›", panelRight() - PAGE_ARROW, PAGE_Y, PAGE_ARROW, PAGE_HEIGHT, false, TEXT);
             }
         }
         for (int i = 0; i < fields.length; ++i)
             if (fields[i] != EMPTY) drawField(c, i, label(i));
         int mapField = SamplePatch.regionSourceField(model());
         if (tab == ENGINE && mapField >= 0 && fields[0] == mapField) {
-            int map = read(mapField), x = columnX(fields.length % 4, 4), y = fieldY(fields.length);
+            int map = read(mapField), x = panelColumnX(fields.length % 4, 4), y = fieldY(fields.length);
             if (map == SamplePatch.MAP_WAV_CUES)
-                deckField(c, "Cue markers", Integer.toString(owner.embeddedCueCount(head)), x, y, columnWidth(4), 55, COLORS[head]);
+                deckField(c, "Cue markers", Integer.toString(owner.embeddedCueCount(head)), x, y, panelColumnWidth(columns()), 55, COLORS[head]);
             else if (map == SamplePatch.MAP_TRANSIENTS)
-                deckField(c, "Regions", owner.transientRegionCount(head, model(), engineValues), x, y, columnWidth(4), 55, COLORS[head]);
+                deckField(c, "Regions", owner.transientRegionCount(head, model(), engineValues), x, y, panelColumnWidth(columns()), 55, COLORS[head]);
         }
     }
 
     private void drawEnvelope(Canvas c) {
         boolean filter = tab == FILTER;
-        int count = filter ? FILTER_TRACE_FIELDS.length : 5;
-        for (int i = 0; i < count; ++i) {
-            int field = filter ? FILTER_TRACE_FIELDS[i] : i == 4 ? VoicePatch.GATE : VoicePatch.ATTACK + i;
+        int[] trace = filter ? FILTER_TRACE_FIELDS : AMP_TRACE_FIELDS;
+        for (int i = 0; i < trace.length; ++i) {
+            int field = trace[i];
             envelope[i] = read(field);
         }
-        float timeScale = 564f / (float) Math.sqrt(envelope[3] + envelope[4]);
+        float timeScale = (panelSpan() - 12f) / (float) Math.sqrt(Math.max(1, envelope[3] + envelope[4]));
         float range = filter ? logOctaves(Math.max(40, .43f * owner.audio.sampleRate())) : 1f;
         int bottom = 279, height = 94;
-        fill(c, DECK_LEFT, 152, DECK_WIDTH - 6, 140, DECK_PLOT_BG);
+        fill(c, DECK_LEFT, 152, panelSpan() - 6, 140, DECK_PLOT_BG);
         for (int i = 0; i <= 4; ++i)
-            fill(c, DECK_LEFT + 1, bottom - i * height / 4f, 565, 1, LINE);
+            fill(c, DECK_LEFT + 1, bottom - i * height / 4f, panelSpan() - 11, 1, LINE);
         fill(c, envelopeX(envelope[4], timeScale), bottom - height, 1, height, DIM);
         text(c, filter ? "FILTER CUTOFF" : "AMPLITUDE", DECK_LEFT + 8, 173, 13, DIM);
         drawAdsrTrace(c, envelope, timeScale, COLORS[head], false, filter, range, bottom, height);
         for (int i = 0; i < fields.length; ++i) drawField(c, i, (filter ? FILTER_LABELS : AMP_LABELS)[i]);
     }
 
+    private int columns() { return tab == FILTER ? 5 : 4; }
+
     private int fieldY(int index) {
-        return (tab == AMP || tab == FILTER ? 298 : 234) + (index / 4) * 82;
+        return (tab == AMP || tab == FILTER ? 298 : 234) + index / columns() * (fieldHeight() + FIELD_GAP);
     }
+
+    private int fieldHeight() { return tab == ENGINE ? 108 : FIELD_HEIGHT; }
+
+    private int trackY(int index) { return fieldY(index) + fieldHeight() - 16; }
 
     private float sliderPosition(int field, int value) {
         return field < 0 ? value / 100f : (float) VoicePatch.sliderPosition(field, value);
@@ -187,18 +208,17 @@ final class CollisionEditor extends PanelView {
         String[] options = choices(field);
         String display = field >= 0 ? VoicePatch.display(field, value)
             : options.length == 0 ? Integer.toString(value) : options[value];
-        int x = columnX(index % 4, 4), y = fieldY(index), width = columnWidth(4);
-        int accent = index == focus ? HIT : DIM;
-        if (index == focus) fill(c, x, y, width, FIELD_HEIGHT, PANEL);
-        deckField(c, label, caps(display), x, y, width, 55, TEXT);
-        if (index == focus) fill(c, x, y, width, 2, HIT);
-        if (index == focus && (adjusting || pointer >= 0 && dragIndex == focus))
-            fill(c, x, y, 3, FIELD_HEIGHT, HIT);
+        int x = panelColumnX(index % columns(), columns()), y = fieldY(index), width = panelColumnWidth(columns());
+        boolean focused = index == focus;
+        controlSurface(c, x, y, width, fieldHeight(), focused, adjusting || pointer >= 0 && dragIndex == focus);
+        fittedText(c, caps(label), x + TRACK_INSET, y + 20, 14, width - 2 * TRACK_INSET, DIM);
+        int baseline = y + fieldHeight() / 2 + 5;
+        fittedText(c, caps(display), x + TRACK_INSET, baseline, 20, width - 2 * TRACK_INSET - 16, TEXT);
         if (options.length != 0) {
-            text(c, "▾", x + width - 18, y + 63, 14, accent);
+            text(c, "▾", x + width - 24, baseline, 15, HIT);
         } else {
             float origin = field >= 0 && VoicePatch.min(field) < 0 ? sliderPosition(field, 0) : 0;
-            slider(c, x + TRACK_INSET, y + 62, width - 2 * TRACK_INSET, sliderPosition(field, value), origin, accent);
+            slider(c, x + TRACK_INSET, trackY(index), width - 2 * TRACK_INSET, sliderPosition(field, value), origin, HIT);
         }
     }
 
@@ -218,8 +238,8 @@ final class CollisionEditor extends PanelView {
 
     private String[] choices(int field) {
         switch (field) {
-            case MODEL: return Pattern.MODELS;
-            case SYNTH: return VoicePatch.SYNTH_NAMES;
+            case MODEL: return modelLabels;
+            case SYNTH: return synthLabels;
             case PLAYBACK: return PLAYBACK_NAMES;
             default: return field < 0 ? EMPTY_CHOICES : VoicePatch.choices(field);
         }
@@ -228,8 +248,8 @@ final class CollisionEditor extends PanelView {
 
     private int read(int field) {
         switch (field) {
-            case MODEL: return model();
-            case SYNTH: return synth();
+            case MODEL: return java.util.Arrays.binarySearch(models, model());
+            case SYNTH: return java.util.Arrays.binarySearch(synths, synth());
             case PLAYBACK: return draft.collisionMode(head);
             default:
                 if (field < 0) return draft.collisionWeight(head, field - WEIGHT_BASE);
@@ -240,10 +260,11 @@ final class CollisionEditor extends PanelView {
     }
 
     private void write(int field, int value) {
+        editedLanes |= 1 << head;
         if (field == MODEL || field == SYNTH) {
             int selected = Math.max(0, Math.min(choices(field).length - 1, value));
             if (selected != read(field)) {
-                draft.setCollisionEngine(head, field == MODEL ? selected : model(), field == SYNTH ? selected : synth());
+                draft.setCollisionEngine(head, field == MODEL ? models[selected] : model(), field == SYNTH ? synths[selected] : synth());
                 page = 0;
                 updateFields();
             }
@@ -264,18 +285,40 @@ final class CollisionEditor extends PanelView {
     }
 
     private int fieldAt(float x, float y) {
-        if (x < DECK_LEFT || x >= DECK_RIGHT) return -1;
-        int column = columnAt(x, 4);
+        if (x < DECK_LEFT || x >= panelRight()) return -1;
+        int column = panelColumnAt(x, columns());
+        if (x >= panelColumnX(column, columns()) + panelColumnWidth(columns())) return -1;
         for (int row = 0; row < 2; ++row) {
-            int index = row * 4 + column, top = fieldY(index);
-            if (index < fields.length && fields[index] != EMPTY && y >= top && y < top + FIELD_HEIGHT) return index;
+            int index = row * columns() + column, top = fieldY(index);
+            if (index < fields.length && fields[index] != EMPTY && y >= top && y < top + fieldHeight()) return index;
         }
         return -1;
     }
 
-    private int trackLeft(int index) { return columnX(index % 4, 4) + TRACK_INSET; }
+    private int trackLeft(int index) { return panelColumnX(index % columns(), columns()) + TRACK_INSET; }
 
+    private final BoxTouch taps = new BoxTouch(this);
     @Override public boolean onTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN && scale > 0) {
+            int index = fieldAt((event.getX() - x0) / scale, (event.getY() - y0) / scale);
+            if (index >= 0) {
+                int field = fields[index], lane = head, section = tab, voice = model();
+                if (field >= 0 || field >= WEIGHT_BASE && field < WEIGHT_BASE + Pattern.GROUPS) {
+                    focus = index;
+                    taps.begin(event, draft, (long) lane * 65536 + field,
+                        () -> isShown() && head == lane && tab == section && voice == model()
+                            && index < fields.length && fields[index] == field,
+                        () -> { write(field, field < 0 ? 0 : VoicePatch.defaultFor(voice, field)); invalidate(); },
+                        this::touchEditor);
+                    return true;
+                }
+            }
+            taps.clear();
+        } else if (taps.event(event)) return true;
+        return touchEditor(event);
+    }
+
+    private boolean touchEditor(MotionEvent event) {
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_CANCEL) {
             pointer = -1;
@@ -292,8 +335,8 @@ final class CollisionEditor extends PanelView {
                 adjusting = false;
                 dragField = fields[dragIndex];
                 initial = read(dragField);
-                dragTrack = choices(dragField).length == 0 && Math.abs((downY - y0) / scale - fieldY(dragIndex) - 62) <= 14;
-                float handle = trackLeft(dragIndex) + sliderPosition(dragField, initial) * (columnWidth(4) - 2 * TRACK_INSET);
+                dragTrack = choices(dragField).length == 0 && Math.abs((downY - y0) / scale - trackY(dragIndex)) <= 14;
+                float handle = trackLeft(dragIndex) + sliderPosition(dragField, initial) * (panelColumnWidth(columns()) - 2 * TRACK_INSET);
                 float offset = (downX - x0) / scale - handle;
                 thumbOffset = Math.abs(offset) <= 12 ? offset : 0;
                 invalidate();
@@ -312,7 +355,7 @@ final class CollisionEditor extends PanelView {
             float travel = Math.abs(delta) <= 4 * scale ? 0 : delta / (280 * scale);
             int value;
             if (dragTrack) {
-                float position = ((x - x0) / scale - trackLeft(dragIndex) - thumbOffset) / (columnWidth(4) - 2 * TRACK_INSET);
+                float position = ((x - x0) / scale - trackLeft(dragIndex) - thumbOffset) / (panelColumnWidth(columns()) - 2 * TRACK_INSET);
                 value = dragField < 0 ? Math.round(100 * position) : VoicePatch.sliderValue(dragField, position);
             } else {
                 value = dragField < 0 ? initial + Math.round(100 * travel) : VoicePatch.dragValue(dragField, initial, travel);
@@ -334,14 +377,16 @@ final class CollisionEditor extends PanelView {
         String[] options = choices(field);
         if (options.length == 0) return;
         int min = field < 0 ? 0 : VoicePatch.min(field);
-        showFieldChoices(columnX(focus % 4, 4), fieldY(focus), FIELD_HEIGHT, options,
+        showFieldChoices(panelColumnX(focus % columns(), columns()), fieldY(focus), fieldHeight(), options,
             read(field) - min, selection -> write(field, selection + min));
     }
 
     private void tap(float x, float y) {
-        if (x < DECK_LEFT || x >= DECK_RIGHT) return;
-        if (y >= TAB_TOP && y < TAB_BOTTOM) {
-            int next = columnAt(x, 4);
+        if (x < DECK_LEFT || x >= panelRight()) return;
+        if (isPanelBack(x, y)) {
+            dismiss();
+        } else if (y >= TAB_TOP && y < TAB_BOTTOM) {
+            int next = panelColumnAt(x, 4);
             if (next != ENGINE || Pattern.hasEngineControls(model())) {
                 tab = next;
                 focus = 0;
@@ -350,8 +395,8 @@ final class CollisionEditor extends PanelView {
                 invalidate();
             }
         } else if (tab == ENGINE && y >= PAGE_Y && y < PAGE_Y + PAGE_HEIGHT) {
-            if (x >= DECK_RIGHT - PAGE_ARROW) changePage(1);
-            else if (x >= DECK_RIGHT - 294 && x < DECK_RIGHT - 294 + PAGE_ARROW) changePage(-1);
+            if (x >= panelRight() - PAGE_ARROW) changePage(1);
+            else if (x >= panelRight() - 294 && x < panelRight() - 294 + PAGE_ARROW) changePage(-1);
         } else {
             int slot = footerSlot(x, y);
             if (slot == FOOT_PLAY) {
@@ -359,10 +404,10 @@ final class CollisionEditor extends PanelView {
                 invalidate();
             } else if (slot == FOOT_AUDITION) owner.auditionCollision(draft, head);
             else if (slot == FOOT_LEFT && tab != MATCHUP) write(fields[focus], VoicePatch.defaultFor(model(), fields[focus]));
-            else if (slot == FOOT_MIDDLE) dismiss();
             else if (slot == FOOT_RIGHT) {
                 if (owner.pattern == original && !owner.song.active()) {
-                    original.copyCollision(head, draft);
+                    for (int lane = 0; lane < Pattern.GROUPS; ++lane)
+                        if ((editedLanes & (1 << lane)) != 0 || lane == head) original.copyCollision(lane, draft);
                     owner.edited();
                 }
                 dismiss();
@@ -390,13 +435,13 @@ final class CollisionEditor extends PanelView {
             int direction = dx - 10 * dy;
             write(field, field < 0 ? read(field) + direction : VoicePatch.adjust(field, read(field), direction));
         } else if (dy != 0) {
-            int row = dy < 0 ? 0 : 4;
+            int row = dy < 0 ? 0 : columns();
             if (row >= fields.length) return;
-            int next = Math.min(fields.length - 1, row + focus % 4);
+            int next = Math.min(fields.length - 1, row + focus % columns());
             while (next >= row && fields[next] == EMPTY) --next;
             if (next >= row) focus = next;
         } else {
-            int start = focus / 4 * 4, end = Math.min(start + 3, fields.length - 1);
+            int start = focus / columns() * columns(), end = Math.min(start + columns() - 1, fields.length - 1);
             int next = focus + dx;
             if (next >= start && next <= end && fields[next] != EMPTY) focus = next;
             else if (changePage(dx)) return;
@@ -408,6 +453,11 @@ final class CollisionEditor extends PanelView {
         if (choosingField()) return true;
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         boolean first = down && event.getRepeatCount() == 0;
+        int lane = TrkrActivity.faceLane(event.getKeyCode());
+        if (lane >= 0) {
+            if (first && lane != head) showLane(lane);
+            return true;
+        }
         long time = event.getEventTime();
         switch (event.getKeyCode()) {
             case KeyEvent.KEYCODE_DPAD_LEFT: if (down) move(-1, 0, time, false); break;
@@ -417,7 +467,6 @@ final class CollisionEditor extends PanelView {
             case KeyEvent.KEYCODE_BUTTON_SELECT: if (first) { adjusting = !adjusting; invalidate(); } break;
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER: if (first) openChoices(); break;
-            case KeyEvent.KEYCODE_BUTTON_X: if (first) owner.auditionCollision(draft, head); break;
             case KeyEvent.KEYCODE_BUTTON_START:
             case KeyEvent.KEYCODE_SPACE:
                 if (first) {
@@ -425,8 +474,7 @@ final class CollisionEditor extends PanelView {
                     invalidate();
                 }
                 break;
-            case KeyEvent.KEYCODE_BACK:
-            case KeyEvent.KEYCODE_BUTTON_B: if (!down) dismiss(); break;
+            case KeyEvent.KEYCODE_BACK: if (!down && !event.isCanceled()) dismiss(); break;
             default: break;
         }
         return true;

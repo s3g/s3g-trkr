@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>MEDIUM · s3g TRKR manual</title>
+    <meta name="description" content="MEDIUM settings, examples and parameter reference for s3g TRKR.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g TRKR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="sequence.html">Sequencing</a>
+        <a href="sound.html" aria-current="location">Sound</a>
+        <a href="mix.html">Mix</a>
+        <a href="midi.html">MIDI</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-trkr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <p class="reference-parent"><a href="sound.html#engine-guides">Engine guides</a></p>
+        <h1>MEDIUM</h1>
+        <p class="lead">A percussion body made of interconnected waveguides and a modal surface.</p>
+        <h2 id="starting-sound">Starting sound</h2>
+        <p>In a PERC bank, load <strong>Steel Rail</strong> on two lanes and give them different rhythms. A, B, X and Y strike four different junctions on one body. The two remaining junctions carry vibrations between them. Each lane has its own stereo pickup, level and pan. During repeated hits the excitation governor eases the new impact as the body fills with energy.</p>
+        <h2 id="parameter-pages">Parameter pages</h2>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Control</th><th scope="col">What it controls</th></tr></thead>
+          <tbody>
+            <tr><td>MATERIAL</td><td>Material of the shared modal surface. A lane with a different material retunes the ringing surface when struck.</td></tr>
+            <tr><td>MODAL BLEND</td><td>Blends traveling waves into the sound of the modal surface. At 0%, this pickup hears the waveguides.</td></tr>
+            <tr><td>RADIATION</td><td>Shifts the pickup from body contact toward a brighter radiated sound.</td></tr>
+            <tr><td>COUPLING</td><td>Sets how much of each wave travels through the junction into other connections.</td></tr>
+            <tr><td>TUNE</td><td>Base frequency for the selected junction. Each junction has its own tuning ratio.</td></tr>
+            <tr><td>DECAY</td><td>Sets waveguide loss and contributes to the modal decay of the shared body.</td></tr>
+            <tr><td>DAMPING</td><td>How quickly high frequencies die away.</td></tr>
+            <tr><td>STRIKE HARDNESS</td><td>On STRIKE, shortens and brightens the impact.</td></tr>
+            <tr><td>STRIKE FORCE</td><td>On STRIKE, sets impact strength before velocity is applied.</td></tr>
+          </tbody>
+        </table></div>
+        <p>Use the lane’s amp and filter envelopes to shape the result. Open <a href="sequence.html#trig-locks">trig locks</a> to change engine settings for an individual cell.</p>
+        <nav class="chapter-nav" aria-label="More references">
+          <a href="sound.html#engine-guides">← Engine guides</a>
+          <a href="engine-scanned.html">SCANNED →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul><li><a href="#starting-sound">Starting sound</a></li><li><a href="#parameter-pages">Parameter pages</a></li></ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

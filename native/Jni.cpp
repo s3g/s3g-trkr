@@ -55,14 +55,9 @@ extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setMixer(
     reinterpret_cast<Engine*>(handle)->setMixer(muted, soloed);
 }
 
-extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setFxZonePosition(
-        JNIEnv*, jclass, jlong handle, jint x, jint y) {
-    reinterpret_cast<Engine*>(handle)->setFxZonePosition(x, y);
-}
-
 extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setOutputGain(
-        JNIEnv*, jclass, jlong handle, jfloat gain) {
-    reinterpret_cast<Engine*>(handle)->setOutputGain(gain);
+        JNIEnv*, jclass, jlong handle, jfloat gain, jfloat trim) {
+    reinterpret_cast<Engine*>(handle)->setOutputGain(gain, trim);
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setOutputHighPass(
@@ -198,14 +193,14 @@ extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setPresetPreview(
         return;
     }
     constexpr int header = 6;
-    std::array<jint, header + trkr::voiceWords + trkr::maxToneWords + 1> words;
+    std::array<jint, header + trkr::voiceWords + trkr::maxToneWords + 3> words;
     if (size < header + trkr::voiceWords + 1 || size > int(words.size())) return;
     env->GetIntArrayRegion(request, 0, size, words.data());
     if (env->ExceptionCheck() || words[2] < 0 || words[2] > int(trkr::Synthesis::FullTable)) return;
     if (words[1] < 0 || words[1] >= trkr::modelCount) return;
     int end = header + trkr::voiceWords + trkr::previewToneWords(words[1], static_cast<trkr::Synthesis>(words[2]));
-    if (size != end + 1) return;
-    engine.previewPreset(words[0], words[1], words[2], words[3], words[4], words[5], words.data() + header, words[end]);
+    if (size != end + 3) return;
+    engine.previewPreset(words[0], words[1], words[2], words[3], words[4], words[5], words.data() + header, words[end + 2], words[end], words[end + 1]);
 }
 extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_swapSample(
         JNIEnv*, jclass, jlong handle, jint group, jlong sample) {
@@ -292,6 +287,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_prepareSong(
             auto pattern = static_cast<jintArray>(env->GetObjectArrayElement(patterns, i));
             if (!pattern || env->GetArrayLength(pattern) != trkr::settingsSize) return 0;
             env->GetIntArrayRegion(pattern, 0, trkr::settingsSize, song->patterns[i].data());
+            song->microtime |= trkr::hasMicrotime(song->patterns[i].data());
             env->DeleteLocalRef(pattern);
             if (env->ExceptionCheck()) return 0;
         }
@@ -371,22 +367,57 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_setSong(
     return reinterpret_cast<jlong>(reinterpret_cast<Engine*>(handle)->swapSong(reinterpret_cast<Song*>(song)));
 }
 
-extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_bufferedCue(
-        JNIEnv*, jclass, jlong handle, jint slot, jint action,
-        jint ticks, jint repeats, jint speed, jboolean resume, jint preRollMs) {
-    reinterpret_cast<Engine*>(handle)->bufferedCue(slot, static_cast<trkr::BufferedChops::Action>(action),
-        {ticks, repeats, speed, bool(resume), preRollMs});
+extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_configureSongLoop(
+        JNIEnv*, jclass, jlong handle, jboolean loop) {
+    reinterpret_cast<Engine*>(handle)->setSongLoop(loop);
 }
 
-extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_render(
-        JNIEnv* env, jclass, jlong handle, jshortArray pcm, jboolean playing,
-        jint pads, jboolean rewind, jint preview, jint queue, jlongArray snapshot, jintArray events, jlongArray meters) {
-    std::array<jshort, trkr::blockFrames * 2> samples;
-    std::array<int64_t, trkr::displaySize> display;
-    trkr::MidiBlock midi;
-    std::array<int64_t, trkr::meterWords> meter;
-    reinterpret_cast<Engine*>(handle)->render(samples.data(), trkr::blockFrames,
-        playing, pads, rewind, display.data(), midi, preview, queue, meters ? meter.data() : nullptr);
+namespace {
+constexpr int rackBanks = 8;
+using Display = std::array<int64_t, trkr::displaySize>;
+using MeterSnapshot = std::array<int64_t, trkr::meterWords>;
+struct BankMix {
+    std::array<float, trkr::blockFrames * 2> sum {};
+    trkr::PriorityDuck detector;
+    int detectorRate = 0;
+    std::array<Display, rackBanks> display;
+    std::array<trkr::MidiBlock, rackBanks> midi;
+    MeterSnapshot meter;
+};
+}
+
+extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_createBankMix(JNIEnv*, jclass) {
+    return reinterpret_cast<jlong>(new BankMix {});
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_freeBankMix(JNIEnv*, jclass, jlong mix) {
+    delete reinterpret_cast<BankMix*>(mix);
+}
+
+extern "C" JNIEXPORT jlong JNICALL Java_com_s3g_trkr_TrkrAudio_finishBankMix(
+        JNIEnv* env, jclass, jlong engine, jlong mix, jshortArray pcm, jshortArray capture) {
+    std::array<jshort, trkr::blockFrames * 2> samples, recorded;
+    const auto levels = reinterpret_cast<Engine*>(engine)->finishBankMix(reinterpret_cast<BankMix*>(mix)->sum.data(),
+        samples.data(), trkr::blockFrames, capture ? recorded.data() : nullptr);
+    env->SetShortArrayRegion(pcm, 0, samples.size(), samples.data());
+    if (capture) env->SetShortArrayRegion(capture, 0, recorded.size(), recorded.data());
+    return levels;
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setBankControls(
+        JNIEnv* env, jclass, jlong engine, jint channel, jintArray numbers, jboolean highResolution, jboolean glide, jint lanes, jint bankLevel, jboolean synthBank) {
+    std::array<jint, trkr::groups> controls;
+    env->GetIntArrayRegion(numbers, 0, controls.size(), controls.data());
+    reinterpret_cast<Engine*>(engine)->setBankControls(channel, controls.data(), highResolution, glide, lanes, bankLevel, synthBank);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setBankTempo(
+        JNIEnv*, jclass, jlong engine, jint bpm) {
+    reinterpret_cast<Engine*>(engine)->setTempo(bpm);
+}
+
+static void publishBank(JNIEnv* env, jlongArray snapshot, jintArray events, jlongArray meters,
+                        const Display& display, const trkr::MidiBlock& midi, const MeterSnapshot& meter) {
     std::array<jlong, trkr::displaySize> encoded;
     for (size_t i = 0; i < display.size(); ++i) encoded[i] = display[i];
     std::array<jint, 1 + 4 * trkr::midiCapacity> packed;
@@ -397,12 +428,68 @@ extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_render(
         packed[3 + 4 * i] = midi.hits[i].note;
         packed[4 + 4 * i] = midi.hits[i].velocity;
     }
-    env->SetShortArrayRegion(pcm, 0, samples.size(), samples.data());
     env->SetLongArrayRegion(snapshot, 0, encoded.size(), encoded.data());
     env->SetIntArrayRegion(events, 0, 1 + 4 * midi.count, packed.data());
     if (meters) {
         std::array<jlong, trkr::meterWords> encodedMeters;
         std::copy(meter.begin(), meter.end(), encodedMeters.begin());
         env->SetLongArrayRegion(meters, 0, encodedMeters.size(), encodedMeters.data());
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_render(
+        JNIEnv* env, jclass, jlong handle, jshortArray pcm, jboolean playing,
+        jint pads, jboolean rewind, jint preview, jint queue, jlongArray snapshot, jintArray events, jlongArray meters, jlong sum, jboolean rackMicrotime) {
+    std::array<jshort, trkr::blockFrames * 2> samples;
+    std::array<int64_t, trkr::displaySize> display;
+    trkr::MidiBlock midi;
+    std::array<int64_t, trkr::meterWords> meter;
+    if (sum) reinterpret_cast<BankMix*>(sum)->detectorRate = 0;
+    reinterpret_cast<Engine*>(handle)->render(samples.data(), trkr::blockFrames,
+        playing, pads, rewind, display.data(), midi, preview, queue, meters ? meter.data() : nullptr,
+        sum ? reinterpret_cast<BankMix*>(sum)->sum.data() : nullptr, rackMicrotime);
+    if (!sum) env->SetShortArrayRegion(pcm, 0, samples.size(), samples.data());
+    publishBank(env, snapshot, events, meters, display, midi, meter);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_renderGlobal(
+        JNIEnv* env, jclass, jlong mix, jlongArray handles, jintArray commands, jint count,
+        jobjectArray displays, jobjectArray events, jlongArray meters, jint metered,
+        jintArray settings, jboolean rackMicrotime) {
+    if (count < 1 || count > rackBanks) return;
+    auto& rack = *reinterpret_cast<BankMix*>(mix);
+    std::array<jlong, rackBanks> engines;
+    std::array<jint, rackBanks * 5> inputs;
+    std::array<jint, trkr::PriorityDuck::controls> words;
+    env->GetLongArrayRegion(handles, 0, count, engines.data());
+    env->GetIntArrayRegion(commands, 0, count * 5, inputs.data());
+    env->GetIntArrayRegion(settings, 0, words.size(), words.data());
+    std::array<Engine::RenderBank, rackBanks> banks {};
+    for (int i = 0; i < count; ++i) {
+        auto& bank = banks[i];
+        bank.engine = reinterpret_cast<Engine*>(engines[i]);
+        const int* cmd = inputs.data() + i * 5;
+        bank.playing = cmd[0];
+        bank.rewind = cmd[1];
+        bank.pads = cmd[2];
+        bank.preview = cmd[3];
+        bank.queue = cmd[4];
+        bank.display = rack.display[i].data();
+        bank.midi = &rack.midi[i];
+        if (i == metered) bank.meters = rack.meter.data();
+    }
+    const int rate = banks[0].engine->sampleRate();
+    if (rate != rack.detectorRate) {
+        rack.detector.prepare(rate);
+        rack.detectorRate = rate;
+    }
+    rack.detector.configure(words.data());
+    Engine::renderGlobal(banks.data(), count, trkr::blockFrames, rack.sum.data(), rackMicrotime, rack.detector);
+    for (int i = 0; i < count; ++i) {
+        auto display = static_cast<jlongArray>(env->GetObjectArrayElement(displays, i));
+        auto midi = static_cast<jintArray>(env->GetObjectArrayElement(events, i));
+        publishBank(env, display, midi, i == metered ? meters : nullptr, rack.display[i], rack.midi[i], rack.meter);
+        env->DeleteLocalRef(display);
+        env->DeleteLocalRef(midi);
     }
 }

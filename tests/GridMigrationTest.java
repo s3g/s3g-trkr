@@ -297,7 +297,7 @@ public final class GridMigrationTest {
             && kit.collisionVoice(head, FullNoisePatch.TYPE) == 6 && kit.collisionVoice(head, FullNoisePatch.LEVELS + 1) == -55,
             "kits preserve independent regular and collision noise patches");
         int[] preview = kit.collisionPreview(head, 0);
-        check(preview.length == 7 + VoicePatch.WORDS + FullNoisePatch.COUNT && preview[6 + VoicePatch.WORDS] == 6
+        check(preview.length == 6 + VoicePatch.WORDS + FullNoisePatch.COUNT + VoicePatch.PATCH_TAIL.length && preview[6 + VoicePatch.WORDS] == 6
             && preview[preview.length - 1] == 8000 && kit.voice(head, model, VoicePatch.PEAK_CUTOFF) == 16000
             && recalled.voice(head, model, VoicePatch.PEAK_CUTOFF) == 16000,
             "the pattern, kit and collision audition carry their own peak cutoff values");
@@ -622,19 +622,7 @@ public final class GridMigrationTest {
             "path randomize can choose later slices and preserves cells outside the path");
     }
 
-    private static void motionLowformAndZones() {
-        float[] point = new float[2];
-        for (int y = 0; y <= 10; ++y) {
-            for (int x = 0; x <= 10; ++x) {
-                FxZoneSurface.toSurface(x / 10f, y / 10f, point);
-                float radius = FxZoneSurface.fromSurface(point[0], point[1], point);
-                check(radius <= 1.0001f && Math.abs(point[0] - x / 10f) < .0001f
-                        && Math.abs(point[1] - y / 10f) < .0001f,
-                    "the Night Ink surface round-trips the engine's logical position");
-            }
-        }
-        check(FxZoneSurface.fromSurface(1, .5f, point) > 1 && point[0] == 1 && point[1] == .5f,
-            "an outside drag projects to the field edge");
+    private static void motionAndLowform() {
         Pattern p = new Pattern();
         p.setGroup(0, 0, LowformPatch.MODEL);
         p.setGroup(1, 0, MotionPatch.MODEL);
@@ -642,41 +630,29 @@ public final class GridMigrationTest {
         p.setVoiceLock(1, 92, MotionPatch.SOUND, 7);
         p.setCollisionEngine(2, MotionPatch.MODEL, VoicePatch.FM);
         p.setCollisionVoice(2, MotionPatch.SOUND, 3);
-        p.setSend(1, MixEffects.XY, 80);
-        p.moveFxZone(0, 610, 554);
-        p.setFxZoneBias(4, 38);
-        p.setFxZoneParam(8, 245);
-        p.setEffect(MixEffects.XY_RETURN, 37);
+        p.setSend(1, MixEffects.DELAY, 80);
+        p.values[Pattern.LEGACY_XY + 1] = 100;
+        p.values[Pattern.LEGACY_XY_RETURN] = 100;
         Pattern restored = Pattern.fromSnapshot(new Pattern(), p.snapshot());
         Pattern kit = Pattern.fromKit(new Pattern(), p.kitSnapshot());
         check(restored.voice(0, LowformPatch.MODEL, LowformPatch.BODY) == 4
-                && restored.voiceLock(1, 92, MotionPatch.SOUND) == 7, "new engine settings and locks round-trip");
-        check(kit.collisionVoice(2, MotionPatch.SOUND) == 3 && kit.send(1, MixEffects.XY) == 80
-                && kit.fxZone(0, 0) == 610 && kit.fxZone(4, 2) == 38 && kit.fxZoneParam(8) == 245,
-            "kit recall carries the zone field, processor controls and collision voice");
-        check(restored.effect(MixEffects.XY_RETURN) == 37 && kit.effect(MixEffects.XY_RETURN) == 37,
-            "the return level travels in pattern and kit snapshots");
+                && restored.voiceLock(1, 92, MotionPatch.SOUND) == 7, "engine settings and locks round-trip");
+        check(kit.collisionVoice(2, MotionPatch.SOUND) == 3 && kit.send(1, MixEffects.DELAY) == 80,
+            "kit recall preserves the supported send and collision voice");
+        // Pre-curve formats used the complete Motion stride, even before the extra timing sheet.
+        byte[] currentSnapshot = Base64.getDecoder().decode(p.snapshot());
+        int tableEnd = Pattern.WORDS * Integer.BYTES;
+        for (int words : new int[]{Pattern.LEGACY_XY_RETURN, Pattern.TIMING_PATHS, Pattern.ATTACK_CURVES}) {
+            int end = words * Integer.BYTES;
+            byte[] bytes = java.util.Arrays.copyOf(currentSnapshot, end + currentSnapshot.length - tableEnd);
+            System.arraycopy(currentSnapshot, tableEnd, bytes, end, currentSnapshot.length - tableEnd);
+            ByteBuffer.wrap(bytes).putInt(Pattern.LOCK_BASE * Integer.BYTES,
+                (Pattern.CELLS + 92) * VoicePatch.AMP_CURVE + MotionPatch.SOUND);
+            Pattern migrated = Pattern.fromSnapshot(new Pattern(), Base64.getEncoder().encodeToString(bytes));
+            check(migrated.voiceLock(1, 92, MotionPatch.SOUND) == 7, "old scene retains lane B Motion lock");
+        }
         int[] mixer = restored.mixerSnapshot();
-        check(mixer[mixer.length - 1] == 37, "the compact mixer snapshot includes the XY return");
-
-        String preferenceKey = "values.16.sampleEngines";
-        Map<String, Object> preferences = new HashMap<>();
-        p.save(store(preferences));
-        check(new Pattern(store(preferences)).effect(MixEffects.XY_RETURN) == 37, "the return survives reopening the workspace");
-        byte[] previousWorkspace = Base64.getDecoder().decode((String) preferences.get(preferenceKey));
-        preferences.put(preferenceKey, withoutWord(previousWorkspace, Pattern.XY_RETURN_WORD));
-        Pattern previous = new Pattern(store(preferences));
-        Pattern previousPattern = Pattern.fromSnapshot(p,
-            withoutWord(Base64.getDecoder().decode(p.snapshot()), Pattern.XY_RETURN_WORD));
-        byte[] kitBytes = Base64.getDecoder().decode(p.kitSnapshot());
-        Pattern previousKit = Pattern.fromKit(p, withoutWord(kitBytes, kitBytes.length / Integer.BYTES - 2));
-        for (Pattern imported : new Pattern[] {previous, previousPattern, previousKit})
-            check(imported.effect(MixEffects.XY_RETURN) == 100 && imported.send(1, MixEffects.XY) == 80
-                    && imported.voice(0, LowformPatch.MODEL, LowformPatch.BODY) == 4,
-                "pre-return workspaces, patterns and kits preserve their settings at 100% return");
-        float[] gains = new float[FxZones.COUNT];
-        FxZones.weights(p.values, Pattern.FX_ZONES + FxZones.FIELD, 610, 554, gains);
-        check(gains[0] == 1f && gains[4] == 0f, "the relocated DRY site is fully dry");
+        check(mixer.length == 2 * Pattern.GROUPS + MixEffects.WORDS, "mixer updates only carry active effects");
 
         Pattern old = new Pattern();
         old.setSend(1, MixEffects.REVERB, 73);
@@ -684,27 +660,227 @@ public final class GridMigrationTest {
         old.values[Pattern.LOCK_BASE] = (Pattern.CELLS + 92) * LowformPatch.FIRST + VoicePatch.CUTOFF;
         old.values[Pattern.LOCK_BASE + 1] = 2000;
         byte[] data = Base64.getDecoder().decode(old.snapshot());
-        int before = Pattern.FX_ZONES * 4, after = Pattern.WORDS * 4;
+        int before = Pattern.LEGACY_XY * 4, after = Pattern.WORDS * 4;
         byte[] legacy = java.util.Arrays.copyOf(data, before + data.length - after);
         System.arraycopy(data, after, legacy, before, data.length - after);
         Pattern migrated = Pattern.fromSnapshot(p, Base64.getEncoder().encodeToString(legacy));
-        check(migrated.voiceLock(1, 92, VoicePatch.CUTOFF) == 2000 && migrated.send(1, MixEffects.REVERB) == 73
-                && migrated.send(1, MixEffects.XY) == 0 && migrated.fxZone(0, 0) == 500,
-            "prior saved locks and sends migrate without enabling the XY stage");
+        check(migrated.voiceLock(1, 92, VoicePatch.CUTOFF) == 2000 && migrated.send(1, MixEffects.REVERB) == 73,
+            "prior saved locks and sends still use the grid and shared effects");
     }
 
-    private static String withoutWord(byte[] data, int word) {
-        int offset = word * Integer.BYTES;
-        ByteBuffer prior = ByteBuffer.allocate(data.length - Integer.BYTES);
-        prior.put(data, 0, offset);
-        prior.put(data, offset + Integer.BYTES, data.length - offset - Integer.BYTES);
-        return Base64.getEncoder().encodeToString(prior.array());
+    private static void visitEditing() {
+        Pattern p = new Pattern();
+        p.record(0, 0, new int[]{40, 41, 40, 42}, new long[]{0, 10, 21, 30}, 4, 40);
+        p.setMicrotime(0, 0, -13);
+        p.setMicrotime(0, 2, 8);
+        p.setQuantize(0, 0, 2);
+        p.setRate(0, 0, 6);
+        Pattern recall = Pattern.fromSnapshot(new Pattern(), p.snapshot());
+        check(recall.pathCell(0, 0, 0) == 40 && recall.pathCell(0, 0, 2) == 40
+            && recall.microtime(0, 0) == -13 && recall.microtime(0, 2) == 8
+            && recall.rate(0, 0) == 6 && recall.quantize(0, 0) == 2, "timing round-trips with duplicate cells");
+        TableHistory history = new TableHistory();
+        history.reset(p);
+        p.setMicrotime(0, 2, 0);
+        history.record(p, false);
+        check(history.undo(p) && p.microtime(0, 2) == 8, "undo restores a visit offset");
+        GridClipboard clipboard = new GridClipboard(p, new GridClipboard.Area(40, 40), 1, false, 0);
+        check(clipboard.paste(p, 56, 0) == null && p.pathCell(0, 0, 4) == 56 && p.microtime(0, 4) == -13
+            && p.microtime(0, 5) == 8, "clipboard remaps cells and carries individual visit offsets");
+        GridClipboard.delete(p, new GridClipboard.Area(41, 41), 1);
+        check(p.pathCell(0, 0, 1) == 40 && p.microtime(0, 1) == 8, "deletion compacts visit offsets");
+
+        int[] timings = new int[Pattern.CELLS];
+        p.microtimeSheet(0, timings);
+        check(timings[40] == Pattern.MIXED_MICROTIME, "legacy repeated visits retain distinct values on the sheet");
+        Pattern sheet = new Pattern();
+        for (int lane = 0; lane < Pattern.GROUPS; ++lane)
+            sheet.pin(0, lane, 0, Pattern.PPQN);
+        sheet.setSlice(1, 40, 99);
+        sheet.setCellMicrotime(40, -12);
+        check(!Pattern.hasMicrotime(sheet.values), "unvisited timing cells add no scheduling latency");
+        sheet.record(0, 1, new int[]{40, 41, 40}, new long[]{0, 10, 21}, 3, 32);
+        check(Pattern.hasMicrotime(sheet.values) && sheet.microtime(1, 0) == -12 && sheet.microtime(1, 2) == -12,
+            "a new path inherits timing from every visited cell");
+        sheet.setMicrotime(1, 0, 0);
+        Pattern restored = Pattern.fromSnapshot(new Pattern(), sheet.snapshot());
+        check(restored.slice(1, 40) == 99 && restored.cellMicrotime(1, 40) == -12
+            && restored.microtime(1, 0) == 0 && restored.microtime(1, 2) == -12,
+            "slice ID, cell timing and zero overrides all survive recall");
+        restored.clearMicrotime(1, 0);
+        check(restored.microtime(1, 0) == -12, "resetting a visit restores the cell offset");
+        restored.setMicrotime(1, 2, 4);
+        restored.setCellMicrotime(40, 6);
+        check(restored.microtime(1, 0) == 6 && restored.microtime(1, 2) == 6,
+            "editing a cell unifies all its visits");
+        GridClipboard timing = new GridClipboard(restored, new GridClipboard.Area(40, 41),
+            GridClipboard.MICROTIME, false, 0, 1);
+        restored.setSlice(2, 56, 7);
+        restored.pin(0, 2, 56, Pattern.PPQN);
+        check(timing.paste(restored, 56, 0) == null && restored.microtime(2, 0) == 6
+            && restored.slice(2, 56) == 7 && restored.length(0, 2) == 1,
+            "copying Microtime between lanes leaves the destination sample slices and path in place");
+        GridClipboard.clearMicrotime(restored, new GridClipboard.Area(56, 57));
+        check(restored.microtime(2, 0) == 0 && restored.microtime(1, 0) == 6 && restored.length(0, 2) == 1,
+            "clearing a timing region preserves offsets outside it and keeps the destination path");
+        GridClipboard notes = new GridClipboard(restored, new GridClipboard.Area(40, 40), 1, false, 0);
+        check(notes.paste(restored, 58, 0) == null && restored.cellMicrotime(1, 58) == 6 && restored.slice(1, 58) == 99,
+            "copying a trigger region carries its cell timing and slice ID");
+
+        Pattern rhythm = new Pattern();
+        rhythm.setGroup(0, 4, 2);
+        rhythm.record(0, 0, new int[]{40, 41, 40, 42, 43, 44}, new long[]{0, 1, 2, 3, 4, 5}, 6, 6);
+        rhythm.pin(0, 1, 43, Pattern.PPQN);
+        rhythm.setGate(42, true);
+        rhythm.setGate(43, true);
+        rhythm.toggleLock(0, 42);
+        PathFill fill = new PathFill();
+        fill.style = PathFill.FIRST;
+        fill.amount = 0;
+        fill.apply(rhythm, 0, 0, false, 1);
+        check(PathFill.cells(rhythm, 0, 0).length == 5 && rhythm.gate(42) && rhythm.gate(43)
+            && !rhythm.gate(41), "fill writes one action per unique cell and protects locks and other lanes");
+    }
+
+    private static void timingCycleRecall() {
+        Pattern p = new Pattern();
+        int timing = Pattern.MICROTIME;
+        p.record(timing, 1, new int[]{40, 41}, new long[]{0, 10}, 2, 20);
+        p.setRate(timing, 1, 6);
+        p.setQuantize(timing, 1, 2);
+        p.setCellMicrotimeDefault(1, 40, -8);
+        p.setCellMicrotimeDefault(1, 41, 7);
+        p.pin(0, 1, 43, Pattern.PPQN);
+        Pattern recalled = Pattern.fromSnapshot(new Pattern(), p.snapshot());
+        check(recalled != null && p.sameTables(recalled) && recalled.length(timing, 1) == 2
+            && recalled.pathCell(timing, 1, 0) == 40 && recalled.rate(timing, 1) == 6 && recalled.quantize(timing, 1) == 2,
+            "patterns persist Microtime independently of the trigger path");
+        byte[] saved = Base64.getDecoder().decode(p.snapshot());
+        int prefix = p.head(timing, 0) * Integer.BYTES, metadata = Pattern.WORDS * Integer.BYTES;
+        byte[] old = java.util.Arrays.copyOf(saved, prefix + saved.length - metadata);
+        System.arraycopy(saved, metadata, old, prefix, saved.length - metadata);
+        Pattern prior = Pattern.fromSnapshot(p, Base64.getEncoder().encodeToString(old));
+        check(prior != null && prior.length(timing, 1) == 0 && prior.pathCell(0, 1, 0) == 43
+            && prior.cellMicrotime(1, 40) == -8, "older patterns keep their trigger path and timing values");
+        Pattern kit = Pattern.fromKit(new Pattern(), p.kitSnapshot());
+        check(kit != null && kit.length(timing, 1) == 0, "a kit does not carry the new timing cycle");
+    }
+
+    private static void randomizeVisibleSoundFields() {
+        Pattern p = new Pattern();
+        int model = Pattern.SLICE_MODEL;
+        int attack = p.voice(0, model, VoicePatch.ATTACK);
+        int decay = p.voice(0, model, VoicePatch.DECAY);
+        int otherLane = p.voice(1, model, VoicePatch.ATTACK);
+        int[] fields = {VoicePatch.ATTACK, VoicePatch.DECAY};
+        check(p.randomizeVoicePage(0, model, fields, new java.util.Random(19))
+            && (p.voice(0, model, VoicePatch.ATTACK) != attack || p.voice(0, model, VoicePatch.DECAY) != decay)
+            && p.voice(1, model, VoicePatch.ATTACK) == otherLane, "Random edits only the chosen lane and page");
+        int table = 0, art = p.voice(0, table, FullTablePatch.ART);
+        p.randomizeVoicePage(0, table, new int[]{FullTablePatch.TYPE}, new java.util.Random(19));
+        check(p.voice(0, table, FullTablePatch.ART) == art, "Random preserves coupled parameters on other pages");
+    }
+
+    private static void microtimeFills() {
+        Pattern p = new Pattern();
+        p.record(0, 1, new int[]{40, 41, 40, 42, 43}, new long[]{0, 10, 20, 30, 40}, 5, 50);
+        p.pin(0, 2, 41, Pattern.PPQN);
+        p.setCellMicrotimeDefault(2, 41, -4); // A pre-shared-sheet offset.
+        p.setCellMicrotime(57, -9);
+        p.setCellMicrotime(43, 3);
+        p.setMicrotime(1, 2, -6);
+        p.toggleLock(0, 43);
+        PathFill fill = new PathFill();
+        fill.timingStyle = PathFill.FIRST;
+        fill.timingAmount = 12;
+        check(fill.applyMicrotime(p, 1) && p.cellMicrotime(1, 40) == 0 && p.cellMicrotime(1, 41) == 12,
+            "Swing delays alternate cells using the trigger path");
+        check(p.microtime(1, 2) == 0 && p.cellMicrotime(1, 43) == 3 && p.microtime(2, 0) == 12,
+            "Fill overwrites a crossing and its old rhythm offsets, skipping protected cells");
+        ++fill.timingVariation;
+        check(fill.applyMicrotime(p, 1) && p.cellMicrotime(1, 40) == 12 && p.cellMicrotime(1, 41) == 0
+            && p.pathCell(0, 1, 2) == 40 && p.length(0, 1) == 5, "Swing variation reverses which cells are delayed");
+        fill.timingStyle = PathFill.SECOND;
+        check(fill.applyMicrotime(p, 1) && p.cellMicrotime(1, 40) == 12 && p.cellMicrotime(1, 42) == -4,
+            "Push/Pull variation inverts the ramp");
+        p.record(Pattern.MICROTIME, 2, new int[]{41, 55}, new long[]{0, 10}, 2, 20);
+        fill.timingStyle = PathFill.FIRST;
+        fill.timingAmount = 8;
+        fill.timingVariation = 0;
+        check(fill.applyMicrotime(p, 2), "a second lane can fill over the first one");
+        Pattern saved = Pattern.fromSnapshot(new Pattern(), p.snapshot());
+        for (int lane = 0; lane < Pattern.GROUPS; ++lane)
+            check(saved.cellMicrotime(lane, 41) == 0 && saved.cellMicrotime(lane, 55) == 8
+                && saved.cellMicrotime(lane, 40) == 12 && saved.cellMicrotime(lane, 57) == -9,
+                "shared crossing accepts zero and both paths retain their other offsets after recall");
+        check(saved.microtime(1, 1) == 0 && !fill.applyMicrotime(saved, 2), "fallback playback uses the new zero and repeating Fill is a no-op");
+        saved.setMicrotime(1, 1, -3);
+        check(fill.applyMicrotime(saved, 2) && saved.microtime(1, 1) == 0, "an old visit alone can require an overwrite");
+        fill.timingStyle = PathFill.THIRD;
+        fill.applyMicrotime(p, 1);
+        check(!fill.applyMicrotime(p, 1), "Scatter is repeatable until Variation advances");
+        Pattern cropped = new Pattern();
+        cropped.setGridSize(8);
+        cropped.pin(0, 0, 255, Pattern.PPQN);
+        cropped.setMicrotime(0, 0, -7);
+        int edge = cropped.clipCell(255);
+        int[] cells = new int[Pattern.CELLS];
+        cropped.microtimeSheet(0, cells);
+        check(cells[edge] == -7 && cropped.editableCellMicrotime(0, edge) == -7, "clipped fallback shows its effective offset");
+        cropped.setCellMicrotime(edge, 3);
+        check(cropped.effectiveMicrotime(0, 0, edge) == 3, "editing the clipped fallback clears its visit override");
+        SceneChains.Step rest = new SceneChains.Step("", "Rest", 3, 7);
+        SceneChains.Step phrase = new SceneChains.Step("tone.scene", "Tone", 16, 3);
+        check(rest.repeats == 0 && rest.duration(1) == 750_000_000L
+            && phrase.duration(Pattern.PPQN * 5) == 15_000_000_000L, "Chains measure fractional beats and phrase repeats");
+    }
+
+    private static void euclideanBlanks() {
+        Pattern p = new Pattern();
+        int[] path = {16,17,18,19,20,21,22,23};
+        p.setGroup(0, 0, Pattern.SLICE_MODEL);
+        p.setGroup(0, 4, Pattern.SLICE_MODE);
+        p.record(0, 0, path, new long[]{0,1,2,3,4,5,6,7}, 8, 8);
+        p.pin(0, 1, 19, Pattern.PPQN);
+        PathFill fill = new PathFill();
+        fill.style = PathFill.FIRST;
+        fill.blanks = 2;
+        fill.apply(p, 0, 0, false, 8);
+        for (int i = 0; i < 8; ++i)
+            check(p.blank(0,path[i]) == (i % 4 == 3), "two Euclidean blanks on an eight-cell slice path");
+        check(!p.blank(1,19) && p.gate(19), "blank at crossing is local to the selected lane");
+        p.setCellMicrotimeDefault(0,19,-11);
+        Pattern loaded = Pattern.fromSnapshot(new Pattern(), p.snapshot());
+        check(loaded.blank(0,19) && loaded.cellMicrotime(0,19)==-11 && loaded.label(0,19,0).equals("---"),
+            "slice rests and signed timing recall together");
+        p.toggleLock(0,19);
+        fill.blanks = 0;
+        fill.apply(p,0,0,false,8);
+        check(p.blank(0,19) && !p.blank(0,23), "zero blanks restores editable steps and protects locked ones");
+        p.setSlice(0,19,0);
+        check(!p.blank(0,19) && p.slice(0,19)==0 && p.cellMicrotime(0,19)==-11, "S01 restores a playable cell");
+        fill.blanks = 20;
+        fill.apply(p,0,0,false,8);
+        check(!p.blank(0,19) && p.blank(0,16) && p.blank(0,23) && p.length(0,0)==8, "all editable cells can rest without shortening the path");
     }
 
     public static void main(String[] args) {
+        Pattern duck = new Pattern();
+        duck.setEffect(MixEffects.DUCK_KEY, 3);
+        check(duck.send(2, MixEffects.KEY_SEND) == 100 && duck.send(0, MixEffects.KEY_SEND) == 0, "old X key becomes full weight");
+        duck.setSend(0, MixEffects.KEY_SEND, 37);
+        duck.setSend(3, MixEffects.KEY_SEND, 81);
+        Pattern keys = Pattern.fromKit(new Pattern(), duck.kitSnapshot());
+        check(keys.send(0, MixEffects.KEY_SEND) == 37 && keys.send(2, MixEffects.KEY_SEND) == 100
+                && keys.send(3, MixEffects.KEY_SEND) == 81, "all independent key weights survive a kit round trip");
+        euclideanBlanks();
+        visitEditing();
+        timingCycleRecall();
+        randomizeVisibleSoundFields();
+        microtimeFills();
         pathNavigation();
         pitchScaleAndFill();
-        motionLowformAndZones();
+        motionAndLowform();
         Pattern extremes = new Pattern();
         for (int bpm : new int[]{1, 999}) {
             extremes.setTempo(bpm);
@@ -854,6 +1030,10 @@ public final class GridMigrationTest {
             && recalled.rate(2, 3) == 3 && recalled.loopTicks(2, 3) == 288,
             "per-head timing choice and raw capture persist");
 
+        Pattern freshMix = new Pattern();
+        for (int g = 0; g < Pattern.GROUPS; ++g)
+            check(freshMix.pan(g) == 0 && freshMix.level(g) == 100, "new strips start centered at unity");
+
         Map<String, Object> oldRhythm = new HashMap<>();
         ByteBuffer oldDrums = ByteBuffer.allocate(Pattern.VOICE_BASE * 4);
         rhythm.setGroup(1, 0, 5);
@@ -988,7 +1168,8 @@ public final class GridMigrationTest {
         System.arraycopy(phraseBytes, 0, priorPhrase, 0, phraseSize);
         System.arraycopy(phraseBytes, newSize, priorPhrase, phraseSize, phraseBytes.length - newSize);
         byte[] phraseKit = Base64.getDecoder().decode(phrase.kitSnapshot());
-        int payload = phraseKit.length - (newSize - phraseSize);
+        int laterKitWords = Pattern.TIMING_PATHS - Pattern.V021_WORDS + Pattern.WORDS - Pattern.ATTACK_CURVES;
+        int payload = phraseKit.length - laterKitWords * Integer.BYTES;
         byte[] priorKit = java.util.Arrays.copyOf(phraseKit, payload);
         System.arraycopy(phraseKit, phraseKit.length - 4, priorKit, payload - 4, 4);
         prefs.clear();

@@ -33,8 +33,8 @@
 
   <!-- Schematic grid and lower-panel controls. -->
   <g class="tiny">
-    <text x="355" y="151">RHYTHM</text><text x="518" y="151">VELOCITY</text>
-    <text x="681" y="151">CHANCE</text><text x="844" y="151">FX</text>
+    <text x="338" y="151">RHYTHM</text><text x="469" y="151">VELOCITY</text>
+    <text x="600" y="151">PROBABILITY</text><text x="731" y="151">MICROTIME</text><text x="862" y="151">FX</text>
     <text x="600" y="501">LOCKS     8 × 8     BPM 124</text>
   </g>
   <path d="M273 170H927V480H273Z" fill="#fff" stroke="#252525"/>

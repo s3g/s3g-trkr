@@ -257,7 +257,155 @@ public final class SoundPresetsTest {
             "previous projects keep Weave and its locks while new engine fields receive defaults");
     }
 
+    private static void bankEngineFilters() {
+        int[][] expected = {
+            {SoundPresets.FM_FULL_ENGINE, VoicePatch.FM, SoundPresets.NOISE_FULL_ENGINE, SoundPresets.NOISE_ENGINE,
+                SoundPresets.RESON_FULL_ENGINE, VoicePatch.RESON, SoundPresets.TABLE_FULL_ENGINE, VoicePatch.TABLE,
+                MembraneKickPatch.ID, MediumPatch.ID},
+            {SoundPresets.SAMPLE, SoundPresets.SLICE},
+            {SoundPresets.FM_FULL_ENGINE, SoundPresets.RESON_FULL_ENGINE, SoundPresets.TABLE_FULL_ENGINE,
+                SoundPresets.NOISE_FULL_ENGINE, SoundPresets.LOWFORM_ENGINE, ScannedPatch.ID}
+        };
+        Pattern source = new Pattern();
+        source.pin(0, 0, 21, Pattern.PPQN);
+        source.setGate(21, true);
+        for (int i = 0; i < expected.length; ++i) {
+            TrkrBanks.Mode mode = TrkrBanks.Mode.values()[i];
+            Set<Integer> allowed = new HashSet<>();
+            for (int engine : expected[i]) allowed.add(engine);
+            Pattern draft = new Pattern(source);
+            SoundBrowser browser = new SoundBrowser(draft, 0, false, 0, false, SoundPresets::options, mode);
+            Set<Integer> options = new HashSet<>();
+            for (int slot = 0; slot < browser.engineCount(); ++slot) options.add(browser.offeredEngine(slot));
+            check(options.equals(allowed) && allowed.contains(browser.engine), mode + " exposes only the assigned engine family");
+            browser.toggleEnginePicker();
+            for (int step = 0; step < browser.engineCount(); ++step) {
+                browser.cycleEngine(1);
+                check(allowed.contains(browser.engineFocus()), mode + " controller cycling remains in its engine family");
+            }
+            int before = browser.engine;
+            check(!browser.selectEngine(i == 1 ? VoicePatch.FM : SoundPresets.SAMPLE) && browser.engine == before,
+                mode + " rejects a direct selection outside the engine family");
+            mode.fit(draft);
+            check(mode.accepts(draft) && draft.pathCell(0, 0, 0) == 21 && draft.gate(21),
+                mode + " defaults leave the lane's sequence intact");
+            for (int lane = 0; lane < Pattern.GROUPS; ++lane)
+                check(mode.offers(SoundPresets.engine(draft.collisionModel(lane), draft.collisionSynth(lane))),
+                    mode + " has a compatible collision default");
+        }
+        Pattern legacy = new Pattern();
+        legacy.setGroup(0, 0, MotionPatch.MODEL);
+        SoundBrowser saved = new SoundBrowser(legacy, 0, false, 0, false, SoundPresets::options, TrkrBanks.Mode.SAMPLE);
+        check(saved.engine == SoundPresets.MOTION_ENGINE && saved.engineCount() == 3,
+            "an assigned older sample engine can still be auditioned and edited");
+        check(!TrkrBanks.Mode.MIDI_CC.offers(VoicePatch.FM), "MIDI CC has no audio engine picker");
+    }
+
+    private static void restoredBrowserCategories() {
+        Pattern pattern = new Pattern();
+        int head = 2;
+        int model = pattern.group(head, 0);
+        int category = SoundPresets.type(pattern, head, SoundPresets.engine(pattern, head), false);
+        check(category == 2, "hat patch carries the third percussion category");
+        SoundBrowser browser = new SoundBrowser(pattern, head, false, category, true,
+            SynthPresets::options, TrkrBanks.Mode.SYNTH);
+        check(browser.engine == SoundPresets.FM_FULL_ENGINE && browser.type() == 0 && browser.selected() != null,
+            "a percussion lane recalled under SYNTH opens on the first playable Bass preset");
+        for (int i = 0; i < browser.engineCount(); ++i) {
+            browser.selectEngine(browser.offeredEngine(i));
+            check(browser.type() == 0, "each offered synth starts in Bass");
+            check(browser.selectType(1) && browser.selected() != null, "Pad selection and audition target exist");
+            check(!browser.selectType(2) && !browser.selectType(-1) && browser.type() == 1,
+                "out-of-range category inputs preserve the selection");
+        }
+        check(pattern.group(head, 0) == model && pattern.synth(head) == VoicePatch.FM,
+            "browsing preserves the restored lane assignment");
+        SoundPresets.apply(pattern, head, ScannedPatch.ID, 1, SynthPresets.options(ScannedPatch.ID, 1)[0]);
+        browser = new SoundBrowser(pattern, head, false, 1, true, SynthPresets::options, TrkrBanks.Mode.SYNTH);
+        check(browser.type() == 1 && browser.selected() == null && browser.types()[1].equals("Pad"),
+            "reopening a supported melodic Pad keeps its category and stored sound");
+    }
+
+    private static void melodicLibrary() {
+        int[] engines = {SoundPresets.FM_FULL_ENGINE, SoundPresets.LOWFORM_ENGINE, SoundPresets.NOISE_FULL_ENGINE,
+            SoundPresets.RESON_FULL_ENGINE, SoundPresets.TABLE_FULL_ENGINE};
+        Pattern pattern = new Pattern();
+        TrkrBanks.Mode.SYNTH.fit(pattern);
+        SoundBrowser browser = new SoundBrowser(pattern, 0, false, 0, false, SynthPresets::options, TrkrBanks.Mode.SYNTH);
+        check(java.util.Arrays.equals(browser.types(), new String[]{"Bass", "Pad"}), "SYNTH has melodic categories");
+        for (int engine : engines) {
+            for (int category = 0; category < 2; ++category) {
+                for (SoundPresets.Preset preset : SynthPresets.options(engine, category)) {
+                    SoundPresets.apply(pattern, 0, engine, category, preset);
+                    int model = pattern.group(0, 0);
+                    int attack = pattern.voice(0, model, VoicePatch.ATTACK);
+                    check(attack == (category == 0 ? 8 : 440), "melodic preset keeps its ROUT envelope");
+                    int[] words = SoundPresets.patchWords(pattern, 0, engine, model, preset);
+                    check(SoundPresets.userPreset(preset.name, engine, category, 0, model, words) != null,
+                        "melodic factory values validate on the matching TRKR engine: " + preset.name);
+                }
+            }
+        }
+        browser.selectEngine(SoundPresets.TABLE_FULL_ENGINE);
+        browser.selectType(1);
+        check(browser.rows() == 2 && browser.selected().name.equals("Table Spline Drift"), "a new engine lists only Pad patches");
+    }
+
+    private static void attackCurves() {
+        int lane = 2, cell = 31, model = 0;
+        Pattern project = new Pattern();
+        project.setGroup(lane, 0, model);
+        project.setVoice(lane, model, VoicePatch.AMP_CURVE, 75);
+        project.setVoice(lane, model, VoicePatch.FILTER_CURVE, -40);
+        project.setCollisionVoice(lane, VoicePatch.AMP_CURVE, -35);
+        project.setVoiceLock(lane, cell, VoicePatch.FILTER_CURVE, 25);
+        Pattern kit = Pattern.fromKit(new Pattern(), project.kitSnapshot());
+        Pattern recalled = Pattern.fromSnapshot(new Pattern(), project.snapshot());
+        check(kit.voice(lane, model, VoicePatch.AMP_CURVE) == 75 && kit.collisionVoice(lane, VoicePatch.AMP_CURVE) == -35
+            && recalled.voiceLock(lane, cell, VoicePatch.FILTER_CURVE) == 25, "kit, collision patch and cell recall distinct curves");
+        Pattern other = new Pattern();
+        other.copySound(0, project, lane);
+        int[] words = SoundPresets.patchWords(other, 0, VoicePatch.FM, model, null);
+        check(words[words.length - 3] == 75 && words[words.length - 2] == -40, "preset capture and sound clipboard preserve both curves");
+        Pattern prior = new Pattern();
+        prior.setVoiceLock(lane, cell, VoicePatch.CUTOFF, 987);
+        byte[] bytes = Base64.getDecoder().decode(prior.snapshot());
+        int oldBytes = Pattern.ATTACK_CURVES * Integer.BYTES, newBytes = Pattern.WORDS * Integer.BYTES;
+        ByteBuffer older = ByteBuffer.allocate(bytes.length - newBytes + oldBytes);
+        older.put(bytes, 0, oldBytes).put(bytes, newBytes, bytes.length - newBytes);
+        older.putInt(Pattern.LOCK_BASE * Integer.BYTES, (lane * Pattern.CELLS + cell) * VoicePatch.AMP_CURVE + VoicePatch.CUTOFF);
+        Pattern migrated = Pattern.fromSnapshot(project, Base64.getEncoder().encodeToString(older.array()));
+        check(migrated.voiceLock(lane, cell, VoicePatch.CUTOFF) == 987
+            && migrated.voice(lane, model, VoicePatch.AMP_CURVE) == 0
+            && migrated.collisionVoice(lane, VoicePatch.AMP_CURVE) == 0, "0.24.3 uses linear curves and its original lock stride");
+    }
+
+    private static void previousPhysicalLayout() {
+        Pattern source = new Pattern();
+        source.setVoice(3, MotionPatch.MODEL, VoicePatch.AMP_CURVE, -35);
+        source.setVoiceLock(3, 87, VoicePatch.FILTER_CURVE, 65);
+        byte[] snapshot = Base64.getDecoder().decode(source.snapshot());
+        int oldBytes = Pattern.V0248_WORDS * 4, newBytes = Pattern.WORDS * 4;
+        ByteBuffer old = ByteBuffer.allocate(snapshot.length - newBytes + oldBytes);
+        old.put(snapshot,0,oldBytes).put(snapshot,newBytes,snapshot.length-newBytes);
+        old.putInt(Pattern.LOCK_BASE * 4, (3*Pattern.CELLS+87)*MembraneKickPatch.FIRST+VoicePatch.FILTER_CURVE);
+        Pattern upgraded = Pattern.fromSnapshot(new Pattern(), Base64.getEncoder().encodeToString(old.array()));
+        check(upgraded.voiceLock(3,87,VoicePatch.FILTER_CURVE)==65 &&
+                upgraded.voice(3,MotionPatch.MODEL,VoicePatch.AMP_CURVE)==-35, "0.24.8 locks and attack curves migrate");
+        byte[] kit = Base64.getDecoder().decode(source.kitSnapshot());
+        ByteBuffer priorKit = ByteBuffer.allocate(kit.length-newBytes+oldBytes);
+        priorKit.put(kit,0,priorKit.capacity()-4).put(kit,kit.length-4,4);
+        Pattern sound=Pattern.fromKit(new Pattern(),Base64.getEncoder().encodeToString(priorKit.array()));
+        check(sound.voice(3,MotionPatch.MODEL,VoicePatch.AMP_CURVE)==-35 &&
+                sound.voice(3,MembraneKickPatch.ID,MembraneKickPatch.TUNE)==43,"0.24.8 kits keep their curves and initialize new engines");
+    }
+
     public static void main(String[] args) {
+        previousPhysicalLayout();
+        attackCurves();
+        restoredBrowserCategories();
+        melodicLibrary();
+        bankEngineFilters();
         contextualPages();
         grainRecall();
         weaveRecall();
@@ -269,8 +417,8 @@ public final class SoundPresetsTest {
         source.setVoiceLock(0, 0, VoicePatch.CUTOFF, 2450);
         int[] original = source.values.clone();
         SoundBrowser browser = new SoundBrowser(source, 0, false, 0, false, SoundPresets::options);
-        String[] orderedEngines = {"FM FULL", "FM LITE", "LOWFORM", "NOISE FULL", "NOISE LITE", "RESON FULL", "RESON LITE", "WT FULL", "WT LITE",
-            "CUT-UPS", "GRAINS", "MOTION", "SAMPLE", "SLICE", "TEXTURE", "WAVESETS", "WEAVE"};
+        String[] orderedEngines = {"FM FULL", "FM LITE", "LOWFORM", "NOISE FULL", "NOISE LITE", "RESON FULL", "RESON LITE", "MEMBRANE KICK", "MEDIUM", "SCANNED", "WT FULL", "WT LITE",
+            "CUT-UPS", "GRAINS", "MOTION", "ONESHOT", "SLICER", "TEXTURE", "WAVESETS", "WEAVE"};
         check(orderedEngines.length == SoundBrowser.ENGINE_COUNT && SoundBrowser.ENGINE_COUNT == SoundPresets.ENGINES.length,
             "the picker includes every engine");
         for (int i = 0; i < orderedEngines.length; ++i) {
@@ -312,7 +460,9 @@ public final class SoundPresetsTest {
         for (int engine = 0; engine < SoundPresets.ENGINES.length; ++engine) {
             for (int type = 0; type < SoundPresets.types(engine).length; ++type) {
                 SoundPresets.Preset[] options = SoundPresets.options(engine, type);
-                check(options.length >= 5 && options[0].name.equals("Default"), "every filter has Default and four choices");
+                if (engine < MembraneKickPatch.ID)
+                    check(options.length >= 5 && options[0].name.equals("Default"), "every original filter has Default and four choices");
+                else check(options.length >= 4, "ported engine includes its ROUT factory patches");
                 for (SoundPresets.Preset preset : options) {
                     if (preset != options[0] && (!SoundPresets.isFullEngine(engine) || type == 0))
                         check(names.add(preset.name), "unique preset " + preset.name);

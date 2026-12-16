@@ -2,7 +2,7 @@ package com.s3g.trkr;
 
 /** A rectangular clipboard with the cell data and timed visits on its selected planes. */
 final class GridClipboard {
-    static final int ALL_PLANES = (1 << Pattern.PLANES) - 1;
+    static final int ALL_PLANES = (1 << Pattern.PLANES) - 1, MICROTIME = 1 << Pattern.PLANES;
 
     static final class Area {
         final int x, y, width, height;
@@ -28,19 +28,28 @@ final class GridClipboard {
     final int planes;
     final boolean cut;
     private final Pattern snapshot, source;
-    private final int revision;
+    private final int revision, lane;
 
     GridClipboard(Pattern source, Area area, int planes, boolean cut, int revision) {
+        this(source, area, planes, cut, revision, 0);
+    }
+
+    GridClipboard(Pattern source, Area area, int planes, boolean cut, int revision, int lane) {
         this.source = source;
         snapshot = new Pattern(source);
         this.area = area;
         this.planes = planes;
         this.cut = cut;
         this.revision = revision;
+        this.lane = lane;
     }
 
+    boolean timingOnly() { return planes == MICROTIME; }
+
     boolean includes(int plane) { return (planes & (1 << plane)) != 0; }
-    boolean from(Pattern pattern) { return source == pattern; }
+    boolean from(Pattern pattern) {
+        return source == pattern;
+    }
 
     boolean fits(Pattern target, int anchor) {
         return anchor >= 0 && anchor < Pattern.CELLS
@@ -54,6 +63,15 @@ final class GridClipboard {
         if (cut && (target != source || currentRevision != revision)) return "The cut source changed. Select and cut it again";
 
         int offset = anchor - area.first();
+        if (timingOnly()) {
+            if (cut) clearMicrotime(target, area);
+            for (int row = 0; row < area.height; ++row) {
+                int start = area.first() + row * Pattern.COLS;
+                for (int cell = start; cell < start + area.width; ++cell)
+                    target.setCellMicrotime(cell + offset, snapshot.editableCellMicrotime(lane, cell));
+            }
+            return null;
+        }
         Pattern next = new Pattern(target);
         for (int plane = 0; plane < Pattern.PLANES; ++plane) {
             if (!includes(plane)) continue;
@@ -69,6 +87,13 @@ final class GridClipboard {
         return null;
     }
 
+    static void clearMicrotime(Pattern pattern, Area area) {
+        for (int row = 0; row < area.height; ++row) {
+            int start = area.first() + row * Pattern.COLS;
+            for (int cell = start; cell < start + area.width; ++cell) pattern.setCellMicrotime(cell, 0);
+        }
+    }
+
     static void delete(Pattern pattern, Area area, int planes) {
         for (int plane = 0; plane < Pattern.PLANES; ++plane) {
             if ((planes & (1 << plane)) == 0) continue;
@@ -82,9 +107,7 @@ final class GridClipboard {
         for (int i = 0; i < pattern.length(plane, group); ++i) {
             int cell = pattern.pathCell(plane, group, i);
             if (area.contains(cell)) continue;
-            pattern.values[base + 2 + count * 2] = cell;
-            pattern.values[base + 3 + count * 2] = pattern.dwell(plane, group, i);
-            ++count;
+            pattern.copyVisit(plane, group, count++, pattern, i, cell);
         }
         pattern.values[base] = count;
         return count;
@@ -97,8 +120,7 @@ final class GridClipboard {
             int cell = snapshot.pathCell(plane, group, i);
             if (!area.contains(cell)) continue;
             if (count == Pattern.POINTS) return false;
-            next.values[base + 2 + count * 2] = cell + offset;
-            next.values[base + 3 + count++ * 2] = snapshot.dwell(plane, group, i);
+            next.copyVisit(plane, group, count++, snapshot, i, cell + offset);
         }
         next.values[base] = count;
         return true;
@@ -114,6 +136,7 @@ final class GridClipboard {
                     next.setGate(cell, false);
                     for (int group = 0; group < Pattern.GROUPS; ++group) {
                         next.setSlice(group, cell, 0);
+                        next.setCellMicrotimeDefault(group, cell, 0);
                         next.clearVoiceLocks(group, cell);
                     }
                 }
@@ -130,7 +153,11 @@ final class GridClipboard {
                 if (next.locked(plane, target) != snapshot.locked(plane, cell)) next.toggleLock(plane, target);
                 if (plane == 0) {
                     next.setGate(target, snapshot.gate(cell));
-                    for (int group = 0; group < Pattern.GROUPS; ++group) next.setSlice(group, target, snapshot.slice(group, cell));
+                    for (int group = 0; group < Pattern.GROUPS; ++group) {
+                        next.setSlice(group, target, snapshot.slice(group, cell));
+                        next.setBlank(group, target, snapshot.blank(group, cell));
+                        next.setCellMicrotimeDefault(group, target, snapshot.cellMicrotime(group, cell));
+                    }
                 }
             }
         }

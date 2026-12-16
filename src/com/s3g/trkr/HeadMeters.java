@@ -4,12 +4,9 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 
-import static com.s3g.trkr.PanelView.BACK;
 import static com.s3g.trkr.PanelView.COLORS;
-import static com.s3g.trkr.PanelView.DECK_PLOT_BG;
 import static com.s3g.trkr.PanelView.DIM;
 import static com.s3g.trkr.PanelView.LINE;
-import static com.s3g.trkr.PanelView.PANEL;
 import static com.s3g.trkr.PanelView.TEXT;
 
 /** Four playback-aligned strip meters. Snapshot offsets match native/Engine.h. */
@@ -20,12 +17,12 @@ final class HeadMeters {
     private static final int HEAD_WORDS = VOICES + 3 * VOICE_WORDS;
     static final int WORDS = Pattern.GROUPS * HEAD_WORDS;
     static final int GRID = 4;
-    private static final int MIX = 3;
-    private static final String[] MODES = {"ENGINE", "SCOPE", "STEREO", "MIX"};
+    private static final int MIX = 1;
+    private static final String[] MODES = {"LANES", "MIX"};
     private static final String[] HEADS = {"A", "B", "X", "Y"};
     private static final String[] CHANNELS = {"L", "R"};
-    private static final int LEFT = 24, TOP = 68, WIDTH = 450, HEIGHT = 220, GAP = 12;
-    private static final int NAV_Y = 15, NAV_W = 94, NAV_H = 42, GRID_X = 842;
+    private static final int LEFT = 24, TOP = 82, WIDTH = 450, HEIGHT = 213, GAP = 12;
+    private static final int NAV_Y = PanelView.WIDE_HEAD_TOP, NAV_W = 94, NAV_H = PanelView.WIDE_HEAD_HEIGHT;
     private final PanelView panel;
     private final Path trace = new Path();
     private int mode;
@@ -40,10 +37,9 @@ final class HeadMeters {
     void resetMix() { if (mix != null) mix.reset(); }
 
     void draw(Canvas c, Pattern pattern, int selected, long[] frames, TrkrAudio audio) {
-        panel.text(c, "METERS", LEFT, 43, 25, TEXT);
+        panel.drawPanelHeader(c, "METERS");
         for (int i = 0; i < MODES.length; ++i)
-            panel.deckAction(c, MODES[i], navX(i), NAV_Y, NAV_W, NAV_H, mode == i, TEXT);
-        panel.deckAction(c, "GRID", GRID_X, NAV_Y, NAV_W, NAV_H, false, TEXT);
+            panel.deckTab(c, MODES[i], navX(i), NAV_W, NAV_Y + 29, NAV_Y + NAV_H, mode == i);
         if (showingMix()) {
             if (mix == null) mix = new MixMeters(panel);
             mix.draw(c, this, audio.readMixMeters());
@@ -54,7 +50,7 @@ final class HeadMeters {
 
     int tap(float x, float y) {
         if (y >= NAV_Y && y < NAV_Y + NAV_H) {
-            if (x >= GRID_X && x < GRID_X + NAV_W) return GRID;
+            if (panel.isPanelBack(x, y)) return GRID;
             for (int i = 0; i < MODES.length; ++i)
                 if (x >= navX(i) && x < navX(i) + NAV_W) mode = i;
         }
@@ -73,27 +69,33 @@ final class HeadMeters {
         final long source = data[offset + 2];
         final int model = source == 0 ? pattern.group(group, 0) : (int) (source >>> 32 & 0xff) - 1;
         final int synth = source == 0 ? pattern.synth(group) : (int) (source >>> 40 & 0xff) - 1;
-        boolean sample = Pattern.usesSample(model);
+
         String name = model < VoicePatch.SYNTHS ? VoicePatch.SYNTH_NAMES[synth] + "  /  " + Pattern.MODELS[model]
             : Pattern.MODELS[model];
-        panel.fill(c, x, y, WIDTH, HEIGHT, PANEL);
-        panel.box(c, x + .5f, y + .5f, WIDTH - 1, HEIGHT - 1, selected ? color : LINE, 1);
+        panel.fill(c, plotX, y + 31, plotW, 1, LINE);
+        if (selected) panel.fill(c, plotX, y + 31, 22, 2, color);
         panel.text(c, HEADS[group], x + 13, y + 26, 21, color);
         panel.text(c, name, x + 44, y + 25, 17, TEXT);
         if (!pattern.heardInMix(group)) {
             String status = !pattern.internal(group) ? "NO AUDIO" : pattern.muted(group) ? "MUTED" : "SOLO CUT";
             panel.paint.setTextSize(13);
             panel.text(c, status, x + WIDTH - 13 - panel.paint.measureText(status), y + 25, 13, DIM);
-        } else if (mode == 0 && sample && (int) source == 0 && source != 0) {
+        } else if (Pattern.usesSample(model) && (int) source == 0 && source != 0) {
             panel.text(c, "LOAD AUDIO", x + WIDTH - 92, y + 25, 13, DIM);
         }
 
-        panel.fill(c, plotX, plotY, plotW, plotH, DECK_PLOT_BG);
+        int stereoW = 126, scopeW = plotW - stereoW - GAP, stereoX = plotX + scopeW + GAP;
+        int graphY = plotY + 18, graphH = plotH - 18;
+        panel.text(c, "SCOPE", plotX, plotY + 12, 12, DIM);
+        panel.text(c, "STEREO", stereoX, plotY + 12, 12, DIM);
+        panel.fill(c, stereoX - GAP / 2, graphY + 4, 1, graphH - 8, LINE);
         c.save();
-        c.clipRect(plotX, plotY, plotX + plotW, plotY + plotH);
-        if (mode == 2) drawStereo(c, data, offset, plotX, plotY, plotW, plotH, color);
-        else if (mode == 1 || !sample) drawScope(c, data, offset, plotX, plotY, plotW, plotH, color);
-        else drawSample(c, data, offset, plotX, plotY, plotW, plotH, color);
+        c.clipRect(plotX, graphY, plotX + scopeW, graphY + graphH);
+        drawScope(c, data, offset, plotX, graphY, scopeW, graphH, color);
+        c.restore();
+        c.save();
+        c.clipRect(stereoX, graphY, stereoX + stereoW, graphY + graphH);
+        drawStereo(c, data, offset, stereoX, graphY, stereoW, graphH, color);
         c.restore();
 
         drawLevels(c, data[offset], data[offset + 1], x + 12, y + 177, WIDTH - 24, color);
@@ -107,13 +109,12 @@ final class HeadMeters {
             float peak = levelPosition(peakValue);
             float average = levelPosition((int) (rms >>> (32 * ch)));
             panel.text(c, CHANNELS[ch], x + 1, top + 10, 12, DIM);
-            panel.fill(c, trackX, top + 1, trackW, 10, BACK);
-            panel.fill(c, trackX, top + 1, average * trackW, 10, shade(color, 130));
+            panel.fill(c, trackX, top + 6, trackW, 1, LINE);
             for (int db = 12; db < 60; db += 12)
-                panel.fill(c, trackX + trackW * (1 - db / 60f), top + 1, 1, 10, LINE);
-            if (peak > 0) panel.fill(c, trackX + peak * (trackW - 2), top + 1, 2, 10, color);
-            if (peakValue >= 32767)
-                panel.fill(c, trackX + trackW + 4, top + 1, 4, 10, COLORS[0]);
+                panel.fill(c, trackX + trackW * (1 - db / 60f), top + 4, 1, 5, LINE);
+            panel.fill(c, trackX, top + 5, average * trackW, 3, color);
+            if (peak > 0) panel.fill(c, trackX + peak * (trackW - 2), top + 2, 2, 9, color);
+            if (peakValue >= 32767) panel.fill(c, trackX + trackW + 4, top + 3, 3, 7, COLORS[0]);
         }
         panel.text(c, "0 dB", trackX + trackW + 8, y + 25, 10, DIM);
     }
@@ -138,7 +139,7 @@ final class HeadMeters {
                 if (i == 0) trace.moveTo(px, py);
                 else trace.lineTo(px, py);
             }
-            stroke(c, channel == 0 ? color : shade(TEXT, 145), channel == 0 ? 1.2f : 2.4f);
+            stroke(c, channel == 0 ? color : shade(TEXT, 145), channel == 0 ? 1f : 1.6f);
         }
     }
 
@@ -147,7 +148,7 @@ final class HeadMeters {
         panel.fill(c, midX, y + 6, 1, h - 12, LINE);
         panel.fill(c, midX - radius, midY, radius * 2, 1, LINE);
         panel.text(c, "MID", midX + 7, y + 16, 11, DIM);
-        panel.text(c, "SIDE", midX + radius + 7, midY + 4, 11, DIM);
+        panel.text(c, "SIDE", x + w - 32, midY - 5, 11, DIM);
         long peaks = data[offset];
         float range = Math.max(2048, Math.max((int) peaks, (int) (peaks >>> 32)));
         trace.rewind();
@@ -158,36 +159,7 @@ final class HeadMeters {
             if (i == 0) trace.moveTo(px, py);
             else trace.lineTo(px, py);
         }
-        stroke(c, color, 1.5f);
-    }
-
-    private void drawSample(Canvas c, long[] data, int offset, int x, int y, int w, int h, int color) {
-        float middle = y + h * .5f;
-        panel.fill(c, x, middle, w, 1, LINE);
-        for (int i = 0; i < WAVE_POINTS; ++i) {
-            int wave = point(data, offset + WAVE, i);
-            float high = (wave >> 16) * h * .44f / 32768, low = (short) wave * h * .44f / 32768;
-            panel.fill(c, x + i * w / (float) WAVE_POINTS, middle - high,
-                w / (float) WAVE_POINTS - 1, high - low, shade(DIM, 105));
-        }
-        for (int voice = 0; voice < 3; ++voice) {
-            int base = offset + VOICES + voice * VOICE_WORDS;
-            long region = data[base];
-            if (region == 0) continue;
-            int ink = voice == 2 ? TEXT : color;
-            float start = normalized(region, 0), end = normalized(region, 16);
-            panel.fill(c, x + start * w, y + h - 8, Math.max(2, (end - start) * w), 3, shade(ink, 160));
-            for (int i = 1; i <= FRAGMENTS; ++i) {
-                long fragment = data[base + i];
-                if (fragment == 0) continue;
-                float at = x + normalized(fragment, 0) * w;
-                float phase = normalized(fragment, 16);
-                float from = normalized(fragment, 32), to = normalized(fragment, 48);
-                float row = y + 8 + phase * (h - 24);
-                panel.fill(c, x + from * w, row, Math.max(2, (to - from) * w), 1, shade(ink, 85));
-                panel.fill(c, at - 1.5f, row - 4, 3, 9, shade(ink, 255 - (int) (phase * 105)));
-            }
-        }
+        stroke(c, color, 1f);
     }
 
     private void stroke(Canvas c, int color, float width) {
@@ -201,10 +173,6 @@ final class HeadMeters {
 
     private static int point(long[] data, int base, int index) {
         return (int) (data[base + index / 2] >>> ((index % 2) * 32));
-    }
-
-    private static float normalized(long packed, int shift) {
-        return (packed >>> shift & 0xffffL) / 65535f;
     }
 
     private static float levelPosition(int level) {

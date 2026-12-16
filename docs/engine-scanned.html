@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SCANNED · s3g TRKR manual</title>
+    <meta name="description" content="SCANNED settings, examples and parameter reference for s3g TRKR.">
+    <link rel="stylesheet" href="assets/styles.css">
+    <script src="assets/lightbox.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="index.html">s3g TRKR <span>MANUAL</span></a>
+      <nav class="top-nav" aria-label="Manual chapters">
+        <a href="index.html">Start</a>
+        <a href="interface.html">Interface</a>
+        <a href="sequence.html">Sequencing</a>
+        <a href="sound.html" aria-current="location">Sound</a>
+        <a href="mix.html">Mix</a>
+        <a href="midi.html">MIDI</a>
+        <a href="projects.html">Projects</a>
+        <a href="https://github.com/s3g/s3g-trkr">GitHub</a>
+      </nav>
+    </header>
+    <div class="page-shell">
+      <main class="content" id="content">
+        <p class="reference-parent"><a href="sound.html#engine-guides">Engine guides</a></p>
+        <h1>SCANNED</h1>
+        <p class="lead">Pitched strings with scanned motion or Karplus–Strong plucks.</p>
+        <h2 id="starting-sound">Starting sound</h2>
+        <p>In a SYNTH bank, try <strong>Bass → Wound String</strong> on a pitch path. Raise <strong>STRING DISPERSION</strong> to hear a stiffer wire, then compare <strong>Pad → Scanned Drift</strong> on the same notes. The velocity sheet sets contact strength during the amp gate.</p>
+        <h2 id="parameter-pages">Parameter pages</h2>
+        <div class="table-scroll"><table class="parameter-table">
+          <thead><tr><th scope="col">Page</th><th scope="col">Control</th><th scope="col">What it controls</th></tr></thead>
+          <tbody>
+            <tr><td>EXCITE</td><td>MODEL</td><td>SCAN reads the changing shape of a simulated string. STRING uses a tuned feedback delay for plucked or struck tones.</td></tr>
+            <tr><td>EXCITE</td><td>NOTE EXCITER</td><td>How the next note starts the string moving. Choose PLUCK, STRIKE, or NOISE.</td></tr>
+            <tr><td>EXCITE</td><td>STRIKE POSITION / INITIAL EXCITATION</td><td>Where and how strongly the next note excites the string. Strike position is available for PLUCK and STRIKE.</td></tr>
+            <tr><td>EXCITE</td><td>BRIGHTNESS</td><td>Amount of high-frequency detail in the sound.</td></tr>
+            <tr><td>EXCITE</td><td>SUSTAINED DRIVE / TOUCH DRIVE</td><td>Energy added while a note is held. TOUCH DRIVE scales with trig velocity.</td></tr>
+            <tr><td>EXCITE</td><td>FREEZE SHAPE</td><td>In SCAN, holds the current string shape. Turn it off to resume motion and reveal the motion controls.</td></tr>
+            <tr><td>BODY</td><td>DAMPING</td><td>Adds resistance to the motion in SCAN and darkens repeated trips through the delay in STRING.</td></tr>
+            <tr><td>BODY · SCAN</td><td>MOTION RATE</td><td>How quickly the string shape evolves while the played pitch stays fixed.</td></tr>
+            <tr><td>BODY · SCAN</td><td>BODY PROFILE</td><td>Distribution of mass and tension. EVEN uses a uniform string. RAMP, COSINE, and IRREGULAR distribute them unevenly.</td></tr>
+            <tr><td>BODY · SCAN</td><td>MASS VARIATION / TENSION VARIATION</td><td>Strength of the chosen uneven profile.</td></tr>
+            <tr><td>BODY · SCAN</td><td>ANCHOR STIFFNESS</td><td>How strongly the string pulls toward its resting shape.</td></tr>
+            <tr><td>BODY · STRING</td><td>STRING DECAY</td><td>How long the delay loop rings.</td></tr>
+            <tr><td>BODY · STRING</td><td>STRING DISPERSION</td><td>How much the partials spread, giving the sound a stiffer wire character.</td></tr>
+          </tbody>
+        </table></div>
+        <p>Use the lane’s amp and filter envelopes to shape the result. Open <a href="sequence.html#trig-locks">trig locks</a> to change engine settings for an individual cell.</p>
+        <nav class="chapter-nav" aria-label="More references">
+          <a href="sound.html#engine-guides">← Engine guides</a>
+          <a href="engine-wt.html">WT →</a>
+        </nav>
+      </main>
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <ul><li><a href="#starting-sound">Starting sound</a></li><li><a href="#parameter-pages">Parameter pages</a></li></ul>
+      </nav>
+    </div>
+    <dialog class="lightbox" aria-label="Enlarged manual figure">
+      <form method="dialog"><button type="submit" autofocus>Close image</button></form>
+      <img alt="">
+    </dialog>
+  </body>
+</html>

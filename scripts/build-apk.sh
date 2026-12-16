@@ -29,7 +29,7 @@ extra_sources=()
 if [[ ${1:-} == --performance ]]; then
     manifest="$root/tests/android/AndroidManifest.xml"
     output="$build/trkr-performance.apk"
-    extra_sources=("$root/tests/android/PerformanceActivity.java")
+    extra_sources=("$root/tests/android/PerformanceActivity.java" "$root/tests/android/PanelNavigationCheck.java")
 elif [[ $# != 0 ]]; then
     printf 'Usage: %s [--performance]\n' "$0" >&2
     exit 2
@@ -56,13 +56,25 @@ if [[ -f "$analysis_deps/flucoma-core/include/flucoma/algorithms/public/MelBands
     cp "$analysis_deps/flucoma-core/LICENSE.md" "$work/assets/licenses/FluCoMa-LICENSE.txt"
     for license in "$analysis_deps"/eigen/COPYING.*; do cp "$license" "$work/assets/licenses/Eigen-${license##*/}"; done
 fi
-javac --release 8 -encoding UTF-8 -classpath "$android" \
-    -d "$work/classes" "$root"/src/com/s3g/trkr/*.java ${extra_sources[@]+"${extra_sources[@]}"}
+cache="${TRKR_SHIZUKU_CACHE:-$build/shizuku}"
+bash "$root/scripts/shizuku-deps.sh" "$cache"
+classpath="$android:$cache/annotation-1.3.0.jar"
+libraries=()
+for artifact in api provider shared aidl; do
+    library="$work/$artifact.jar"
+    unzip -p "$cache/$artifact-13.1.5.aar" classes.jar > "$library"
+    libraries+=("$library")
+    classpath="$classpath:$library"
+done
+mkdir -p "$work/generated"
+"$tools/aidl" -o"$work/generated" "$root/src/aidl/com/s3g/trkr/IUsbMidi.aidl"
+javac --release 8 -encoding UTF-8 -classpath "$classpath" \
+    -d "$work/classes" "$root"/src/com/s3g/trkr/*.java "$work/generated/com/s3g/trkr/IUsbMidi.java" ${extra_sources[@]+"${extra_sources[@]}"}
 jar cf "$work/classes.jar" -C "$work/classes" .
-"$tools/d8" --min-api 26 --lib "$android" --output "$work/dex" "$work/classes.jar"
+"$tools/d8" --min-api 26 --lib "$android" --output "$work/dex" "$work/classes.jar" "${libraries[@]}"
 "$tools/aapt2" compile --dir "$root/res" -o "$work/resources.zip"
 "$tools/aapt2" link -R "$work/resources.zip" --manifest "$manifest" -I "$android" -A "$work/assets" \
-    --min-sdk-version 26 --target-sdk-version 34 --version-code 41 --version-name 0.22.4 \
+    --min-sdk-version 26 --target-sdk-version 34 --version-code 66 --version-name 0.27.7 \
     -o "$work/trkr.apk"
 cp "$work/dex/classes.dex" "$work/"
 cp "$native/libtrkr.so" "$work/lib/arm64-v8a/"

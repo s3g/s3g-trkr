@@ -15,6 +15,11 @@ void check(bool condition, const char* message) {
     std::exit(1);
 }
 
+// Recover the linear mix in PCM units when testing voice sums and envelope ratios.
+double beforeOutput(int pcm) {
+    return pcm / (1.0 - std::abs(pcm) / 32767.0);
+}
+
 struct Fixture {
     static constexpr int rate = 9600;
     static constexpr int tickFrames = 60;
@@ -28,7 +33,6 @@ struct Fixture {
     explicit Fixture(int sampleRate = rate) : engine(sampleRate) {
         settings[0] = 100;
         settings[1] = 1;
-        settings[trkr::fxReturnOffset] = 100;
         for (int g = 0; g < trkr::groups; ++g) {
             path(0, g, 96, {g});
             path(1, g, 96, {g});
@@ -57,9 +61,9 @@ struct Fixture {
     }
     int& cell(int plane, int cell) { return settings[2 + plane * trkr::cells + cell]; }
     int& group(int g, int field) { return settings[trkr::groupOffset + g * trkr::groupWords + field]; }
-    int& pathRate(int p, int g) { return settings[trkr::headOffset + (p * trkr::groups + g) * trkr::headWords + 1]; }
+    int& pathRate(int p, int g) { return settings[trkr::pathOffset(p, g) + 1]; }
     int& dwell(int p, int g, int i) {
-        return settings[trkr::headOffset + (p * trkr::groups + g) * trkr::headWords + 3 + 2 * i];
+        return settings[trkr::pathOffset(p, g) + 3 + 2 * i];
     }
     int& patch(int g, int engine, int field) {
         int offset = engine >= trkr::cutModel ? trkr::voicePatchOffset(g, engine)
@@ -67,7 +71,7 @@ struct Fixture {
         return settings[offset + field];
     }
     void path(int p, int g, int ticks, std::initializer_list<int> cells) {
-        int index = trkr::headOffset + (p * trkr::groups + g) * trkr::headWords;
+        int index = trkr::pathOffset(p, g);
         settings[index++] = int(cells.size());
         settings[index++] = 1;
         for (int c : cells) {
@@ -93,6 +97,175 @@ struct Fixture {
         return std::any_of(pcm.begin(), pcm.end(), [](int16_t s) { return s != 0; });
     }
 };
+
+void visitMicrotimeAndQuantization() {
+    using namespace trkr;
+    Fixture f;
+    f.settings[straightOffset] = 1;
+    f.path(0, 0, 24, {0, 0, 1});
+    for (int g = 1; g < groups; ++g) f.path(0, g, 24, {});
+    f.path(2, 0, 24, {});
+    f.group(0, 2) = 3;
+    f.settings[headOffset + 2] -= 10 * 256;
+    f.settings[headOffset + 4] += 10 * 256;
+    f.apply();
+    f.render(4600);
+    constexpr int quarterOfBeat = Fixture::tickFrames * 24;
+    constexpr int lookahead = Fixture::rate / 50, shift = Fixture::rate / 100;
+    check(f.midi.count == 4 && f.midi.hits[0].offset == lookahead - shift
+        && f.midi.hits[1].offset == quarterOfBeat + lookahead + shift
+        && f.midi.hits[2].offset == 2 * quarterOfBeat + lookahead
+        && f.midi.hits[3].offset == 3 * quarterOfBeat + lookahead - shift,
+        "microtime shifts repeated visits independently and preserves the loop length");
+    check(f.midi.hits[0].note == f.midi.hits[1].note && f.midi.hits[1].note != f.midi.hits[2].note,
+        "signed microtime leaves cell addresses and MIDI pitch intact");
+    f.render(1, false, 1);
+    check(f.midi.count == 1 && f.midi.hits[0].offset == 0, "manual audition remains immediate");
+
+    Fixture sheet;
+    sheet.settings = f.settings;
+    sheet.settings[sliceOffset] = 17 + 8 * 256;
+    sheet.settings[sliceOffset + 1] = 31 - 6 * 256;
+    sheet.settings[headOffset + 2] = 0;
+    sheet.settings[headOffset + 4] = neutralMicrotimeOverride * 256;
+    sheet.apply();
+    sheet.render(4600);
+    check(sheet.midi.count == 4
+        && sheet.midi.hits[0].offset == lookahead + Fixture::rate * 8 / 1000
+        && sheet.midi.hits[1].offset == quarterOfBeat + lookahead
+        && sheet.midi.hits[2].offset == 2 * quarterOfBeat + lookahead - Fixture::rate * 6 / 1000,
+        "cell timing reaches the renderer and an explicit zero visit overrides it");
+    check(sheet.midi.hits[0].note == f.midi.hits[0].note && sheet.midi.hits[2].note == f.midi.hits[2].note,
+        "cell Microtime does not change MIDI pitch");
+
+    Fixture cycle;
+    cycle.settings[straightOffset] = 1;
+    cycle.path(0, 0, 24, {0, 1, 2, 3});
+    for (int g = 1; g < groups; ++g) cycle.path(0, g, 24, {});
+    cycle.path(2, 0, 24, {});
+    cycle.group(0, 2) = 3;
+    cycle.path(timingPlane, 0, 24, {40, 41});
+    cycle.pathRate(timingPlane, 0) = 0;
+    cycle.settings[sliceOffset + 40] = 8 * 256;
+    cycle.settings[sliceOffset + 41] = -6 * 256;
+    cycle.settings[pathOffset(0, 0) + 6] |= neutralMicrotimeOverride * 256;
+    cycle.apply();
+    cycle.render(quarterOfBeat * 4 + lookahead + shift);
+    check(cycle.midi.count == 5 && cycle.midi.hits[0].offset == lookahead + Fixture::rate * 8 / 1000
+        && cycle.midi.hits[1].offset == quarterOfBeat + lookahead + Fixture::rate * 8 / 1000
+        && cycle.midi.hits[2].offset == 2 * quarterOfBeat + lookahead
+        && cycle.midi.hits[3].offset == 3 * quarterOfBeat + lookahead - Fixture::rate * 6 / 1000
+        && cycle.midi.hits[4].offset == 4 * quarterOfBeat + lookahead + Fixture::rate * 8 / 1000,
+        "Microtime runs its own cycle with a separate rate and honors a local visit override");
+    check(cycle.display[displayTiming] != 0, "Microtime reports its own playhead");
+
+    Fixture grid;
+    grid.settings[straightOffset] = 0;
+    grid.path(0, 0, 24, {0, 1, 2});
+    for (int g = 1; g < groups; ++g) grid.path(0, g, 24, {});
+    grid.path(2, 0, 24, {});
+    grid.group(0, 2) = 2;
+    grid.pathRate(0, 0) = (2 << 4) | 1;
+    grid.apply();
+    grid.render(Fixture::tickFrames * 100);
+    check(grid.midi.count == 4 && grid.midi.hits[0].offset == 0
+        && grid.midi.hits[1].offset == Fixture::tickFrames * 48
+        && grid.midi.hits[2].offset > grid.midi.hits[1].offset
+        && grid.midi.hits[3].offset == Fixture::tickFrames * 96,
+        "1/8 quantization snaps the loop to the selected division without dropping crowded visits");
+}
+
+void bankControlsAndMix() {
+    using namespace trkr;
+    Fixture notes, cc;
+    for (auto* fixture : {&notes, &cc}) {
+        fixture->settings[straightOffset] = 0xffff;
+        fixture->path(0, 0, 24, {0, 1, 2, 3});
+        fixture->path(0, 1, 24, {4, 5, 6, 7});
+        for (int g = 0; g < groups; ++g) fixture->path(2, g, 24, {});
+        for (int g = 2; g < groups; ++g) fixture->path(0, g, 24, {});
+    }
+    cc.path(1, 0, 24, {});
+    cc.cell(0, 0) = 80;
+    cc.cell(1, 0) = 31;
+    cc.settings[gateOffset + 1] = 0;
+    cc.apply();
+    notes.apply();
+    std::array<int, groups> numbers {12, 13, -1, -1};
+    cc.engine.setBankControls(2, numbers.data(), true, false, 1, 100);
+    cc.render(1);
+    check(cc.midi.count == 2 && cc.midi.hits[0].channel == 18 && cc.midi.hits[0].note == 12
+        && cc.midi.hits[0].velocity == 80 && cc.midi.hits[1].note == 44 && cc.midi.hits[1].velocity == 31,
+        "the enabled CC lane sends a bank-channel MSB and LSB from the value and fine grids");
+    check(!cc.audible(), "a CC bank never launches a voice");
+    cc.tick(24);
+    check(cc.midi.count == 0 && cc.position(0, 0) == 1 && cc.position(0, 1) == 4,
+        "CC rests hold the previous value and a paused lane keeps its position");
+    notes.tick(48);
+    check(notes.position(0, 0) == 2 && notes.position(0, 1) == 6,
+        "the sound bank advances independently of the control bank");
+
+    Fixture glide;
+    glide.settings[straightOffset] = 0xffff;
+    glide.path(0, 0, 24, {0, 1, 2});
+    glide.path(2, 0, 24, {});
+    glide.cell(0, 0) = 20;
+    glide.cell(0, 1) = 100;
+    glide.settings[gateOffset + 2] = 0;
+    glide.apply();
+    glide.engine.setBankControls(0, numbers.data(), false, true, 1, 100);
+    glide.tick(0);
+    check(glide.midi.count == 1 && glide.midi.hits[0].velocity == 20, "CC glide starts with the first value");
+    glide.tick(36);
+    check(glide.midi.count > 0 && glide.midi.hits[glide.midi.count - 1].velocity > 20
+        && glide.midi.hits[glide.midi.count - 1].velocity < 100, "CC glide traverses intermediate values");
+    glide.tick(48);
+    check(glide.midi.count > 0 && glide.midi.hits[glide.midi.count - 1].velocity == 100,
+        "CC glide reaches its target at the next rest");
+
+    Fixture reference, first, second;
+    for (auto* fixture : {&reference, &first, &second}) {
+        fixture->group(0, 0) = 6;
+        fixture->engine.swapSample(0, new Sample {Fixture::rate, std::vector<int16_t>(4096, 24000)});
+        fixture->apply();
+    }
+    std::array<float, blockFrames * 2> mix {};
+    std::array<int16_t, blockFrames * 2> stereo {};
+    reference.render(blockFrames, false, 1);
+    auto collect = [&](Fixture& f, int pad) {
+        f.engine.render(stereo.data(), blockFrames, false, pad, false, f.display.data(), f.midi,
+            0, 0, nullptr, mix.data());
+    };
+    collect(first, 1);
+    for (int channel = 0; channel < 2; ++channel) {
+        float peak = 0;
+        for (int frame = 0; frame < blockFrames; ++frame)
+            peak = std::max(peak, std::abs(mix[2 * frame + channel]));
+        int shown = (first.display[displayBankPeak] >> (16 * channel)) & 0xffff;
+        check(shown > 0 && shown == int(std::min(1.f, peak) * 32767.f), "bank meter follows post-fader stereo");
+    }
+    first.engine.finishBankMix(mix.data(), stereo.data(), blockFrames);
+    check(std::equal(stereo.begin(), stereo.end(), reference.pcm.begin()),
+        "one bank through the shared output matches the unbanked renderer");
+    collect(second, 1);
+    auto oneBank = mix;
+    Fixture third;
+    third.group(0, 0) = 6;
+    third.engine.swapSample(0, new Sample {Fixture::rate, std::vector<int16_t>(4096, 24000)});
+    third.apply();
+    collect(third, 1);
+    check(std::any_of(oneBank.begin(), oneBank.end(), [](float sample) { return sample != 0; }),
+        "bank render produces a signal before shared output");
+    for (int i = 0; i < int(mix.size()); ++i)
+        check(std::abs(mix[i] - 2 * oneBank[i]) < 1.e-6f, "both banks add to a common mix buffer");
+    mix[0] = 1.5f;
+    mix[1] = -.25f;
+    mix[2] = .5f;
+    first.engine.finishBankMix(mix.data(), stereo.data(), blockFrames);
+    check(stereo[0] == 19660 && stereo[1] == -6553 && stereo[2] == 10922
+        && std::all_of(mix.begin(), mix.end(), [](float sample) { return sample == 0; }),
+        "ROUT output shapes each channel independently after summing, with no gain recovery on the following frame");
+}
 
 void filterLockGlides() {
     using namespace trkr;
@@ -300,10 +473,10 @@ void stolenVoiceFade() {
         int one = f.pcm[f.pcm.size() - 2];
         f.render(fade, false, 0, false, preview);
         int two = f.pcm[f.pcm.size() - 2];
-        check(one > 500 && std::abs(two - 2 * one) <= 2, "two held notes use both regular voices");
+        check(one > 500 && std::abs(beforeOutput(two) - 2 * beforeOutput(one)) < 4, "two held notes use both regular voices");
         f.render(fade + 1, false, 0, false, preview);
         check(std::abs(f.pcm[0] - two) <= 2, "a steal preserves the outgoing signal at the first sample");
-        check(f.pcm[2 * (fade / 2)] > two + one / 3, "the new note starts while the stolen note fades");
+        check(beforeOutput(f.pcm[2 * (fade / 2)]) > beforeOutput(two) + beforeOutput(one) / 3, "the new note starts while the stolen note fades");
         check(std::abs(f.pcm[2 * fade] - two) <= 2, "the stolen note is gone after four milliseconds");
 
         // Fill the fade pool with closely spaced retriggers and verify there are no abrupt steps.
@@ -488,6 +661,30 @@ void fullFmVoices() {
         for (int frame = 0; frame < 4096; ++frame)
             check(voice.tick(261.625565f, rate) == upstream.tick(patches, 0.f, 261.625565f, rate),
                 "each TRKR Full FM voice matches a fixed Thru lane sample for sample");
+    }
+
+    std::vector<int16_t> percussion;
+    for (bool synthBank : {false, true}) {
+        auto lane = std::make_unique<Fixture>(), audition = std::make_unique<Fixture>();
+        std::array<int, groups> controllers {};
+        for (auto* f : {lane.get(), audition.get()}) {
+            f->settings[synthesisOffset] = int(Synthesis::FullFm);
+            std::copy(words.begin(), words.end(), f->settings.begin() + fullFmPatchOffset(0, 0));
+            f->cell(1, 0) = 112;
+            f->engine.setBankControls(-1, controllers.data(), false, false, 15, 100, synthBank);
+            f->apply();
+        }
+        std::array<int, voiceWords + fullFmWords> request;
+        std::copy_n(lane->settings.data() + voiceOffset, voiceWords, request.begin());
+        std::copy(words.begin(), words.end(), request.begin() + voiceWords);
+        audition->engine.setMixer(15, 0);
+        audition->engine.previewPreset(0, 0, int(Synthesis::FullFm), 0, 8, -1, request.data());
+        audition->render(512, false);
+        lane->render(512, false, 1);
+        check(lane->audible() && audition->pcm == lane->pcm,
+            "preset audition matches a centered lane at the same strike while bypassing lane mutes");
+        if (synthBank) check(lane->pcm != percussion, "bank role selects the excitation independently of pitch mode");
+        else percussion = lane->pcm;
     }
 
     Fixture active;
@@ -938,19 +1135,39 @@ void masterOutput() {
     Fixture unity, boosted;
     prepare(unity, 4096, 1.f);
     prepare(boosted, 4096, 4.f);
-    check(unity.pcm[1022] > 0 && boosted.pcm[1022] >= 4 * unity.pcm[1022] - 3
-            && boosted.pcm[1022] <= 4 * unity.pcm[1022] + 4,
-        "master gain raises both channels without changing the voice");
+    auto expected = [](int sample, float gain) {
+        const float input = sample / 32768.f * .66f * std::sqrt(.5f) * gain;
+        return int(32767.f * input / (1.f + std::abs(input)));
+    };
+    check(std::abs(unity.pcm[1022] - expected(4096, 1)) <= 1
+            && std::abs(boosted.pcm[1022] - expected(4096, 4)) <= 1,
+        "a centered sample at full velocity follows ROUT's voice, pan and master curve");
     check(unity.midi.count == 1 && boosted.midi.count == 1
             && unity.midi.hits[0].velocity == boosted.midi.hits[0].velocity,
         "master gain leaves MIDI velocity alone");
 
     Fixture hot;
     prepare(hot, 32766, 8.f);
-    check(hot.pcm[1022] >= 29'200 && hot.pcm[1022] <= 29'205
-            && std::abs(hot.pcm[1022] - 2 * hot.pcm[1023]) <= 1
+    check(std::abs(hot.pcm[1022] - expected(32766, 8)) <= 1
+            && std::abs(hot.pcm[1023] - expected(16383, 8)) <= 1
             && hot.display[trkr::displayPeak] == hot.pcm[1022],
-        "the linked limiter caps peaks near -1 dBFS while preserving stereo balance");
+        "hot stereo signals follow ROUT soft saturation on each channel");
+
+    auto monitor = std::make_unique<trkr::Engine>(Fixture::rate);
+    monitor->setOutputGain(2.f, 4.f);
+    std::array<float, 1024> bus;
+    std::array<int16_t, 1024> heard, capture;
+    bus.fill(.25f);
+    const auto levels = monitor->finishBankMix(bus.data(), heard.data(), 512, capture.data());
+    check(std::abs(capture.back() - 10922) <= 1 && std::abs(heard.back() - 21844) <= 1
+            && int(levels >> 32) == heard.back(),
+        "capture includes master gain, while the stereo meters and device output include route trim");
+    monitor->checkOutput(1);
+    bus.fill(0.f);
+    monitor->finishBankMix(bus.data(), heard.data(), 512, capture.data());
+    check(std::any_of(heard.begin(), heard.end(), [](auto x) { return x != 0; })
+            && std::all_of(capture.begin(), capture.end(), [](auto x) { return x == 0; }),
+        "the output check reaches only the listening device");
 
     Fixture slice;
     slice.engine.reopen(48000);
@@ -1200,6 +1417,69 @@ void priorityDuck() {
     controls[PriorityDuck::Depth] = 0;
     duck.configure(controls.data());
     check(!duck.running(), "zero depth sleeps after release");
+
+    controls[PriorityDuck::Key] = (1 << 28) | 100 | (35 << 7);
+    controls[PriorityDuck::Depth] = 12;
+    duck.configure(controls.data());
+    strips = {};
+    for (int i = 0; i < 9000; ++i) {
+        strips[1][0] = i & 1 ? .8f : -.8f;
+        duck.process(strips);
+    }
+    check(duck.gain(0) == 1.f && duck.gain(1) == 1.f && duck.gain(2) < .4f && duck.gain(3) == duck.gain(2),
+        "a secondary weighted key alone can drive both targets, while both keys remain protected");
+}
+
+void crossBankPriorityDuck() {
+    using namespace trkr;
+    // Put a pulsing sample on the left in one bank and a steady target on the right in another.
+    auto render = [](bool global, int key, bool reversed, bool muteKey) {
+        Fixture source, target;
+        for (Fixture* f : {&source, &target}) {
+            bool isKey = f == &source;
+            f->group(0, 0) = 6;
+            f->group(0, 2) = 3;
+            f->group(0, 4) = 2;
+            f->settings[panOffset] = isKey ? -100 : 100;
+            auto* sample = new Sample {Fixture::rate, std::vector<int16_t>(16000, 16000)};
+            if (isKey) for (int i = 0; i < 8000; ++i)
+                sample->stereo[i*2] = sample->stereo[i*2+1] = int16_t(22000 * std::sin(6.2831853 * i / 24));
+            f->engine.swapSample(0, sample);
+            std::array<int, PriorityDuck::controls> controls {isKey ? key : 0, 18, -33, 1, 0, 50, 20, 0, 1};
+            std::copy(controls.begin(), controls.end(), f->settings.begin() + duckOffset);
+            f->apply();
+        }
+        if (muteKey) source.engine.setMixer(1, 0);
+        PriorityDuck shared;
+        shared.prepare(Fixture::rate);
+        shared.configure(source.settings.data() + duckOffset);
+        std::array<double,2> energy {};
+        for (int block = 0; block < 10; ++block) {
+            Engine::RenderBank banks[2];
+            std::array<float,blockFrames*2> sum {};
+            for (int i = 0; i < 2; ++i) {
+                Fixture& f = (i == 0) != reversed ? source : target;
+                banks[i].engine = &f.engine;
+                banks[i].pads = block == 1 ? 1 : 0;
+                banks[i].display = f.display.data();
+                banks[i].midi = &f.midi;
+                if (!global) f.engine.render(nullptr, blockFrames, false, banks[i].pads, false, f.display.data(),
+                    f.midi, 0, 0, nullptr, sum.data());
+            }
+            if (global) Engine::renderGlobal(banks, 2, blockFrames, sum.data(), false, shared);
+            if (block > 2) for (size_t i = 0; i < sum.size(); ++i) energy[i%2] += double(sum[i]) * sum[i];
+        }
+        return energy;
+    };
+    auto local = render(false, 1, false, false);
+    auto full = render(true, 1, false, false);
+    auto swapped = render(true, 1, true, false);
+    auto quieterKey = render(true, (1 << 28) | 10, false, false);
+    auto muted = render(true, 1, false, true);
+    check(local[0] > 0 && local[1] > 0 && full[0] == local[0] && full[1] < .15 * local[1],
+        "Global ducks a different bank while protecting the key; Bank keeps its reduction local");
+    check(full == swapped, "cross-bank ducking is independent of render order");
+    check(quieterKey[1] > full[1] && muted[1] == local[1], "key weights and mute control the shared detector");
 }
 
 void priorityDuckRouting() {
@@ -1250,11 +1530,6 @@ void compactMixerUpdates() {
         f->settings[0] = 100;
         f->group(1, 0) = 1;
         f->group(1, 2) = 3;
-        f->settings[fxZoneOffset] = 85;
-        constexpr std::array<int, 3 * FxZones::sites> field {500, 500, 0, 500, 100, 0, 900, 500, 0,
-            500, 900, 0, 100, 500, 0};
-        std::copy(field.begin(), field.end(), f->settings.begin() + fxZoneOffset + groups);
-        f->engine.setFxZonePosition(900, 500);
         f->apply();
         f->tick(80);
     }
@@ -1265,8 +1540,6 @@ void compactMixerUpdates() {
             words[2 * g + 1] = f.settings[panOffset + g];
         }
         std::copy_n(f.settings.begin() + mixFxOffset, phraseOffset - mixFxOffset, words.begin() + 2 * groups);
-        std::copy_n(f.settings.begin() + fxZoneOffset, FxZones::words, words.begin() + fxZoneMixerOffset);
-        words[fxReturnMixerOffset] = f.settings[fxReturnOffset];
         return words;
     };
     for (int edit = 0; edit < 12; ++edit) {
@@ -1282,7 +1555,6 @@ void compactMixerUpdates() {
         full.settings[duckOffset + PriorityDuck::Release] = 90;
         full.settings[duckOffset + PriorityDuck::Hpf] = 30;
         full.settings[duckOffset + PriorityDuck::Route] = edit % 2;
-        full.settings[fxReturnOffset] = edit * 9;
         const auto packed = snapshot(full);
         compact.engine.configureMixer(packed.data());
         full.apply();
@@ -1705,6 +1977,41 @@ void noiseWavesetsAndGlitch() {
         "Glitch amount and amount locks cannot turn on repeats without GLT on the FX head");
 }
 
+void attackCurveResponse() {
+    using namespace trkr;
+    auto levels = [](int curve, bool lock) {
+        Fixture f(48000);
+        f.group(0, 0) = noiseModel;
+        f.patch(0, noiseModel, AmpAttack) = f.patch(0, noiseModel, FilterAttack) = 100;
+        f.patch(0, noiseModel, Gate) = 50;
+        f.patch(0, noiseModel, Cutoff) = 250;
+        f.patch(0, noiseModel, FilterAmount) = 75;
+        f.settings[attackCurveOffset + 2 * noiseModel] = lock ? 0 : curve;
+        f.settings[attackCurveOffset + 2 * noiseModel + 1] = lock ? 0 : -curve;
+        if (lock) {
+            f.settings[lockCountOffset] = 2;
+            f.settings[lockOffset] = ampCurveField;
+            f.settings[lockOffset + 1] = curve;
+            f.settings[lockOffset + 2] = filterCurveField;
+            f.settings[lockOffset + 3] = -curve;
+        }
+        f.apply();
+        f.render(2400, false, 0, false, 1);
+        int level = (f.display[displayAmp] >> 16) & 65535;
+        int cutoff = (f.display[displayFilter] >> 16) & 65535;
+        check(int16_t(f.display[displayAmp + 2] >> 32) == curve
+            && int16_t(f.display[displayFilter + 3] >> 16) == -curve, "both applied curves are reported");
+        f.render(1, false);
+        check(std::abs(int((f.display[displayAmp] >> 16) & 65535) - level) < 15, "release joins the curved attack continuously");
+        return std::array<int, 2>{level, cutoff};
+    };
+    auto slow = levels(-100, false), linear = levels(0, false), fast = levels(100, false);
+    check(std::abs(slow[0] - 2500) < 15 && std::abs(linear[0] - 5000) < 15 && std::abs(fast[0] - 7500) < 15,
+        "slow, linear and fast amplitude at the midpoint");
+    check(slow[1] > linear[1] && linear[1] > fast[1] && levels(100, true) == fast,
+        "independent filter curvature and per-hit curve locks");
+}
+
 void ampLockReadout() {
     using namespace trkr;
     Fixture f;
@@ -2005,236 +2312,7 @@ void tempoExtremes() {
     }
 }
 
-static constexpr std::array<trkr::BufferedChops::Settings, 2> cueDefaults {{
-    {24, 0, 100, false}, {48, 0, 50, false}
-}};
-
-static void bufferedChopAudio() {
-    using Chop = trkr::BufferedChops;
-    using Action = Chop::Action;
-    constexpr int bpm = 120;
-    const Chop::Frame live {{{-.2f, .2f}, {.3f, -.4f}, {}, {}}};
-    auto near = [](const Chop::Frame& a, const Chop::Frame& b) {
-        for (int g = 0; g < Chop::lanes; ++g)
-            for (int ch = 0; ch < 2; ++ch)
-                if (std::abs(a[g][ch] - b[g][ch]) >= 1.e-6f) return false;
-        return true;
-    };
-    for (int rate : {48000, 96000}) {
-        Chop chops;
-        chops.prepare(rate);
-        check(!chops.cue(0, Action::Trigger, bpm, cueDefaults[0]), "playing an empty cue leaves the mix live");
-        check(!chops.cue(1, Action::Mark, bpm, cueDefaults[1]), "a cue cannot capture before history is available");
-        const int end = 3 * rate + rate / 3, fade = rate / 250;
-        auto source = [rate](double frame) {
-            float f = float(frame / rate);
-            return Chop::Frame {{{.25f * f, -.125f * f}, {-.0625f * f, 0.f}, {}, {}}};
-        };
-        for (int i = 0; i < end; ++i) chops.process(source(i));
-        check(chops.cue(0, Action::Mark, bpm, cueDefaults[0]) && chops.cue(1, Action::Mark, bpm, cueDefaults[1]),
-            "both cues capture a bounded section even after the history wraps");
-        for (int i = 0; i <= 2 * rate; ++i) chops.process(live);
-        for (int slot : {0, 1}) {
-            const int step = slot + 1, length = rate * step / 8, period = length * step;
-            check(chops.cue(slot, Action::Trigger, bpm, cueDefaults[slot]), "latch a prepared chop");
-            Chop::Frame previous = live;
-            for (int i = 0; i < 3 * period + fade; ++i) {
-                const auto frame = chops.process(live);
-                const int phase = i % period;
-                if (i == 0) check(near(frame, live), "press starts at live gain");
-                if (i >= fade && phase < period - fade)
-                    check(near(frame, source(end - length + double(phase) / step)),
-                        "the cue loops its original stereo history until toggled off");
-                if (phase == 0 && i != 0)
-                    check(std::abs(frame[0][0] - previous[0][0]) < .001f, "crossfade keeps the loop wrap continuous");
-                previous = frame;
-            }
-            check(chops.cue(slot, Action::Mark, bpm, cueDefaults[slot]), "re-mark from the live signal while a chop is latched");
-            check(!near(chops.process(live), live), "re-marking leaves the currently playing clip intact");
-            check(chops.cue(slot, Action::Trigger, bpm, cueDefaults[slot]), "a second trigger toggles the same Hold cue off");
-            auto frame = chops.process(live);
-            check(!near(frame, live), "the toggle-off starts with the chop still audible");
-            for (int i = 0; i < fade; ++i) frame = chops.process(live);
-            check(near(frame, live), "the toggle-off fade reaches the current live audio");
-            check(chops.cue(slot, Action::Trigger, bpm, cueDefaults[slot]), "retrigger uses the updated cue");
-            for (int i = 0; i < 2 * fade; ++i) frame = chops.process(live);
-            check(near(frame, live), "history captures live audio instead of the previous chop");
-            check(chops.cue(slot, Action::Trigger, bpm, cueDefaults[slot]), "toggle off the retriggered cue");
-            for (int i = 0; i < fade; ++i) chops.process(live);
-        }
-        const Chop::Settings edited {32, 3, 150, true};
-        check(chops.cue(0, Action::Mark, bpm, edited), "mark a clip for editable playback");
-        check(chops.cue(0, Action::Trigger, 999, edited), "start a finite chop at the tempo of its mark");
-        const int length = rate / 6;
-        const int period = (length * 100 + 75) / 150;
-        for (int i = 0; i < 3 * period; ++i) {
-            check(chops.freezesTransport(), "Resume holds for the configured number of passes");
-            chops.process(live);
-        }
-        check(!chops.freezesTransport(), "finite chops resume automatically at their repeat limit");
-        check(chops.cue(1, Action::Mark, 1, cueDefaults[1]) && chops.cue(1, Action::Trigger, 1, cueDefaults[1]),
-            "slow tempo uses the bounded buffer");
-        chops.prepare(rate);
-        check(!chops.cue(1, Action::Trigger, bpm, cueDefaults[1]) && near(chops.process(live), live),
-            "audio reopen resets captured buffers and latched playback");
-    }
-}
-
-static void bufferedChopPreRoll() {
-    using Chop = trkr::BufferedChops;
-    using Action = Chop::Action;
-    const Chop::Settings settings {24, 0, 100, true, 50};
-    for (int rate : {48000, 96000}) {
-        Chop chops;
-        chops.prepare(rate);
-        const int press = rate / 2, anchor = press - rate / 20, end = anchor + rate / 8;
-        const int fade = rate / 250;
-        auto source = [rate](int frame) { return Chop::Frame {{{float(frame) / rate, 0}, {}, {}, {}}}; };
-        for (int i = 0; i < press; ++i) chops.process(source(i));
-        check(chops.cue(0, Action::Mark, 120, settings) && chops.cue(0, Action::Trigger, 120, settings),
-            "an immediate trigger queues the anchored chop");
-        for (int i = press; i < end - 1; ++i) {
-            check(!chops.freezesTransport() && chops.process(source(i)) == source(i),
-                "the live signal and clock continue while the end of the take is captured");
-        }
-        chops.process(source(end - 1));
-        check(chops.freezesTransport(), "the queued chop starts when all of its frames are present");
-        for (int phase = 1; phase <= 2 * fade; ++phase) {
-            const auto frame = chops.process({});
-            if (phase >= fade)
-                check(std::abs(frame[0][0] - source(anchor + phase)[0][0]) < 1.e-6f,
-                    "the loop starts at mark minus the requested milliseconds");
-        }
-        check(chops.cue(0, Action::Trigger, 120, settings), "stop the anchored Hold cue");
-        for (int i = 0; i < 3 * rate; ++i) chops.process({});
-        check(chops.cue(0, Action::Trigger, 120, settings), "trigger the same take after the ring has wrapped");
-        for (int phase = 0; phase < fade; ++phase) chops.process({});
-        check(std::abs(chops.process({})[0][0] - source(anchor + fade)[0][0]) < 1.e-6f,
-            "the anchored audio survives expiration from the live ring");
-        check(chops.cue(0, Action::Trigger, 120, settings), "stop playback before testing another mark");
-        for (int i = 0; i < fade + 1; ++i) chops.process({});
-        check(chops.cue(1, Action::Mark, 120, settings) && chops.cue(1, Action::Trigger, 120, settings)
-                && chops.cue(1, Action::Trigger, 120, settings), "a second Hold press cancels a waiting trigger");
-        for (int i = 0; i < rate / 8; ++i) chops.process({});
-        check(!chops.freezesTransport(), "a cancelled trigger never freezes the transport");
-    }
-}
-
-static void bufferedChopsKeepTime() {
-    using namespace trkr;
-    using Action = BufferedChops::Action;
-    Fixture live, reference;
-    for (Fixture* f : {&live, &reference}) {
-        f->settings[0] = 120;
-        for (int p = 0; p < planes; ++p) {
-            for (int g = 0; g < groups; ++g) {
-                f->path(p, g, stepTicks, {g, g + 1, g + 2, g + 3});
-                f->cell(2, g + 3) = 100;
-            }
-        }
-        f->group(0, 2) = 3; // Audio and MIDI.
-        f->engine.swapSong(new Song{{f->settings}, {{0, 2 * ppqn, 120}, {0, 2 * ppqn, 140}}, 51, true});
-    }
-    auto compareTransport = [&] {
-        check(live.display[0] == reference.display[0] && live.display[displaySong] == reference.display[displaySong],
-            "latched Running chops preserve song timing and row transitions");
-        for (int p = 0; p < planes; ++p) {
-            check(live.display[displayHeads + p] == reference.display[displayHeads + p],
-                "all four planes keep moving during a Running chop");
-            for (int g = 0; g < groups; ++g)
-                check(live.position(p, g) == reference.position(p, g) && live.direction(p, g) == reference.direction(p, g),
-                    "playhead position and direction match the live sequence");
-        }
-        check(live.midi.count == reference.midi.count, "chops never add or drop MIDI hits");
-        for (int i = 0; i < live.midi.count; ++i) {
-            const auto a = live.midi.hits[i], b = reference.midi.hits[i];
-            check(a.offset == b.offset && a.note == b.note && a.channel == b.channel && a.velocity == b.velocity,
-                "chops leave MIDI hit timing and values intact");
-        }
-    };
-    auto renderBoth = [&](int frames) {
-        live.render(frames);
-        reference.render(frames);
-        compareTransport();
-    };
-    for (int i = 0; i < 19; ++i) renderBoth(192);
-    check(live.engine.bufferedCue(0, Action::Mark, cueDefaults[0]), "mark cue one in a running song");
-    check(live.engine.bufferedCue(1, Action::Mark, cueDefaults[1]), "mark cue two independently");
-    check(live.engine.bufferedCue(0, Action::Trigger, cueDefaults[0]), "press the forward repeat");
-    bool changedAudio = false;
-    for (int i = 0; i < 41; ++i) {
-        renderBoth(192);
-        changedAudio |= live.pcm != reference.pcm;
-    }
-    check(changedAudio, "the chop replaces audio while latched");
-    check(live.engine.bufferedCue(1, Action::Trigger, cueDefaults[1]), "both cue clips survive a song row change");
-    renderBoth(192);
-    check(live.engine.bufferedCue(1, Action::Trigger, cueDefaults[1]), "toggle off the slowed chop");
-    renderBoth(192);
-    renderBoth(192);
-    check(live.pcm == reference.pcm, "after the fade, audio resumes at the current song position");
-}
-
-static void bufferedChopsResumeAndRoute() {
-    using namespace trkr;
-    using Action = BufferedChops::Action;
-    Fixture held, uninterrupted;
-    const BufferedChops::Settings resume {24, 0, 100, true};
-    for (Fixture* fixture : {&held, &uninterrupted}) {
-        fixture->settings[0] = 120;
-        fixture->group(0, 2) = 3;
-        fixture->path(0, 0, stepTicks, {0, 1});
-        for (int g = 1; g < groups; ++g) fixture->path(0, g, stepTicks, {});
-        fixture->cell(3, 0) = 2; // RPT2, with a retrigger already scheduled when the cue begins.
-        fixture->apply();
-        fixture->render(1800, false);
-        fixture->render(33);
-    }
-    check(held.engine.bufferedCue(0, Action::Mark, resume), "capture separate heads for a Resume cue");
-    check(held.engine.bufferedCue(0, Action::Trigger, resume), "start a Resume cue in the middle of a visit");
-    const auto interrupted = held.display;
-    held.render(2 * Fixture::rate);
-    check(held.display[0] == interrupted[0] && held.position(0, 0) == uninterrupted.position(0, 0)
-            && held.midi.count == 0,
-        "Resume holds transport position and pending MIDI retriggers across a long chop");
-    check(held.engine.bufferedCue(0, Action::Trigger, resume), "toggle off and resume from the same phase");
-    for (int i = 0; i < 12; ++i) {
-        held.render(64);
-        uninterrupted.render(64);
-        check(held.display[0] == uninterrupted.display[0] && held.midi.count == uninterrupted.midi.count,
-            "the interrupted sequence resumes without a jump or skipped repeat");
-        for (int n = 0; n < held.midi.count; ++n)
-            check(held.midi.hits[n].offset == uninterrupted.midi.hits[n].offset,
-                "a pending retrigger keeps its exact remaining delay");
-    }
-
-    Fixture wet, dry;
-    for (Fixture* f : {&wet, &dry}) {
-        f->settings[0] = 120;
-        f->path(0, 0, stepTicks, {0});
-        for (int g = 1; g < groups; ++g) f->path(0, g, stepTicks, {});
-        f->apply();
-        f->render(1500, true);
-        check(f->engine.bufferedCue(0, Action::Mark, cueDefaults[0]), "capture a head before enabling XY");
-        f->render(6000, false);
-    }
-    wet.settings[fxZoneOffset] = 100;
-    wet.apply();
-    wet.engine.setFxZonePosition(500, 100);
-    for (Fixture* f : {&wet, &dry}) {
-        check(f->engine.bufferedCue(0, Action::Trigger, cueDefaults[0]), "replay the captured head");
-        f->render(4800, false);
-        check(f->audible(), "the cue is audible while paused");
-    }
-    check(wet.pcm != dry.pcm, "changing XY after marking can process the held chop");
-    dry.group(0, 1) = 0;
-    dry.apply();
-    dry.render(192, false);
-    dry.render(4800, false);
-    check(!dry.audible(), "the head fader can mute a latched chop");
-}
-
-static void newEnginesAndFxZones() {
+static void lowformAndMotion() {
     using namespace trkr;
     Fixture lowform(48000), acid(48000), forward(48000), events(48000);
     for (auto* f : {&lowform, &acid}) {
@@ -2267,72 +2345,69 @@ static void newEnginesAndFxZones() {
     }
     check(events.pcm != forward.pcm, "MOTION event and continuous paths sound different");
 
-    FxZones zones;
-    zones.prepare(48000);
-    int settings[FxZones::words] {100, 0, 0, 0, 600, 550, 0, 500, 100, 0, 900, 500, 0,
-        500, 900, 0, 100, 500, 0, 80, 83, 8, 450, 76, 450, 420, 3, 160, 100, 65, 34, 28, 12, 140, 25, 0, 0, 0, 0};
-    zones.configure(settings, 100);
-    zones.position(600, 550);
-    FxZones::Stereo signal {.15f, -.20f};
-    for (int i = 0; i < 25000; ++i) {
-        zones.advance();
-        check(zones.process(0, signal, 124) == signal, "the movable dry point keeps at-unity signal");
-    }
-    check(!zones.active(1), "an unsent head bypasses the FX field");
-    for (const auto target : {std::array<int,2>{500,100}, {900,500}, {500,900}, {100,500}}) {
-        zones.position(target[0], target[1]);
-        bool changed = false;
-        for (int i = 0; i < 24000; ++i) {
-            zones.advance();
-            FxZones::Stereo dry {float(std::sin(.13 * i)) * .2f, float(std::sin(.19 * i)) * .2f};
-            auto wet = zones.process(0, dry, 124);
-            check(std::isfinite(wet[0]) && std::isfinite(wet[1]), "zone morphs produce finite output");
-            if (i > 10000 && std::abs(wet[0] - dry[0]) > .02) changed = true;
-        }
-        check(changed, "the selected buffer processor changes signal");
-    }
-    zones.position(-1, -1);
-    for (int i = 0; i < 9600; ++i) {
-        zones.advance();
-        zones.process(0, signal, 124);
-    }
-    check(zones.process(0, signal, 124) == signal, "releasing the controller returns to dry");
+}
 
-    FxZones full, adjusted;
-    settings[1] = 41;
-    for (auto* processor : {&full, &adjusted}) {
-        processor->prepare(48000);
-        processor->configure(settings, 100);
-        processor->position(500, 100);
-    }
-    bool heardWet = false;
-    for (int i = 0; i < 33000; ++i) {
-        if (i == 10000) adjusted.configure(settings, 50);
-        if (i == 22000) adjusted.configure(settings, 0);
-        full.advance();
-        adjusted.advance();
-        FxZones::Stereo dry {.2f * float(std::sin(.13 * i)), .2f * float(std::sin(.19 * i))};
-        for (int lane = 0; lane < 2; ++lane) {
-            auto wet = full.process(lane, dry, 124);
-            auto out = adjusted.process(lane, dry, 124);
-            if (i >= 14000 && i < 22000) {
-                for (int ch = 0; ch < 2; ++ch)
-                    check(std::abs(out[ch] - (dry[ch] + .5f * (wet[ch] - dry[ch]))) < 1.e-6f,
-                        "half return scales each head's wet contribution without changing the dry signal");
-                heardWet |= std::abs(wet[0] - dry[0]) > .01f;
-            }
-            if (i >= 26000) check(out == dry, "zero return is fully dry with active XY sends");
+static void physicalInstrumentsAndRests() {
+    using namespace trkr;
+    constexpr int kick[] = {43,310,42,1450,26,76,16,28,0,72,3,18,-8,100,100,-80,0};
+    constexpr int medium[] = {124,760,40,65,56,76,28,72,6};
+    constexpr int scanned[] = {0,24,79,120,12,75,15,24,1,30,25,15,0,0,4400,16};
+    auto render = [&](int model, int changedField, int value, bool lock, bool preview) {
+        auto f = std::make_unique<Fixture>(48000);
+        int lane=2, cell=18;
+        f->group(lane,0)=model;
+        f->path(0,lane,24,{cell});
+        f->path(2,lane,24,{});
+        int* patch = f->settings.data() + physicalBase(model,lane);
+        const int* src = model==membraneModel ? kick : model==mediumModel ? medium : scanned;
+        const int fields = previewToneWords(model,Synthesis::FM);
+        int* tone = patch + voiceWords + 3;
+        std::copy_n(src,fields,tone);
+        if (changedField >= 0) {
+            if (lock) {
+                f->settings[lockCountOffset]=1;
+                const int base = model==membraneModel ? membraneField : model==mediumModel ? mediumField : scannedField;
+                f->settings[lockOffset]=(lane*cells+cell)*lockFields+base+changedField;
+                f->settings[lockOffset+1]=value;
+            } else tone[changedField]=value;
         }
+        f->apply();
+        if (preview) {
+            std::array<int,voiceWords+membraneWords> request{};
+            std::copy_n(patch,voiceWords,request.data());
+            std::copy_n(tone,fields,request.data()+voiceWords);
+            f->engine.previewPreset(lane,model,0,0,8,0,request.data());
+        }
+        f->render(9000,false,preview ? 0 : 1<<lane);
+        check(f->audible(),"physical voice renders through both playback and browser preview");
+        return f->pcm;
+    };
+    for (int model : {membraneModel,mediumModel,scannedModel}) {
+        int field=model==membraneModel ? 16 : model==mediumModel ? 8 : 13;
+        int value=model==membraneModel ? 200 : model==mediumModel ? 10 : 1;
+        auto normal=render(model,-1,0,false,false);
+        auto changed=render(model,field,value,false,false);
+        check(changed!=normal,"physical engine control changes PCM");
+        check(changed==render(model,field,value,true,false),"trig lock produces the same audio as the engine setting");
+        render(model,field,value,false,true);
     }
-    check(heardWet, "the XY return test scales a nonzero wet contribution");
+
+    Fixture f;
+    f.path(0,0,24,{0,1});
+    f.path(0,1,24,{0,1});
+    for (int g=0;g<2;++g) { f.group(g,2)=2; f.path(2,g,24,{}); }
+    f.settings[sliceOffset]=128; // Lane A blank, B plays the same cell.
+    f.apply(); f.render(1);
+    check(f.midi.count==1 && f.midi.hits[0].channel==1,"only the populated lane triggers at a shared cell");
+    f.tick(24);
+    check(f.position(0,0)==1 && f.midi.count==2,"both paths advance through the rest and play their next cell");
 }
 
 int main() {
-    newEnginesAndFxZones();
-    bufferedChopAudio();
-    bufferedChopPreRoll();
-    bufferedChopsKeepTime();
-    bufferedChopsResumeAndRoute();
+    physicalInstrumentsAndRests();
+    visitMicrotimeAndQuantization();
+    bankControlsAndMix();
+    lowformAndMotion();
     headMeters();
     filterLockGlides();
     patternWideLockGlides();
@@ -2347,6 +2422,7 @@ int main() {
     collisionVoices();
     filterLockReadout();
     filterPeakCutoff();
+    attackCurveResponse();
     ampLockReadout();
     noiseWavesetsAndGlitch();
     samplePhraseEngines();
@@ -2362,6 +2438,7 @@ int main() {
     compactMixerUpdates();
     priorityDuck();
     priorityDuckRouting();
+    crossBankPriorityDuck();
     workingLoads();
     layeredHeadWarps();
     presetAudition();
@@ -2575,6 +2652,14 @@ int main() {
         "queued pattern and heads switch together at the next bar");
     queued.tick(768);
     check(queued.position(0, 0) == 0 && (queued.display[trkr::displaySong] & 255) == 1, "loop returns to row one");
+    queued.render(1, true, 0, false, 0, 2);
+    queued.render(1, true, 0, true);
+    check(queued.position(0, 0) == 0 && (queued.display[trkr::displaySong] & 65535) == 1,
+        "rewinding resets the song immediately and discards a queued row");
+    queued.engine.setSongLoop(false);
+    queued.render(1152 * Fixture::tickFrames + 1);
+    check((queued.display[trkr::displaySong] & (1 << 16)) != 0,
+        "switching off Loop while playing stops at the end of the arrangement");
 
     Fixture cross;
     cross.path(0, 0, 24, {12, 13, 14, 15, 16});
@@ -2708,7 +2793,7 @@ int main() {
     held.render(1000, false, 1);
     shaped.render(1000, false, 1);
     check(held.pcm[0] == 0 && held.pcm[96 * 2] > held.pcm[48 * 2], "attack ramps up to the peak");
-    check(std::abs(held.pcm[330 * 2] * 2 - held.pcm[96 * 2]) < 3, "decay reaches the sustain level");
+    check(std::abs(beforeOutput(held.pcm[330 * 2]) * 2 - beforeOutput(held.pcm[96 * 2])) < 4, "decay reaches the sustain level");
     check(held.pcm[670 * 2] > 0 && held.pcm[960 * 2] == 0, "release decays after the gate then ends");
     check(energy(shaped, 0) > 0 && held.pcm != shaped.pcm, "filter ADSR shapes the onboard signal");
 

@@ -6,22 +6,25 @@ final class SoundBrowser {
     static final int VISIBLE_ROWS = 4;
     private static final int[] ENGINE_ORDER = {
         SoundPresets.FM_FULL_ENGINE, VoicePatch.FM, SoundPresets.LOWFORM_ENGINE, SoundPresets.NOISE_FULL_ENGINE, SoundPresets.NOISE_ENGINE,
-        SoundPresets.RESON_FULL_ENGINE, VoicePatch.RESON, SoundPresets.TABLE_FULL_ENGINE, VoicePatch.TABLE,
+        SoundPresets.RESON_FULL_ENGINE, VoicePatch.RESON, MembraneKickPatch.ID, MediumPatch.ID, ScannedPatch.ID, SoundPresets.TABLE_FULL_ENGINE, VoicePatch.TABLE,
         SoundPresets.CUT_UPS, SoundPresets.GRAINS, SoundPresets.MOTION_ENGINE, SoundPresets.SAMPLE, SoundPresets.SLICE,
         SoundPresets.TEXTURE, SoundPresets.WAVESETS, SoundPresets.WEAVE
     };
-    static final int ENGINE_COUNT = ENGINE_ORDER.length, ENGINE_ROWS = (ENGINE_COUNT + 1) / 2;
+    static final int ENGINE_COUNT = ENGINE_ORDER.length, ENGINE_ROWS = (int) java.util.Arrays.stream(ENGINE_ORDER)
+        .filter(engine -> !SoundPresets.usesSample(engine)).count();
 
     static int engineAt(int position) { return ENGINE_ORDER[position]; }
 
-    private static int enginePosition(int engine) {
-        for (int position = 0; position < ENGINE_COUNT; ++position)
-            if (engineAt(position) == engine) return position;
+    private int enginePosition(int engine) {
+        for (int position = 0; position < engines.length; ++position)
+            if (engines[position] == engine) return position;
         return 0;
     }
 
     final Pattern pattern;
     final int head;
+    final TrkrBanks.Mode bankMode;
+    private final int[] engines;
     private final int activeEngine, activeType;
     private final int[] filters = new int[SoundPresets.ENGINES.length];
     private final BiFunction<Integer, Integer, SoundPresets.Preset[]> options;
@@ -32,28 +35,52 @@ final class SoundBrowser {
 
     SoundBrowser(Pattern pattern, int head, boolean fileCues, int activeType, boolean autoplay,
                  BiFunction<Integer, Integer, SoundPresets.Preset[]> options) {
+        this(pattern, head, fileCues, activeType, autoplay, options, null);
+    }
+
+    SoundBrowser(Pattern pattern, int head, boolean fileCues, int activeType, boolean autoplay,
+                 BiFunction<Integer, Integer, SoundPresets.Preset[]> options, TrkrBanks.Mode bankMode) {
         this.pattern = pattern;
         this.head = head;
-        this.activeType = activeType;
+        this.bankMode = bankMode;
+        activeEngine = SoundPresets.engine(pattern, head);
+        if (bankMode == TrkrBanks.Mode.SAMPLE) {
+            engines = activeEngine != SoundPresets.SAMPLE && activeEngine != SoundPresets.SLICE && bankMode.offers(activeEngine)
+                ? new int[]{SoundPresets.SAMPLE, SoundPresets.SLICE, activeEngine}
+                : new int[]{SoundPresets.SAMPLE, SoundPresets.SLICE};
+        } else {
+            engines = bankMode == null ? ENGINE_ORDER : java.util.Arrays.stream(ENGINE_ORDER).filter(bankMode::offers).toArray();
+        }
         this.autoplay = autoplay;
         this.options = options;
-        activeEngine = engine = SoundPresets.engine(pattern, head);
-        for (int i = 0; i < filters.length; ++i) filters[i] = SoundPresets.type(pattern, head, i, fileCues);
-        filters[engine] = activeType;
+        engine = engines[enginePosition(activeEngine)];
+        this.activeType = engine == activeEngine && activeType >= 0 && activeType < types().length ? activeType : 0;
+        for (int candidate : engines)
+            filters[candidate] = melodic() ? this.activeType : SoundPresets.type(pattern, head, candidate, fileCues);
+        filters[engine] = this.activeType;
         refresh();
     }
 
+    int engineCount() { return engines.length; }
+    int engineRows() { return bankMode == null ? ENGINE_ROWS : (engines.length + 1) / 2; }
+    int offeredEngine(int position) { return engines[position]; }
+
+    boolean melodic() { return bankMode == TrkrBanks.Mode.SYNTH; }
     int type() { return filters[engine]; }
+    private boolean showStoredSound() { return bankMode == null || engine == activeEngine && type() == activeType; }
     int soundType() {
         int model = pattern.group(head, 0);
-        if (cursor == 0 && engine == activeEngine && type() == activeType
+        if (selected() == null && engine == activeEngine && type() == activeType
                 && SoundPresets.isDrumEngine(engine) && model < VoicePatch.SYNTHS) return model;
         return type();
     }
-    String[] types() { return SoundPresets.types(engine); }
-    SoundPresets.Preset preset(int row) { return row == 0 ? null : presets[row - 1]; }
+    String[] types() { return bankMode == null ? SoundPresets.types(engine) : bankMode.presetCategories(engine); }
+    SoundPresets.Preset preset(int row) {
+        int index = row - (showStoredSound() ? 1 : 0);
+        return index < 0 ? null : presets[index];
+    }
     SoundPresets.Preset selected() { return preset(cursor); }
-    int rows() { return presets.length + 1; }
+    int rows() { return presets.length + (showStoredSound() ? 1 : 0); }
     int scroll() { return scroll; }
     int lastScroll() { return Math.max(0, rows() - VISIBLE_ROWS); }
 
@@ -73,11 +100,12 @@ final class SoundBrowser {
     }
 
     boolean choosingEngine() { return engineFocusPosition >= 0; }
-    int engineFocus() { return choosingEngine() ? engineAt(engineFocusPosition) : -1; }
+    int engineFocus() { return choosingEngine() ? engines[engineFocusPosition] : -1; }
 
     void toggleEnginePicker() { engineFocusPosition = choosingEngine() ? -1 : enginePosition(engine); }
 
     boolean selectEngine(int engineId) {
+        if (engineId != engines[enginePosition(engineId)]) return false;
         engineFocusPosition = -1;
         if (engine == engineId) return false;
         engine = engineId;
@@ -86,7 +114,7 @@ final class SoundBrowser {
     }
 
     boolean selectType(int index) {
-        if (type() == index) return false;
+        if (index < 0 || index >= types().length || type() == index) return false;
         filters[engine] = index;
         refresh();
         return true;
@@ -94,13 +122,14 @@ final class SoundBrowser {
 
     boolean move(int dx, int dy) {
         if (choosingEngine()) {
-            int start = engineFocusPosition / ENGINE_ROWS * ENGINE_ROWS;
+            int rows = engineRows(), count = engineCount();
+            int start = engineFocusPosition / rows * rows;
             if (dx != 0) {
-                int lastColumn = (ENGINE_COUNT - 1) / ENGINE_ROWS;
-                int column = Math.max(0, Math.min(lastColumn, engineFocusPosition / ENGINE_ROWS + dx));
-                engineFocusPosition = Math.min(ENGINE_COUNT - 1, column * ENGINE_ROWS + engineFocusPosition % ENGINE_ROWS);
+                int lastColumn = (count - 1) / rows;
+                int column = Math.max(0, Math.min(lastColumn, engineFocusPosition / rows + dx));
+                engineFocusPosition = Math.min(count - 1, column * rows + engineFocusPosition % rows);
             } else {
-                int last = Math.min(start + ENGINE_ROWS, ENGINE_COUNT) - 1;
+                int last = Math.min(start + rows, count) - 1;
                 engineFocusPosition = Math.max(start, Math.min(last, engineFocusPosition + dy));
             }
             return false;
@@ -111,11 +140,11 @@ final class SoundBrowser {
 
     boolean cycleEngine(int delta) {
         int position = choosingEngine() ? engineFocusPosition : enginePosition(engine);
-        int next = Math.floorMod(position + delta, ENGINE_COUNT);
+        int next = Math.floorMod(position + delta, engineCount());
         if (choosingEngine()) {
             engineFocusPosition = next;
             return false;
         }
-        return selectEngine(engineAt(next));
+        return selectEngine(engines[next]);
     }
 }

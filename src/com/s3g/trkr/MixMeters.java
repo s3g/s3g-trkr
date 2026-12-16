@@ -12,13 +12,12 @@ import static com.s3g.trkr.PanelView.DECK_PLOT_BG;
 import static com.s3g.trkr.PanelView.DIM;
 import static com.s3g.trkr.PanelView.HIT;
 import static com.s3g.trkr.PanelView.LINE;
-import static com.s3g.trkr.PanelView.PANEL;
 import static com.s3g.trkr.PanelView.TEXT;
 
 final class MixMeters {
     private static final int COLUMNS = 160, BANDS = MixSpectrum.BANDS, VECTOR_POINTS = 224;
     private static final int STEREO_X = 24, STEREO_W = 269, SPECTRUM_X = 305, SPECTRUM_W = 631;
-    private static final int TOP = 68, TOP_H = 215, HISTORY_TOP = 295, HISTORY_H = 225;
+    private static final int TOP = 82, HISTORY_TOP = 295;
     private static final int[] HZ = {20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000};
     private static final String[] HZ_LABELS = {"20", "50", "100", "200", "500", "1K", "2K", "5K", "10K", "20K"};
     private static final String[] DB_LABELS = {"0", "−30", "−60", "−90"};
@@ -94,18 +93,17 @@ final class MixMeters {
 
     void draw(Canvas c, HeadMeters levels, MixMeterFeed.Window input) {
         observe(input);
-        frame(c, "FINAL STEREO", STEREO_X, TOP, STEREO_W, TOP_H);
-        frame(c, "SPECTRUM", SPECTRUM_X, TOP, SPECTRUM_W, TOP_H);
-        frame(c, "SPECTROGRAM", STEREO_X, HISTORY_TOP, 912, HISTORY_H);
+        frame(c, "FINAL STEREO", STEREO_X, TOP, STEREO_W);
+        frame(c, "SPECTRUM", SPECTRUM_X, TOP, SPECTRUM_W);
+        frame(c, "SPECTROGRAM", STEREO_X, HISTORY_TOP, 912);
         drawStereo(c, STEREO_X + 12, TOP + 36, STEREO_W - 24, 124);
         levels.drawLevels(c, peaks, rms, STEREO_X + 12, TOP + 171, STEREO_W - 24, HIT);
         drawSpectrum(c, SPECTRUM_X + 46, TOP + 36, SPECTRUM_W - 69, 146);
         drawHistory(c, STEREO_X + 53, HISTORY_TOP + 35, 844, 161);
     }
 
-    private void frame(Canvas c, String title, int x, int y, int w, int h) {
-        panel.fill(c, x, y, w, h, PANEL);
-        panel.box(c, x + .5f, y + .5f, w - 1, h - 1, LINE, 1);
+    private void frame(Canvas c, String title, int x, int y, int w) {
+        panel.fill(c, x + 12, y + 30, w - 24, 1, LINE);
         panel.text(c, title, x + 12, y + 25, 17, TEXT);
     }
 
@@ -145,8 +143,8 @@ final class MixMeters {
         panel.text(c, "R", x + w - 15, y - 12, 13, COLORS[2]);
         c.save();
         c.clipRect(x, y, x + w, y + h);
-        spectrumTrace(c, x, y, w, h, fft.right, COLORS[2], 2.5f);
-        spectrumTrace(c, x, y, w, h, fft.left, HIT, 1.3f);
+        spectrumTrace(c, x, y, w, h, fft.right, COLORS[2], 1.6f);
+        spectrumTrace(c, x, y, w, h, fft.left, HIT, 1f);
         c.restore();
     }
 

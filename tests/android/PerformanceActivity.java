@@ -296,7 +296,7 @@ public final class PerformanceActivity extends Activity {
                     return;
                 }
                 if (readySample == 0 && readySong == 0) { stop("Could not prepare the audio fixture."); return; }
-                if (readySong != 0) audio.startSong(readySong);
+                if (readySong != 0) audio.startSong(readySong, true);
                 else { audio.setSample(3, readySample); audio.playing = true; }
                 caseStart = System.nanoTime();
             });

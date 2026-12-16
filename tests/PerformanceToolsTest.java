@@ -19,7 +19,14 @@ final class PerformanceToolsTest {
         check(cc.equals(Arrays.asList(2 * 128 + 74, 127, 2 * 128 + 12, 64)),
             "split CCs, running status and realtime bytes decode without treating notes or channel mode as controls");
 
+        check(TrkrMidiMap.Target.decode("5:-1:-1:-1:0") == null
+                && TrkrMidiMap.Target.decode("4:-1:-1:-1:26") == null
+                && TrkrMidiMap.Target.decode("2:0:-1:-1:3") == null,
+            "retired pad controls cannot bind to a live MIDI target");
         Pattern pattern = new Pattern();
+        TrkrMidiMap.Target key = TrkrMidiMap.Target.decode("6:2:-1:-1:0");
+        check(key != null && key.apply(pattern, 64) && pattern.send(2, MixEffects.KEY_SEND) == 50,
+            "new MIDI key-weight binding adjusts one lane");
         TrkrMidiMap.Target level = TrkrMidiMap.Target.decode("0:0:-1:-1:0");
         check(level != null && level.apply(pattern, 64) && pattern.level(0) == 50 && !level.apply(pattern, 64),
             "a learned mixer target scales and suppresses identical repeats");

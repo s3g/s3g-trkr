@@ -14,7 +14,8 @@ float coefficient(float milliseconds, int rate) {
 
 void PriorityDuck::prepare(int rate) {
     rate_ = rate;
-    key_ = -1;
+    key_ = 0;
+    weights_ = {};
     gain_.fill(1.f);
     hold_ = {};
     hpfInput_ = hpfOutput_ = {};
@@ -30,13 +31,16 @@ void PriorityDuck::configure(const int* words) {
     std::copy_n(words, params_.size(), params_.begin());
     configured_ = true;
     depth_ = float(std::clamp(params_[Depth], 0, 24));
-    const int key = depth_ > 0.f ? std::clamp(params_[Key], 0, parts) - 1 : -1;
-    if (key != key_) {
-        key_ = key;
-        envelope_ = 0;
-        hpfInput_ = hpfOutput_ = {};
-        hold_ = {};
+    const int key = params_[Key];
+    bool keySetChanged = false;
+    for (int part = 0; part < parts; ++part) {
+        const int percent = (key & (1 << 28)) ? std::min(100, (key >> (7 * part)) & 127)
+                                               : (key == part + 1 ? 100 : 0);
+        keySetChanged |= (weights_[part] > 0.f) != (percent > 0);
+        weights_[part] = percent * .01f;
     }
+    key_ = key;
+    if (keySetChanged) resetDetector();
     threshold_ = float(std::clamp(params_[Threshold], -60, 0));
     knee_ = float(std::clamp(params_[Knee], 0, 24));
     lowerLevel_ = dbGain(threshold_ - .5f * knee_);
@@ -46,15 +50,34 @@ void PriorityDuck::configure(const int* words) {
     holdFrames_ = rate_ * std::clamp(params_[Hold], 0, 1000) / 1000;
     sendTarget_ = params_[Route] != 0 ? 1.f : 0.f;
     if (!running_) sendMix_ = sendTarget_;
-    running_ = key_ >= 0 || std::any_of(gain_.begin(), gain_.end(), [](double gain) { return gain < 1.; });
+    running_ = (key_ != 0 && depth_ > 0) || std::any_of(gain_.begin(), gain_.end(), [](double gain) { return gain < 1.; });
+}
+
+void PriorityDuck::resetDetector() {
+    envelope_ = 0;
+    hpfInput_ = hpfOutput_ = {};
+    hold_ = {};
 }
 
 void PriorityDuck::process(const std::array<Stereo, parts>& strips) {
+    follow(detect(keySignal(strips)), *this);
+}
+
+PriorityDuck::Stereo PriorityDuck::keySignal(const std::array<Stereo, parts>& strips) const {
+    Stereo key {};
+    for (int part = 0; part < parts; ++part) {
+        if (!weights_[part]) continue;
+        for (int ch = 0; ch < 2; ++ch) key[ch] += weights_[part] * strips[part][ch];
+    }
+    return key;
+}
+
+float PriorityDuck::detect(const Stereo& signal) {
     float target = 1.f;
-    if (key_ >= 0) {
+    if (key_ != 0 && depth_ > 0) {
         float peak = 0;
         for (int ch = 0; ch < 2; ++ch) {
-            const float input = strips[key_][ch];
+            const float input = signal[ch];
             const float filtered = hpf_ * (hpfOutput_[ch] + input - hpfInput_[ch]);
             hpfInput_[ch] = input;
             hpfOutput_[ch] = std::abs(filtered) < 1e-18f ? 0.f : filtered;
@@ -71,21 +94,25 @@ void PriorityDuck::process(const std::array<Stereo, parts>& strips) {
             target = dbGain(-std::min(depth_, .75f * excess));
         }
     }
-    running_ = key_ >= 0;
+    return target;
+}
+
+void PriorityDuck::follow(float target, const PriorityDuck& dynamics) {
+    running_ = (key_ != 0 && depth_ > 0) || target < 1.f;
     for (int part = 0; part < parts; ++part) {
         double& gain = gain_[part];
-        const float wanted = part == key_ ? 1.f : target;
+        const float wanted = weights_[part] > 0 ? 1.f : target;
         if (wanted < gain) {
-            gain += (wanted - gain) * attack_;
-            hold_[part] = holdFrames_;
+            gain += (wanted - gain) * dynamics.attack_;
+            hold_[part] = dynamics.holdFrames_;
         } else if (hold_[part]) --hold_[part];
         else {
-            gain += (wanted - gain) * (part == key_ ? sendSlew_ : release_);
+            gain += (wanted - gain) * (weights_[part] > 0 ? sendSlew_ : dynamics.release_);
             if (wanted == 1.f && gain > .999999f) gain = 1.f;
         }
         running_ |= gain < 1.f;
     }
-    sendMix_ += (sendTarget_ - sendMix_) * sendSlew_;
+    sendMix_ += (dynamics.sendTarget_ - sendMix_) * sendSlew_;
 }
 
 int PriorityDuck::reductionTenths() const {

@@ -40,7 +40,7 @@ final class TableWorkbook {
     private static final int MAX_PART = 1024 * 1024, MAX_WORKBOOK = 16 * 1024 * 1024;
 
     private enum Table {
-        RHYTHM("Rhythm", 1), PITCH("Pitch", 127), VELOCITY("Velocity", 127), CHANCE("Chance", 100),
+        RHYTHM("Rhythm", 1), PITCH("Pitch", 127), VELOCITY("Velocity", 127), PROBABILITY("Probability", 100),
         FX("FX", Pattern.FX.length - 1),
         SLICE_A("Slice A", 128), SLICE_B("Slice B", 128), SLICE_X("Slice X", 128), SLICE_Y("Slice Y", 128);
 
@@ -54,20 +54,22 @@ final class TableWorkbook {
         void put(Pattern pattern, int address, int value) {
             switch (this) {
                 case RHYTHM: pattern.setGate(address, value != 0); break;
-                case PITCH: case VELOCITY: case CHANCE: case FX:
+                case PITCH: case VELOCITY: case PROBABILITY: case FX:
                     pattern.set(ordinal() - PITCH.ordinal(), address, value);
                     break;
-                default: pattern.setSlice(head(), address, value - 1);
+                default:
+                    if (value == 0) pattern.setBlank(head(), address, true);
+                    else pattern.setSlice(head(), address, value - 1);
             }
         }
 
         Object get(Pattern pattern, int address) {
             switch (this) {
                 case RHYTHM: return pattern.gate(address) ? "X" : "---";
-                case PITCH: case VELOCITY: case CHANCE:
+                case PITCH: case VELOCITY: case PROBABILITY:
                     return pattern.value(ordinal() - PITCH.ordinal(), address);
                 case FX: return Pattern.FX[pattern.value(3, address)];
-                default: return pattern.slice(head(), address) + 1;
+                default: return pattern.blank(head(), address) ? "---" : pattern.slice(head(), address) + 1;
             }
         }
 
@@ -81,6 +83,7 @@ final class TableWorkbook {
                 for (int i = 1; i < Pattern.FX.length; ++i) if (Pattern.FX[i].equals(token)) return i;
             }
             boolean slice = head() >= 0;
+            if (slice && rest(token)) return 0;
             int number = integer(slice && token.startsWith("S") ? token.substring(1) : token);
             if (number < (slice ? 1 : 0) || number > max) throw new NumberFormatException();
             return number;
@@ -174,7 +177,7 @@ final class TableWorkbook {
         String[] help = {
             "B1 accepts " + GRID_OPTIONS + ". Excel cell addresses match the TRKR grid.",
             "In Rhythm, X plays a hit and --- writes a rest. Pitch and Velocity use 0-127.",
-            "Chance uses 0-100. FX takes ---, REV, RPT2, RPT3, CUT or B01-B08. Slices use 1-128.",
+            "Chance uses 0-100. FX takes ---, REV, RPT2, RPT3, CUT or B01-B08. Slices use 1-128 or --- for a rest.",
             "Blank cells are skipped on import. Enter --- on Rhythm to write a rest.",
             "TRKR keeps paths, kit, timing, locks and table values outside the imported area."
         };
@@ -244,14 +247,19 @@ final class TableWorkbook {
         }
         Edit edit = new Edit(size);
         for (Table table : TABLES) {
-            String path = sheets.get(table.name.toLowerCase(Locale.ROOT));
+            String label = table.name;
+            String path = sheets.get(label.toLowerCase(Locale.ROOT));
+            if (path == null && table == Table.PROBABILITY) {
+                path = sheets.get("chance");
+                if (path != null) label = "Chance";
+            }
             if (path == null) continue;
-            String[] values = readCells(parts, path, shared, table.name, -1);
+            String[] values = readCells(parts, path, shared, label, -1);
             for (int c = 0; c < values.length; ++c) {
                 String value = values[c];
                 if (value == null || value.isEmpty()) continue;
                 int x = c % Pattern.COLS, y = c / Pattern.COLS;
-                String address = table.name + "!" + address(x, y);
+                String address = label + "!" + address(x, y);
                 if (x >= size || y >= size) throw new IOException(address + " is outside the " + size + " × " + size + " grid");
                 try { edit.values[table.ordinal()][c] = table.parse(value); }
                 catch (NumberFormatException | ArithmeticException invalid) { throw new IOException(address + " has an invalid value"); }

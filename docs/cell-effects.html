@@ -29,7 +29,7 @@
         <h1>Cell FX, Burst and Glitch</h1>
         <p class="lead">The FX plane supplies one instruction at each rhythm hit. Give its head a separate path and rate to move through reverses, chokes, repeats and short audio glitches as the trigger path runs.</p>
         <h2 id="fx-cells">FX cells</h2>
-        <p>Open <strong>TABLE</strong> on the <strong>FX</strong> plane and select a cell. <strong>CELL FX</strong> sets the instruction. Each head reads the effect at its own current FX position. Chance and Velocity still come from their own planes.</p>
+        <p>Open <strong>TABLE</strong> on the <strong>FX</strong> plane and select a cell. <strong>CELL FX</strong> sets the instruction. Each head reads the effect at its own current FX position. Probability and Velocity still come from their own planes.</p>
         <div class="table-scroll"><table class="parameter-table">
           <thead><tr><th scope="col">Cell label</th><th scope="col">Behavior</th></tr></thead>
           <tbody>
@@ -43,7 +43,13 @@
         </table></div>
 
         <h2 id="burst">Burst</h2>
-        <p>Open <strong>TABLE → BURST</strong> on the FX plane, choose a slot and set its events. <strong>APPLY</strong> assigns that slot to the cell. Editing the slot changes every cell that refers to it, so select another slot for a variation. A Burst checks Chance once on the parent hit, then sends the events through the parent’s engine and MIDI routing with its cell locks.</p>
+        <figure class="screen">
+          <a class="figure-link" href="images/reference/burst-editor.webp">
+            <img src="images/reference/burst-editor.webp" width="1920" height="1080" alt="Burst event ruler above the Slot, Events, Event, When, Pitch Offset and Velocity controls." loading="lazy" decoding="async">
+          </a>
+        </figure>
+        <p>Open <strong>TABLE → BURST</strong> on the FX plane, choose a slot and set its events. <strong>APPLY</strong> assigns that slot to the cell. Editing the slot changes every cell that refers to it, so select another slot for a variation. A Burst checks Probability once on the parent hit, then sends the events through the parent’s engine and MIDI routing with its cell locks.</p>
+        <p>Tap a marker on the ruler or choose <strong>Event</strong> to edit it. Drag a field’s track for broad changes or tap its value to type an exact setting. With the controller, move to a field and press <strong>Select</strong> to adjust it. Left and Right change the value by one increment. Up and Down move numeric event values by ten increments. Press <strong>Select</strong> again to return to navigation.</p>
         <p>For a flam, start at <strong>B02</strong>. Set the first hit quieter than the second and shorten or lengthen the spacing with <strong>WHEN</strong>. The spacing scales when you change the head’s rate because it uses the parent cell’s dwell.</p>
         <div class="table-scroll"><table class="parameter-table">
           <thead><tr><th scope="col">Control</th><th scope="col">Range</th><th scope="col">What it does</th></tr></thead>

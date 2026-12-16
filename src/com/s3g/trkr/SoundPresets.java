@@ -7,9 +7,9 @@ final class SoundPresets {
     static final int SAMPLE = 3, SLICE = 4, CUT_UPS = 5, TEXTURE = 6, GRAINS = 7, WEAVE = 8, NOISE_ENGINE = 9, WAVESETS = 10, SAMPLE_MODEL = 6;
     static final int FM_FULL_ENGINE = 11, RESON_FULL_ENGINE = 12, TABLE_FULL_ENGINE = 13, NOISE_FULL_ENGINE = 14;
     static final int LOWFORM_ENGINE = 15, MOTION_ENGINE = 16;
-    static final String[] ENGINES = {SYNTH_NAMES[FM], SYNTH_NAMES[RESON], SYNTH_NAMES[TABLE], "SAMPLE", "SLICE",
+    static final String[] ENGINES = {SYNTH_NAMES[FM], SYNTH_NAMES[RESON], SYNTH_NAMES[TABLE], "ONESHOT", "SLICER",
         "CUT-UPS", "TEXTURE", "GRAINS", "WEAVE", Pattern.MODELS[NOISE_MODEL], "WAVESETS",
-        SYNTH_NAMES[FULL_FM], SYNTH_NAMES[FULL_RESON], SYNTH_NAMES[FULL_TABLE], Pattern.MODELS[FULL_NOISE_MODEL], "LOWFORM", "MOTION"};
+        SYNTH_NAMES[FULL_FM], SYNTH_NAMES[FULL_RESON], SYNTH_NAMES[FULL_TABLE], Pattern.MODELS[FULL_NOISE_MODEL], "LOWFORM", "MOTION", "MEMBRANE KICK", "MEDIUM", "SCANNED"};
     private static final String[] DRUM_TYPES = {"KICK", "SNARE", "HAT", "METAL", "TOM", "CLAP", "PERC", "MISC"};
     private static final int[] DRUM_MODELS = {0, 1, 2, 3, 4, 5, 3, 5};
     private static final String[] SAMPLE_TYPES = {"ONE-SHOT", "PITCHED", "SPEED"};
@@ -414,6 +414,25 @@ final class SoundPresets {
         preset("Cue bounce", "Repeated events narrow around the center of each region", MotionPatch.SOUND, 3),
         preset("Cue mirror", "A mirrored path flips polarity at each turn", MotionPatch.PATH, 5, MotionPatch.FIRST + 1, 80),
         preset("Cue pulser", "Short layered events drawn from the cue region", MotionPatch.SOUND, 6, MotionPatch.OVERLAP, 1));
+    private static final Preset[] MEMBRANE = MembraneKickPatch.presets();
+    private static final Preset[] MEDIUM = {
+        medium("Wood Frame", "Short tone with audible reflections",
+                124, 460, 62, 68, 46, 18, 55, MediumMaterial.SPRUCE),
+        medium("Steel Rail", "Bright paired shell modes and stereo reflections",
+                170, 1550, 22, 94, 73, 48, 78, MediumMaterial.STEEL),
+        medium("Low Chamber", "Low pressure with a broad, damped tail",
+                52, 1900, 70, 84, 39, 12, 62, MediumMaterial.CAVITY_MEMBRANE),
+        medium("Bronze Bowl", "Long bronze overtones with a soft strike",
+                155, 2600, 26, 87, 42, 37, 88, MediumMaterial.DEEP_BRONZE)
+    };
+
+    private static Preset medium(String name, String detail, int hz, int decay, int damp, int couple,
+                                 int hard, int radiation, int modal, MediumMaterial material) {
+        return synthPreset(name, detail, MediumPatch.ID, new int[]{MediumPatch.TUNE, hz, MediumPatch.DECAY, decay,
+            MediumPatch.DAMP, damp, MediumPatch.COUPLE, couple, MediumPatch.HARD, hard,
+            MediumPatch.RADIATION, radiation, MediumPatch.MODAL, modal, MediumPatch.MATERIAL, material.ordinal()});
+    }
+
     private static final int[] NO_FIELDS = {};
 
     private static int[] engineFields(int engine) {
@@ -450,7 +469,7 @@ final class SoundPresets {
             if (sliceCount != 0 && pattern.group(head, 5) != sliceCount) return false;
             for (int field = ATTACK; field < WORDS; ++field)
                 if (pattern.voice(head, model, field) != value(model, field)) return false;
-            if (pattern.voice(head, model, PEAK_CUTOFF) != value(model, PEAK_CUTOFF)) return false;
+            for (int field : PATCH_TAIL) if (pattern.voice(head, model, field) != value(model, field)) return false;
             for (int field : engineFields(engine))
                 if (pattern.voice(head, model, field) != value(model, field)) return false;
             return true;
@@ -460,13 +479,17 @@ final class SoundPresets {
             for (int field = ATTACK; field < WORDS; ++field)
                 pattern.setVoice(head, model, field, value(model, field));
             for (int field : engineFields(engine)) pattern.setVoice(head, model, field, value(model, field));
-            pattern.setVoice(head, model, PEAK_CUTOFF, value(model, PEAK_CUTOFF));
+            for (int field : PATCH_TAIL) pattern.setVoice(head, model, field, value(model, field));
             if (sliceCount != 0) pattern.setGroup(head, 5, sliceCount);
         }
     }
 
     private static Preset preset(String name, String detail, int... changes) {
         return new Preset(name, detail, 0, -1, changes);
+    }
+
+    static Preset synthPreset(String name, String detail, int engine, int[] changes) {
+        return new Preset(name, detail, 0, model(engine, 0), changes);
     }
 
     private static Preset slices(String name, String detail, int count, int... changes) {
@@ -478,12 +501,15 @@ final class SoundPresets {
     }
 
     static int engine(Pattern pattern, int head) {
-        int model = pattern.group(head, 0);
+        return engine(pattern.group(head, 0), pattern.synth(head));
+    }
+
+    static int engine(int model, int synth) {
         if (model == FULL_NOISE_MODEL) return NOISE_FULL_ENGINE;
         if (model == LowformPatch.MODEL) return LOWFORM_ENGINE;
+        if (model >= MembraneKickPatch.ID) return model;
         if (model == MotionPatch.MODEL) return MOTION_ENGINE;
         if (model >= SYNTHS) return SAMPLE + model - SAMPLE_MODEL;
-        int synth = pattern.synth(head);
         if (synth == FULL_FM) return FM_FULL_ENGINE;
         if (synth == FULL_RESON) return RESON_FULL_ENGINE;
         if (synth == FULL_TABLE) return TABLE_FULL_ENGINE;
@@ -492,7 +518,7 @@ final class SoundPresets {
 
     static boolean isDrumEngine(int engine) { return engine < SAMPLE || isFullEngine(engine); }
     static boolean isFullEngine(int engine) { return engine >= FM_FULL_ENGINE && engine <= TABLE_FULL_ENGINE; }
-    static boolean usesSample(int engine) { return !isDrumEngine(engine) && engine != NOISE_ENGINE && engine != NOISE_FULL_ENGINE && engine != LOWFORM_ENGINE; }
+    static boolean usesSample(int engine) { return engine < MembraneKickPatch.ID && !isDrumEngine(engine) && engine != NOISE_ENGINE && engine != NOISE_FULL_ENGINE && engine != LOWFORM_ENGINE; }
     static boolean usesRegions(int engine) { return usesSample(engine) && engine != SAMPLE; }
     static boolean hasDrumCategories(int engine) { return isDrumEngine(engine) || engine == NOISE_ENGINE; }
 
@@ -506,14 +532,14 @@ final class SoundPresets {
     static int patchSize(int engine) {
         int model = model(engine, 0);
         int[] sampleFields = expandedSampleFields(model);
-        if (sampleFields != null) return WORDS + sampleFields.length + 1;
+        if (sampleFields != null) return WORDS + sampleFields.length + PATCH_TAIL.length;
         TonePages tone = VoicePatch.fullTone(model, synthesizer(engine));
-        return WORDS + (tone == null ? SYNTH_WORDS : tone.fields.length) + 1;
+        return WORDS + (tone == null ? SYNTH_WORDS : tone.fields.length) + PATCH_TAIL.length;
     }
 
     static int type(Pattern pattern, int head, int engine, boolean fileCues) {
         if (usesRegions(engine)) return fileCues ? 1 : 0;
-        if (engine == NOISE_ENGINE || engine == NOISE_FULL_ENGINE || engine == LOWFORM_ENGINE) return 0;
+        if (engine >= MembraneKickPatch.ID || engine == NOISE_ENGINE || engine == NOISE_FULL_ENGINE || engine == LOWFORM_ENGINE) return 0;
         if (engine == SAMPLE) {
             int mode = pattern.group(head, 4);
             for (int i = 0; i < SAMPLE_MODES.length; ++i) if (mode == SAMPLE_MODES[i]) return i;
@@ -524,7 +550,9 @@ final class SoundPresets {
     }
 
     static String[] types(int engine) {
-        if (engine == NOISE_FULL_ENGINE || engine == LOWFORM_ENGINE) return FULL_NOISE_CATEGORIES;
+        if (engine == MembraneKickPatch.ID) return new String[]{"KICK"};
+        if (engine == MediumPatch.ID) return new String[]{"BODY"};
+        if (engine == ScannedPatch.ID || engine == NOISE_FULL_ENGINE || engine == LOWFORM_ENGINE) return FULL_NOISE_CATEGORIES;
         if (engine == NOISE_ENGINE) return NOISE_CATEGORIES;
         return usesRegions(engine) ? SLICE_TYPES : engine == SAMPLE ? SAMPLE_TYPES : DRUM_TYPES;
     }
@@ -532,6 +560,7 @@ final class SoundPresets {
     static int model(int engine, int type) {
         if (engine == NOISE_FULL_ENGINE) return FULL_NOISE_MODEL;
         if (engine == LOWFORM_ENGINE) return LowformPatch.MODEL;
+        if (engine >= MembraneKickPatch.ID) return engine;
         if (engine == MOTION_ENGINE) return MotionPatch.MODEL;
         return isDrumEngine(engine) ? DRUM_MODELS[type] : SAMPLE_MODEL + engine - SAMPLE;
     }
@@ -548,6 +577,9 @@ final class SoundPresets {
 
     static Preset[] options(int engine, int type) {
         switch (engine) {
+            case MembraneKickPatch.ID: return MEMBRANE;
+            case MediumPatch.ID: return MEDIUM;
+            case ScannedPatch.ID: return SynthPresets.options(engine, type);
             case FM_FULL_ENGINE: return FULL_FM_OPTIONS;
             case RESON_FULL_ENGINE: return FULL_RESON_OPTIONS;
             case TABLE_FULL_ENGINE: return FULL_TABLE_OPTIONS;
@@ -578,6 +610,7 @@ final class SoundPresets {
     }
 
     static int playbackMode(int engine, int type) {
+        if (engine == ScannedPatch.ID) return 0;
         if (engine == SAMPLE) return SAMPLE_MODES[type];
         if (engine == MOTION_ENGINE) return type == 1 ? Pattern.SLICE_MODE : 0;
         if (isFullEngine(engine) || engine == NOISE_FULL_ENGINE || engine == LOWFORM_ENGINE) return 0;
@@ -606,7 +639,10 @@ final class SoundPresets {
         int[] fields = engineFields(engine);
         for (int i = 0; i < fields.length; ++i)
             words[WORDS + i] = preset == null ? pattern.voice(head, model, fields[i]) : preset.value(model, fields[i]);
-        words[words.length - 1] = preset == null ? pattern.voice(head, model, PEAK_CUTOFF) : preset.value(model, PEAK_CUTOFF);
+        for (int i = 0; i < PATCH_TAIL.length; ++i) {
+            int field = PATCH_TAIL[i];
+            words[words.length - PATCH_TAIL.length + i] = preset == null ? pattern.voice(head, model, field) : preset.value(model, field);
+        }
         return words;
     }
 
@@ -627,8 +663,8 @@ final class SoundPresets {
         if ((equal ? count < 2 || count > 16 : count != 0) || words.length != patchSize(engine)) return null;
         if (isDrumEngine(engine) ? model < 0 || model >= SYNTHS : model != model(engine, type)) return null;
         int[] fields = engineFields(engine);
-        int[] changes = new int[2 * (WORDS - ATTACK + fields.length + 1)];
-        for (int i = 0; i < changes.length / 2 - 1; ++i) {
+        int[] changes = new int[2 * (WORDS - ATTACK + fields.length + PATCH_TAIL.length)];
+        for (int i = 0; i < changes.length / 2 - PATCH_TAIL.length; ++i) {
             int index = i + ATTACK;
             int field = index < WORDS ? index : fields[index - WORDS];
             int value = words[index];
@@ -636,10 +672,13 @@ final class SoundPresets {
             changes[2 * i] = field;
             changes[2 * i + 1] = value;
         }
-        int peak = words[words.length - 1];
-        if (peak != clamp(PEAK_CUTOFF, peak)) return null;
-        changes[changes.length - 2] = PEAK_CUTOFF;
-        changes[changes.length - 1] = peak;
+        for (int i = 0; i < PATCH_TAIL.length; ++i) {
+            int field = PATCH_TAIL[i], value = words[words.length - PATCH_TAIL.length + i];
+            if (value != clamp(field, value)) return null;
+            int offset = changes.length - 2 * (PATCH_TAIL.length - i);
+            changes[offset] = field;
+            changes[offset + 1] = value;
+        }
         return new Preset(name, "User preset", count, model, changes);
     }
 
@@ -653,7 +692,7 @@ final class SoundPresets {
             pattern.setSynth(head, synth);
         }
         else if (engine == SAMPLE) pattern.setGroup(head, 4, SAMPLE_MODES[type]);
-        else if (engine == MOTION_ENGINE) pattern.setGroup(head, 4, playbackMode(engine, type));
+        else if (engine == MOTION_ENGINE || engine >= MembraneKickPatch.ID && previous != model) pattern.setGroup(head, 4, playbackMode(engine, type));
         else if (engine == SLICE && previous != Pattern.SLICE_MODEL) pattern.setGroup(head, 4, Pattern.SLICE_MODE);
         else if ((engine == WAVESETS || engine == NOISE_FULL_ENGINE || engine == LOWFORM_ENGINE)
                 && previous != model) pattern.setGroup(head, 4, 0);

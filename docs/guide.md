@@ -4,18 +4,16 @@
 
 ## Lower-screen controls
 
-**PLAY** and **PAUSE** share the leftmost footer button. **AUDITION** is
-always next to it when available. On **HEAD** it triggers the selected head
-at its playhead position. In **ENGINE** and **EDIT** it previews the selected
-sound, and in lock editing it previews the selected cell. The right-hand
-buttons follow the page you are working in.
+The second tab row switches the upper display between **GRID**,
+**GEOMETRY**, **WARPS**, and **METERS**. Tap a lane card to select it or the
+button below that card to pause or resume its path. The footer holds
+**PLAY/PAUSE**, **REWIND ALL**, **UNDO**, and **REDO**.
 
-## Four planes
+## Grid sheets
 
-Each plane uses the pattern's grid size. Choose 8 × 8, 10 × 10, 12 × 12,
-14 × 14, or 16 × 16. Heads that share a letter form a group across the four
-planes. The Rhythm head triggers that
-group using the values at its Velocity, Chance, and FX heads. A pinned trigger
+Each plane uses the pattern's grid size. Use **TABLE → SIZE** to choose 8 × 8, 10 × 10, 12 × 12,
+14 × 14, or 16 × 16. Heads that share a letter form a group across the grid sheets. The Rhythm head triggers that
+group using the values at its Velocity, Probability, Microtime, and FX heads. A pinned trigger
 head repeats once per beat at 1× when its cell is a hit. A pinned modifier
 holds its value while other heads move.
 
@@ -23,7 +21,8 @@ holds its value while other heads move.
 | --- | --- |
 | Pitch / Speed / Rhythm | Shared hit mask with a stored pitch behind each cell. |
 | Velocity | Strike strength 0–127. Zero makes a rest. |
-| Chance | Probability 0–100% per sequenced hit |
+| Probability | 0–100% per sequenced hit |
+| Microtime | Early or late timing offsets up to 20 ms |
 | FX | Blank, sample reverse, two or three strikes, choke, or an editable Burst |
 
 The recorded path fills its cells with the Thor Rainbow button colors:
@@ -34,52 +33,22 @@ labels, and markers for about 200 ms. Bounce reverses those heads on their
 paths. Cross leaves their directions alone. Rest cells still participate in
 collisions and use the same playback clock.
 
-Tap **RATE** in **HEAD** to choose a speed from ¼× through 8× for the
-selected head and plane. The menu includes dotted and triplet intervals.
-1× is one sixteenth note per step with Straight timing. Drawn timing
-preserves the relative spacing of visits inside the rate-scaled loop.
+Open **BPM** on the bank mode page for the four lane Rate controls.
 
-## Hit mask and fills
+## Table and fills
 
-On **TABLE**, **DRUM** shows `X` on hits and `---` on rests. Choose the
-assigned MIDI note in **ENGINE**. The internal engine uses its own tuning. **NOTE** displays
-the stored pitch and **SPEED** displays its playback ratio. All three show
-`---` on rests and use the same hit mask.
-
-- Tap the upper grid with TABLE open to toggle hits and rests. Hold a cell to
-  edit its value. In DRUM mode, holding a cell opens ENGINE. Drag to record a
-  path on any page. On other pages, a single tap
-  pins the head.
-- **RANDOMIZE** uses the **DENSITY** and **BIAS** controls beneath it. It fills
-  to **DENSITY** where locks permit. **BIAS** raises the weight
-  of every fourth cell above its neighbors without raising the hit count. In
-  **SLICE** mode, each unlocked hit also gets a slice from the selected head's
-  active map.
-- **EUCLID** spreads the chosen **PULSES** through the scope. **FILL SCOPE**
-  applies to rhythm and pitch fills. **TABLE** reads left to right, top to bottom.
-  **PATH** follows the selected trigger head's recorded
-  order and counts a revisited cell once. Rhythm fills preserve locked cells and
-  stored pitches.
-
-In **NOTE** mode, open **TABLE → PITCH SCALE** to set the pattern's root and scale.
-Use the D-pad to select a cell. The left stick moves by one scale degree left
-or right and five degrees up or down. Existing pitches keep their values when you
-apply a new scale. Select **CHROMATIC** for semitone steps.
-
-**PITCH FILL** shares the root and scale with stick editing. Choose an **ORDER**,
-**START OCTAVE**, and span in **OCTAVES**, then tap **FILL**. It preserves
-locked cells, paths, and the hit mask. Tap **CLOSE** to discard the selections
-without applying them.
-
-Drag **DENSITY**, **BIAS**, **PULSES**, or a numeric **CELL VALUE** directly
-on the lower panel. Lift your finger to set the value.
+**TABLE** edits values, hits and rests, scale, slice selection, and Cell FX.
+To generate a sequence while drawing, open **FILL**, choose a recipe and
+draw on the upper Grid. **APPLY** fills an existing path. **VARIATION**
+changes the recipe’s result while keeping the path. Locked cells and
+other lanes’ shared values are protected. **OFF** disarms the fill.
 
 ## Play and edit
 
 - **Start** plays or pauses. **Select** cycles planes, or hold **Select** and
   press **A/B/X/Y** to choose a plane directly. **ABXY** alone selects the head
   group. Use **AUDITION** to play a hit using that head's current values.
-- On Pitch, Velocity, Chance, and FX, the **D-pad** selects a grid cell
+- On Pitch, Velocity, Probability, and FX, the **D-pad** selects a grid cell
   and the **left stick** edits its value. Hold a direction to repeat.
   Press the left stick to toggle the selected cell between a hit and a rest.
   Left and right adjust by one. Up and down adjust by five. In DRUM mode,
@@ -89,15 +58,6 @@ on the lower panel. Lift your finger to set the value.
   previous/next hit and skips rests. On the other planes every visit is eligible.
   Hold a direction to repeat. The grid outlines the selected cell and the
   timeline marks the visit. Navigation wraps at the path ends.
-- Tap **L1** or **R1** to mark the recent head audio for cue 1 or 2.
-  Tap **L2** or **R2** to play that cue. Customize each slot under
-  **MIX → EFFECTS → CUES** with **LENGTH**, **REPEATS**, **SPEED**,
-  **RE-ENTRY**, and **PRE-ROLL**. Set pre-roll before marking to start the
-  loop up to 500 ms before the mark press. Triggering early waits for the
-  selected loop length to finish recording. **HOLD** toggles playback with each tap. A numbered
-  cue plays the full repeat count per tap. **RUNNING** keeps the sequence
-  advancing, while **RESUME** holds its position until the chop ends.
-  Chops continue as you switch pages and feed each head's XY FX and mixer strip.
 - Drag directly on the upper value table to record up to 256 cell visits in
   order. To record a jump, keep the drawing finger down, put another finger
   on the destination cell, then lift the first finger. Continue drawing from
@@ -109,30 +69,17 @@ on the lower panel. Lift your finger to set the value.
   outside the active area.
   A stored path wholly outside the active grid temporarily pins to the nearest active cell.
   Switch back to 16 × 16 to play the full stored paths. Each pattern saves its
-  grid size, including in song rows and archives.
-- Every drag captures the time between cell visits and the final release.
-  **HEAD** shows the same path on its timing timelines. At **1×**, **STRAIGHT**
-  advances one cell per sixteenth note on every moving head. A four-cell
-  path takes one beat and an eight-cell path takes two. **DRAWN** fits the
-  finger's relative timing to that path's own loop length. Tap either
-  timeline to switch timing. The bright marker follows the current visit.
-  **WARP** assigns a warp to the selected head from the Warp Library.
-  **Off** clears that head's assignment.
-  **BYPASS** skips both warp layers for the selected head. Tap **BYPASSED**
-  to restore that head's warp timing. Pattern saves keep the bypass setting.
-  In **TIMING → CLOCK → PATTERN WARP**, choose **Warp draft** to audition the current composition.
-  **STRAIGHT** and **DRAWN** change the authored timing and end draft audition.
-- Each head's **RATE** changes its step length. Playback runs on a
-  96-tick-per-quarter-note grid.
-  **REWIND** restores the saved path starts.
-- On **VELOCITY**, **CHANCE**, and **FX**, **RANDOMIZE** generates values and
-  **DEFAULT VALUES** writes the plane's regular fill. **EUCLID** uses **PULSES** to distribute
-  accents on Velocity, gates on Chance, or repeats on FX. **LOCK CELL** keeps
-  the selected cell from being changed by fills.
+  grid size in saved scenes and project archives.
+- Every drag captures the time between visits and the final release.
+  Use **GEOMETRY** to view the selected plane’s visits as lane polygons.
+  In the trigger plane the edges connect hits, and hollow beads mark rests.
+  Tap a bead to select it. On the trigger plane, double-tap to toggle its
+  hit. **ROTATE HITS** moves hits around the selected path.
+- **REWIND** restores the saved path starts.
 
-## Table Tools
+## Table regions
 
-Tap **TOOLS** in the **TABLE** footer. Choose **CURRENT PLANE** or **ALL PLANES**,
+Open **TABLE → REGION**. Choose **CURRENT PLANE** or **ALL PLANES**,
 then drag from one corner of the section to the other. Tap **COPY** or
 **CUT**, select the top-left destination cell and tap **PASTE**. The destination
 rectangle must fit inside the active grid.
@@ -146,21 +93,47 @@ rests, slice assignments, and cell locks.
 Tap **DELETE** to clear the selected cells and remove their visits. Each affected
 head continues directly to its next surviving visit in the original order.
 Deleting a whole Pitch path stops that head's automatic hits. Reopen
-**TOOLS** to paste an earlier copy.
+**TABLE → REGION** to paste an earlier copy.
 
 **Undo** and **Redo** step back and forward through one table edit, including
 drawing paths, pinning heads, fills, and clipboard edits. A held stick
-adjustment is one edit. A new table edit replaces the redo. In **TOOLS**,
-press **L1** to undo, **R1** to redo, or **Y** to restore the saved tables.
+adjustment is one edit. A new table edit replaces the redo. In the region editor,
+press **L1** to undo or **R1** to redo.
 
-**Restore Saved** recalls the table data, paths, timing, and locks from the
-pattern most recently saved or loaded in **PROJECT → PATTERNS**. It keeps the current
+**TABLE → RESTORE SAVED** recalls the table data, paths, timing, and locks from the
+pattern most recently saved or loaded in **SCENES → PATTERNS**. It keeps the current
 tempo, kit, and mixer. Restore is itself undoable. The three controls work
 while the working pattern plays.
 
+## Banks and Scenes
+
+In **SCENES → LIBRARY**, tap a scene name to recall it, or hold its name or launcher pad for **Duplicate**, **Rename**, **Delete**, and **Phrase Length**. **Manage** opens those actions for the current scene. To remove several scenes, check the boxes beside their names, press **Delete**, then confirm. **Cancel** keeps your selection. Renaming preserves chain links.
+In **SCENES**, use **UPDATE** to save the open scene in place or **SAVE AS**
+to create a separate scene.
+
+Select a bank with **BANK** or **L2 / R2**. Hold either shoulder trigger to
+skip unused banks. The selected bank supplies the grid and the four editing
+lanes, while the other banks keep playing. Choose **PERC**, **SAMPLE**,
+**SYNTH** or **MIDI CC** in the picker. **MIX ALL** balances the audio banks.
+Tap a lane’s trace to select it, or its transport button below to pause or
+resume it. The Bank picker also has **PAUSE BANK**.
+**REWIND** resets all banks.
+
+In a **MIDI CC** bank, the **VALUE** grid supplies controller values. Use
+**STEP** to send them on visits, or **GLIDE** to move toward a new value
+during the visit. Pick the CC number, 7-bit or 14-bit format, and the MIDI
+destination on the bank’s mode page. The **FINE** grid supplies LSB values
+in 14-bit mode.
+
+Use **SCENES → SAVE AS** to store the current bank setup. Recall it from
+**LOAD SCENE** and press **START**. Scenes reference WAVs at their existing
+locations. The **FILES** page still exports the selected bank’s project.
+
 ## Collision voices
 
-Open **HEAD → COLLISION** for A, B, X or Y. Each sound has a separate
+Open **LANES → COLLISION** for A, B, X or Y. The editor fills the upper
+display. Use **Apply** to keep the draft or **Cancel** in the header to discard
+it. Each sound has a separate
 weight against each of the other three heads. On **MATCHUPS**, drag the
 weights and tap the model or synthesis box to choose a sound. **AMP ADSR**,
 **FILTER ADSR**, and the engine tab use the same controls as **EDIT**.
@@ -180,14 +153,14 @@ Collision uses onboard audio and follows the winning head’s mixer strip.
 ## Sound and MIDI
 
 Each group can play a synthesized kick, snare, hat, metal, tom or clap, or read
-its own WAV. **ENGINE → MODE** sets how the head reads the first plane. Its
+its own WAV. **SOUND → EDIT → ROUTING → MODE** sets how the head reads the first plane. Its
 heading on **TABLE** reflects the selected mode.
 
 **SAMPLE** plays a WAV forward, in reverse, in a loop, or back and forth.
 Use the Source page to select a window and enable pitch-preserving stretch.
 **SLICE** plays a region with the same direction choices and optional pre-roll.
 Equal regions, detected transients, and WAV cues can supply those regions.
-**HEAD MAP** follows **ENGINE → SLICE MAP** for the current head.
+**HEAD MAP** follows **SOUND → EDIT → ROUTING → SLICE MAP** for the current head.
 **EQUAL** there uses even divisions and **FILE** uses the WAV's embedded cues.
 On the **EDIT** map page, **TRANSIENTS** shows a read-only **REGIONS** count.
 Raise **SENSITIVITY** to pick up weaker attacks or lower it to reduce extra cuts. The setting is
@@ -294,11 +267,10 @@ region-based engines. Choose **Default** or a named preset and tap
 **LOAD**. Swipe the list or use its arrows to see more presets.
 **Keep settings** recalls the selected engine and type with its stored
 parameter values. On the controller, **Select** opens the engine picker.
-Use the D-pad to highlight an engine and **A** to choose it, or **B** to
-return to the browser. With the picker closed, **L1/R1** cycles engines,
-left/right selects the filter, up/down selects the preset, and **A/B**
-applies or cancels. Press **X** or tap **AUDITION** to hear the selected
-preset. **Y** toggles **AUTO**, which auditions as you browse.
+Use the D-pad to highlight an engine and press **D-pad center** to choose it.
+With the picker closed, **L1/R1** cycles engines, left and right select a filter,
+and up and down select a preset. Tap **AUDITION** to preview, **AUTO** to preview when
+browsing, or **Back** to leave. Use the four face buttons to browse on another lane.
 The browser previews through the internal audio output without applying the
 preset or sending MIDI. WAV-based presets use the WAV loaded on the head.
 SLICE previews the first slice of the selected map.
@@ -344,7 +316,7 @@ on Drum Osc loads one of Thru's six drum recipes. You can lock a Drum Start
 on a cell and override individual oscillator or hit values on that same cell.
 
 Open **EDIT** for the selected head's sound parameters. For SLICE, open
-**ENGINE → SLICE EDIT** for the waveform and cue markers.
+**SOUND → EDIT → SLICE EDIT** for the waveform and cue markers.
 Edits apply to the next hit. In **EDIT**, drag numeric boxes sideways or
 up and down. Tap a box with a down arrow to open its choices. The D-pad
 moves focus between boxes. Press **Select** to adjust the focused box with the D-pad. Left/right
@@ -402,15 +374,15 @@ lock with **CELL GLIDE** enabled.
 
 ### Wave markers
 
-Open **ENGINE → SLICE EDIT** with a WAV loaded. Tap the large waveform to
+Open **SOUND → EDIT → SLICE EDIT** with a WAV loaded. Tap the large waveform to
 select the slice at that point and place the amber cursor. Tap **+ CUT** to
 add a marker there. Drag a handle above the waveform to move a cut. The
 **−1 FRAME** and **+1 FRAME** buttons move the selected cut by one sample frame.
 **MARKER** sets an exact time or names the slice. **DELETE** removes the
 selected cut, and **UNDO** reverses the last marker edit.
 
-Use **−** and **+** or pinch to zoom. Drag the waveform to pan, or tap the
-overview strip to jump around the WAV. **FIT** shows the whole file.
+Use **− Zoom** and **+ Zoom** or pinch to zoom. Drag the waveform to pan, or tap the
+position strip to jump around the WAV. **FIT** shows the whole file.
 Set **SENS.** on the toolbar and tap **DETECT** to analyse the WAV. The detector
 uses FluCoMa MelBands in builds that include FluCoMa. **EQUAL SLICES** divides
 the WAV into the chosen number of regions, up to 128. Both populate the draft
@@ -420,15 +392,15 @@ for further manual edits. The editor opens with the embedded cues when present.
 **PRE-ROLL** adds up to 30 ms before the selected start for **AUDITION** and
 sets the head's Slice playback parameter. The cue stays at its original
 position. On the Thor, D-pad left and right select slices, up and down zoom,
-and L1 and R1 nudge the marker. A auditions, X adds a cut, and Y undoes
+and L1 and R1 nudge the marker. Use the footer to audition, add a cut, or undo
 the last marker edit.
 
 **SAVE COPY** writes standard RIFF cues and labels, then loads the copy.
 It keeps the original PCM and non-marker chunks byte for byte.
 
 **MIX** gives A, B, X, and Y their own live level fader and stereo pan.
-Drag the fader vertically and the pan control horizontally. The pan control
-snaps to center. **MUTE** silences a group's onboard sound. **SOLO** lets you
+Drag the fader vertically. Drag the pan knob right or up to increase its value.
+Pan snaps to center. **M** mutes a group’s onboard sound. **S** lets you
 hear only the soloed groups, and several solos can be active together. A
 muted group stays silent even if soloed. Mutes save with the kit, and solos
 clear when you reopen the app. The mixer leaves MIDI playback running.
@@ -451,12 +423,9 @@ Grid values use IBM Plex Mono Medium, also used in s3g Tracker. The
 top-screen title uses IBM Plex Mono Regular. The fonts ship with their
 [SIL Open Font License](../assets/fonts/OFL.txt).
 
-### Master output in 0.16.0
+### Master and device output
 
-Open **MIX → MASTER** to adjust the current output's gain in dB. Gain is
-saved separately for headphones, line out, the Audiohub, and other outputs.
-**PEAK** reads the level after the stereo limiter in dBFS. The limiter holds
-the outgoing PCM peaks near −1 dBFS.
+In FX → OUTPUT, MASTER adjusts the level of all banks for playback, WAV and video recording, and resampling. DEVICE TRIM sets your listening level separately for each output. Your previous output gain is recalled as its device trim. PEAK shows the level sent to Android after each stereo channel is softly saturated.
 
 For powered speakers connected to the Thor's jack, choose **Line Out** in
 **Jack mode**. Line Out and the Audiohub start at +12 dB.
@@ -464,7 +433,7 @@ If Android reports a dedicated line output, TRKR selects Line Out
 automatically. The manual Jack setting resets when you unplug the cable.
 
 With a compatible Novation Audiohub 2x4, TRKR can request a 96 kHz fast
-AudioTrack stream, with stereo on outputs 1 and 2. **MIX → MASTER** can
+AudioTrack stream, with stereo on outputs 1 and 2. **MIX → OUTPUT** can
 switch the Audiohub preference to 48 kHz. TRKR uses stereo at 48 kHz if
 Android declines the fast stream.
 
@@ -480,25 +449,10 @@ backups retain the original WAV.
 
 ### Head and final mix meters
 
-Open **MIX → METERS** to put the A, B, X and Y meters on the upper display.
-Choose **ENGINE** on the upper display, then open **EDIT** on the lower
-display to watch the engine while changing its controls. Tap a quadrant or
-press A, B, X or Y to select that head. **GRID** returns to the table.
-
-- **ENGINE** shows a scope for synths and the source waveform for sample
-  engines. On sample engines, the colored marks follow active read
-  positions and regions. In Grains and Weave, the marks move down the
-  waveform area as the grains and layers age.
-- **SCOPE** shows each head's left and right signals on a shared,
-  automatically scaled time plot.
-- **STEREO** shows an automatically scaled vectorscope. Mono draws
-  vertically along the mid axis. A wider trace shows more difference between left and right.
-
-The head views show left and right RMS bars and peak markers after head
-level, pan and ducking.
+Open **METERS → LANES** to see all four lanes. Each quadrant pairs its waveform scope with a stereo vectorscope and left/right RMS and peak levels after pan and ducking. A vertical stereo trace means the channels match. A wider trace means they differ. Tap a quadrant to select its lane. **Back** returns to the grid.
 
 Choose **MIX** on the top display to see the stereo output after shared
-effects, master gain and the output limiter. **FINAL STEREO** pairs a
+effects, master gain and soft saturation. **FINAL STEREO** pairs a
 vectorscope with left and right levels. **SPECTRUM** overlays both channels
 on a logarithmic frequency scale. **SPECTROGRAM** shows about four seconds
 of frequency history, with the newest audio at the right. Its colors
@@ -506,64 +460,29 @@ track the stronger channel at each frequency.
 
 ### Sends and effects
 
-The **MIX** tabs follow the signal path from left to right.
-**XY FX → LEVELS → SENDS → EFFECTS → METERS**.
-Use the **D-pad** left and right to select a MIX tab. Move down through
-**MASTER** to the faders, sends, or effect tabs and their controls. **Select**
+The lower **MIX** tabs are **LEVELS**, **SENDS**, **FX**, and **METERS**. On
+Thor, the mixer fills the upper display with four head strips. The FX tab
+shows the selected effect’s controls in the same space.
+**Back** returns to the grid. Use the **D-pad** left and right to select a
+MIX tab, then down through the lower controls to the editor. **Select**
 opens the focused action or enters adjustment for the focused control.
 While adjusting, left and right change a value by one step and up and down
 change it by ten. Controls with named choices move by one choice. Press
 **Select** again to resume navigation. **Start** always plays or pauses.
 **LEVELS** keeps the four head faders, pan, mute and solo.
-**SENDS** has XY, Delay, Reverb and Drum Bus amounts for each head.
+**SENDS** has Delay, Reverb and Drum Bus knobs for each head. Drag a knob
+up or right to increase its level.
 The shared returns follow the head's level, pan, mute and solo. Echoes
 and reverb tails can continue after the head is muted.
 
-Raise the **XY** send for at least one head under **MIX → SENDS**.
-Open **MIX → XY FX** to put the five weighted regions on the upper screen
-and the **RETURN**, **STUTTER**, **SPOOL**, **RERUN**, and **OVERRIDE** pages
-on the lower screen. Switching the lower page keeps the pad available.
-Touch or drag the pointer to mix the regions. It stays where you leave it,
-including when you switch back to **GRID**. Tap **DRY** to return the pointer
-to the dry point.
-The affected signal goes on to the head fader and the regular effect sends.
-
-Use the controls to the right of the pad. Tap **REC** to start a gesture at
-the current pointer, then drag through
-the field. Lift your finger or tap **STOP REC** to start looping the take.
-**PAUSE** holds the pointer in place, and **LOOP** resumes. Touch the field
-to take over by hand, or tap **DRY** to pause and reset the pointer. The loop
-continues when you return to **GRID**. TRKR remembers one take across app
-launches, ready to play. **CLEAR** removes it.
-Tap the direction button to cycle **FWD**, **REV**, and **PALINDROME**.
-Palindrome retraces the gesture from end to start after the forward pass,
-so one round trip takes twice the recorded duration. TRKR remembers the direction.
-
-- **STUTTER** gates a short window and refreshes it after the selected
-  number of repeats.
-- **SPOOL** slows past a stop into reverse, then accelerates back into the
-  live signal.
-- **RERUN** repeats a longer captured phrase and crossfades into the next
-  capture.
-- **OVERRIDE** uses Thru's buffer processor for variable-speed repeats,
-  skips, reverse, stereo spread, crush and errors.
-
-Tap **EDIT** and drag any zone point, including DRY, to reshape its region.
-Select a point on the field or tap its name to adjust its **WEIGHT** slider.
-The lower processor pages apply changes as you adjust them. The field and
-send amounts save with the kit. TRKR remembers the last pointer separately.
-
-**XY FX → RETURN** sets the wet amount for all four heads.
-It scales each head's XY send from dry at 0% to the full send amount at 100%,
-before the head fader and the Delay, Reverb and Drum Bus sends. The kit saves
-the return level. Existing kits open at 100%.
-
-**EFFECTS** edits the shared stereo returns and the output high-pass filter.
+**FX** opens **Duck**, **Drum Bus**, **Delay**, **Reverb**, and **High Pass**.
+Choose the effect below. Drag on a slider to set its value, or drag the
+label and value area for a relative adjustment.
 
 **HIGH PASS** rolls off the final stereo mix below the selected cutoff.
 The slope is 12 dB per octave, and the cutoff ranges from 20 to 250 Hz.
 Drag fully left for **OFF**. The filter sits after the shared returns
-and before the limiter. TRKR remembers the setting for the current
+and before master gain. TRKR remembers the setting for the current
 output profile across patterns and kits.
 
 - **Delay** follows the current BPM and the selected note division, with
@@ -579,34 +498,27 @@ output profile across patterns and kits.
   **SHAPE** adjusts bias and clipping in Clip and folding and stereo
   interaction in Fold. The **Scrap Metal** factory kit uses Fold.
 
-**DUCK** uses one head's audio to briefly lower the other three
-heads. Choose **KEY A**, **B**, **X**, or **Y**. The stereo-linked detector
-listens after the key head's level, pan, mute and solo. **DEPTH** caps the
-reduction. **THRESHOLD**, **ATTACK**, **HOLD**, **RELEASE**, **DETECTOR HPF**,
-and **KNEE** shape the response. For kick-led ducking, start with **KEY A**,
-**6 dB** depth and **−24 dBFS** threshold.
+Set **FX → Duck → Scope** once for the scene. **Bank** gives each bank its own detector and dynamics settings. **Global** uses one detector and one set of controls for all eight banks. Each scope retains its settings when you switch.
 
-**ROUTE** controls whether the reduction applies to the dry heads alone or
-also to new Delay, Reverb, and Drum Bus sends. Existing effect tails keep
-decaying. **GAIN REDUCTION** shows the strongest current attenuation.
-**KEY OFF** and zero depth bypass ducking. Duck settings are saved with the
-kit and open disabled in older kits.
+On **Sends**, set each lane’s **Duck Key** from 0–100%. A positive weight protects the lane and sets how strongly its signal drives the detector. Zero makes it a ducking target. For a kick in Bank A and a synth in Bank B, choose **Global**, set the kick to **100%** and leave the synth at **0%**. Add a snare at **35%** to let its hits contribute more gently. The key follows lane level, pan and mute/solo. Global also follows the bank fader and mute.
+
+Start with **Depth 6 dB** and **Threshold −24 dBFS**. **Attack**, **Hold**, **Release**, **Detector HPF**, and **Knee** shape the response. **Route** selects dry lanes alone or dry lanes plus their new effect sends. Existing tails decay normally. **Gain Reduction** shows the strongest reduction in the selected scope. Older scenes open in Bank scope. Their former key lane starts at 100% and the others at zero.
 
 Each **RETURN** controls the wet level. At zero the dry signal still plays.
-The returns sum into the master limiter. Send amounts and return settings
+The returns and dry banks sum before the master gain and soft saturation. Send amounts and return settings
 are stored with the kit, including in saved patterns and song rows. Older
 kits load with their sends at zero.
 
 ### MIDI learn and resampling
 
-Connect a MIDI controller and open **MIX → MIDI INPUT**. Choose a head,
-shared effect, or XY FX parameter, then move the controller to learn its
-channel and CC. **EDIT → MIDI LEARN** learns the focused engine field.
+Connect a MIDI controller and open **SETUP → MIDI LEARN**. Choose a head,
+or shared effect, then move the controller to learn its
+channel and CC. In **SOUND → EDIT**, hold a parameter’s name or value, or focus it and press **Select + R1**.
 **Mappings** lists assignments and lets you relearn or clear one. Each CC
 controls one target, and mappings persist across launches. Engine mappings
 follow the head's selected model. Incoming CCs edit the working pattern.
 
-Use **RESAMPLE** in **MIX** or the **SONG** transport to capture the stereo
+Use **SETUP → RECORD → RESAMPLE** to capture the stereo
 TRKR output with its effects. Tap **STOP REC** to save the take. Captures
 use the current output sample rate and can run for up to 30 seconds. TRKR
 saves the WAV in **s3g TRKR → Resamples**, ready for **LOAD WAV**. Choose
@@ -615,17 +527,17 @@ that could not finish.
 
 ### Performance capture
 
-Open **CAPTURE** in the **MIX** or **PROJECT → SONG** footer for stereo WAV,
+Open **SETUP → RECORD → CAPTURE** for stereo WAV,
 upper-screen MP4, or a 1080 × 1080 MP4 of both Thor screens and animated
 controls. Approve Android’s screen capture prompt for video. Use
 **STOP TAKE** to finish in either footer. TRKR saves takes in
 **s3g TRKR → Recordings** when the shared folder is set. Use
 **CAPTURE → SAVE A TAKE** to export a take kept in the app.
 
-## Patterns and songs
+## Patterns, kits and chains
 
-Open **PROJECT** and use touch or the D-pad to switch among **PATTERNS**,
-**KITS**, **SONG**, and **FILES**. In **PATTERNS**, **LOAD PATTERN**
+Open **SCENES** and use touch or the D-pad to switch among **PATTERNS**,
+**KITS**, **CHAINS**, and **FILES**. In **PATTERNS**, **LOAD PATTERN**
 recalls a saved pattern into the working grid. **SAVE PATTERN** saves the
 working planes, paths, and timing as a new slot. **UPDATE PATTERN** writes changes to the selected slot,
 including for song rows that use it. **PATTERN TOOLS** opens rename, delete,
@@ -640,7 +552,7 @@ ready load takes effect immediately.
 
 ### Kits
 
-Open **PROJECT → KITS** to save the current sound setup under a
+Open **SCENES → KITS** to save the current sound setup under a
 name or load a saved kit into the working grid. Kits include the four
 engines, base sound edits, playback modes, MIDI routing, mixer levels,
 mutes, effect sends and returns, and each head's WAV and slice map. **SAVE PATTERN** and **UPDATE
@@ -657,34 +569,33 @@ warp assignments stay in the pattern. Song rows recall the kit attached
 to their pattern.
 
 
-In **PROJECT → SONG**, use **+ ROW** to select a pattern from the bank. Tap a row to
-choose its pattern, bar span, and repeats. Tap the **BPM** or **WARP** value
-to edit that row's override. Rows can set 1–999 BPM or use the project tempo.
-**MOVE ↑ / ↓** reorders the selected row. Tap **SPAN / LOOP** on a row to set **IN** and **OUT** as inclusive
-16th-note steps. For example, **5–8** repeats beat 2. The loop editor uses
-the longest rhythm head and the row's span to set its available range.
-**SPAN × REPEATS** sets the row's total duration independently of the loop.
-With row looping off, repeats continue the heads' positions and a new row
-launches its saved path starts. The **LOOP** button above the rows repeats
-the entire arrangement.
-During playback, a tap on another row queues it for the next bar. The upper
-grid follows the sounding pattern. **PLAY SONG** on the screen starts
-and pauses the arrangement. **EXIT SONG** returns to the working grid.
-The hardware **START** button toggles the working pattern, including on
-the Project page before an arrangement starts.
+Open **SCENES → CHAINS** to select or name a chain. **ADD SCENE** and **ADD REST** insert steps. Tap **SAVE** to keep the chain. Edit the step length in quarter-beat increments or
+repeat the longest active trigger loop in the scene. Tap a step while
+playing to jump to it. Use **PLAY**, **PAUSE**, **STOP**, **REWIND** or
+**LOOP** on the lower screen. **CLOSE VIEW** closes the upper editor while the chain plays. Recalling a scene from the scene launcher keeps the current
+Play or Pause state and ends any running chain.
 
 ## Timing
 
-Set the project tempo in **TIMING → CLOCK**. Drag the BPM number right
-or up to increase it, or left or down to decrease it. Longer drags cover more
-of the 1–999 BPM range. **−** and **+** change it one BPM at a time.
-The Clock page shows the active row's BPM during song playback.
+Tap **BPM** on the bank mode page. **AS DRAWN** keeps the relative timing of
+recorded visits. Tap a sheet tab or use **L1 / R1** to edit the rate and quantization for another sheet. Your Grid view stays where you left it. **1/4**, **1/8**, **1/16** and **1/32** set the timing grid
+for each lane. **RATE** scales the result.
+
+Choose **MICROTIME** and a lane, then draw its timing path on the grid.
+Each rhythm hit reads that lane’s current Microtime cell. Each cell has one offset. At a crossing, every path reads the most recent fill or cell edit. Fill follows the selected path and skips protected cells. Hold a cell or use
+**TABLE → OFFSET** to choose a shift between −20 ms and +20 ms. Use
+**TABLE → RESET CELL** to set it to 0 ms.
+**TABLE → CLEAR PATH** removes the timing cycle so the lane reads offsets from
+its rhythm cells. Microtime adds 20 ms of scheduling headroom during
+sequenced playback. Manual audition stays immediate.
 
 ### Timing warps
 
-In **TIMING → WARPS**, choose a fixed cycle of 1, 2, 4, 8, 16, or 32 beats,
+Open **WARPS**, select a pass and tap or drag anywhere on the graph. A stroke captures up to 32 intervals across the cycle. With **AUDITION DRAFT** on, playback picks up each stroke on release. The 25%, 50% and 75% controls reshape the surrounding section in **PARAMETERS**. Drag one point vertically to adjust it. Above the diagonal means later, below means earlier. With playback running, **AUDITION DRAFT** lets you hear the warp on the current pattern until you switch audition off or leave Warps. **PARAMETERS** shows the combined curve and lets you adjust the three values individually.
+
+In **PARAMETERS**, choose a fixed cycle of 1, 2, 4, 8, 16, or 32 beats,
 or follow **Head A**, **B**, **X**, or **Y**. A head reference uses the
-selected row's rhythm-path loop at that head's rate. Without a song row,
+selected head’s rhythm-path loop at its rate.
 the editor previews the head in the working grid. Compose up to four passes
 in order. A pass can apply a curve, steps, or Euclidean timing over its
 **From** and **To** range. **Divisions** repeats the transform inside that
@@ -692,23 +603,20 @@ range, and **Mix** controls how much of it is applied. The graph shows the
 result against straight timing.
 
 **SAVE WARP** adds the composition to the Warp Library. **LIBRARY** loads a
-named warp into the editor. Use **TIMING → CLOCK → PATTERN WARP** to choose
+named warp into the editor. Use **WARPS → PARAMETERS → PATTERN WARP** to choose
 the working pattern's shared warp. Each head can use a different warp across its
 four planes. The head warp runs first, then the shared pattern warp shapes
 the result. Pattern saves keep all five assignments.
 
-In **PROJECT → SONG**, a row's **WARP** setting chooses the shared layer.
-**Pattern** follows the saved pattern, **Global** follows **TIMING → CLOCK → GLOBAL SONG WARP**, and a named warp sets the layer for that row. **Off** bypasses
-the shared layer. The pattern's head warps still apply. Both layers restart
-at the start of every row. Saved songs carry the library and assignments.
+Each chain step recalls the scene’s saved pattern and lane warps.
 
 ### Song files and pattern packs
 
-**PROJECT → PATTERNS → PATTERN TOOLS → Generate rhythm variations** uses the current weighted or
+**SCENES → PATTERNS → PATTERN TOOLS → Generate rhythm variations** uses the current weighted or
 Euclidean fill controls to add up to four copies to the bank with different
 hit counts. It honors the scope and locked cells.
 
-In **PROJECT → FILES**, **SAVE PROJECT** writes a `.trkr` file with the working pattern, complete bank,
+In **SETUP → FILES**, **SAVE PROJECT** writes a `.trkr` file with the working pattern, complete bank,
 arrangement, kit, and its accessible WAVs. **LOAD PROJECT** opens a saved
 `.trkr` file and asks before replacing the current project. Received song
 files are listed when web sharing is active. **Browse device** opens
@@ -725,13 +633,13 @@ slot IDs. The desktop Tracker `.s3gpack` Phrase/Burst format is separate.
 
 ### TRKR folder
 
-Open **PROJECT → FILES → TRKR FOLDER**. Select **Documents** in Android
+Open **SETUP → FILES → TRKR FOLDER**. Select **Documents** in Android
 Files to create or reuse **s3g TRKR** there, or select an existing
 **s3g TRKR** folder. This one-time choice gives TRKR access after restart.
 
 Organize `.wav`, `.trkr`, `.trkrpack`, and `.xlsx` files and subfolders in
 Android Files. **TRKR FOLDER** opens the same library inside TRKR.
-**ENGINE → LOAD WAV** shows WAVs in the library for the selected head.
+**SOUND → LOAD WAV** shows WAVs in the library for the selected head.
 Select a WAV and press **AUDITION** to hear it. Press **LOAD** to assign it
 to the head. Choosing a different file or closing the picker stops playback.
 The project, pattern pack, and spreadsheet import actions show their
@@ -745,7 +653,7 @@ keeps the working copy available to the current project.
 ### Web sharing over Wi-Fi or USB
 
 For Wi-Fi, connect the Thor and your computer or phone to the same Wi-Fi
-network. In **PROJECT → FILES**, use **OPEN SHARING** under **WEB SHARING** and
+network. In **SETUP → FILES**, use **OPEN SHARING** and
 choose **Wi-Fi**. Open the address shown on the Thor in a browser and enter the
 pairing code.
 
@@ -785,7 +693,7 @@ to turn off automatic forwarding on macOS, then
 
 ### Table spreadsheets
 
-In **PROJECT → FILES**, choose **IMPORT TABLES** or **EXPORT TABLES** to work
+In **SETUP → FILES**, choose **IMPORT TABLES** or **EXPORT TABLES** to work
 with `Tables.xlsx` through Android's file picker. The paired USB page also has
 **Table spreadsheet** for download. Send a workbook back and choose
 **Import tables** under **OPEN SHARING → Received files**. Edit the workbook in
@@ -793,7 +701,7 @@ Excel or Google Sheets and save or download it as Microsoft Excel (`.xlsx`).
 
 The workbook uses the same cell addresses as the tracker. **Rhythm**
 uses X for a hit and --- for a rest. **Pitch** and **Velocity** use
-integers from 0 to 127, and **Chance** uses integers from 0 to 100.
+integers from 0 to 127, and **Probability** uses integers from 0 to 100.
 **FX** uses the grid's effect labels, including B01–B08 and GLT. The four
 **Slice** tabs use slice numbers 1–128. **Setup!B1** selects 8, 10, 12, 14,
 or 16 as the grid size.

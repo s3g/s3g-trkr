@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Projects and recording · s3g TRKR manual</title>
-    <meta name="description" content="Save patterns and kits, arrange songs, record WAVs and transfer files in s3g TRKR.">
+    <meta name="description" content="Save patterns and kits, arrange scene chains, record WAVs and transfer files in s3g TRKR.">
     <link rel="stylesheet" href="assets/styles.css">
     <script src="assets/lightbox.js" defer></script>
   </head>
@@ -26,20 +26,30 @@
     <div class="page-shell">
       <main class="content" id="content">
         <h1>Projects and recording</h1>
-        <p class="lead">Use <strong>PROJECT</strong> to save and recall work, build a song from patterns, or exchange sounds and tables. Save a project archive when you want a portable backup.</p>
+        <p class="lead">Use <strong>SCENES</strong> to save and recall work, arrange saved scenes in chains, or exchange sounds and tables. Save a project archive when you want a portable backup.</p>
+        <h2 id="scenes">Scenes</h2>
+        <p><strong>SCENES → SAVE AS</strong> stores all eight banks, their modes, grids, kits, WAV references, mixer levels, mutes and CC assignments. <strong>UPDATE</strong> saves changes to the open scene under its existing name. Tap a scene in <strong>LIBRARY</strong> to recall it at its start and preserve Play or Pause.</p>
+        <p>Open <strong>SCENES → LIBRARY</strong>. Tap a name to recall it. The current scene is highlighted. Hold a name or a launcher pad for <strong>Duplicate</strong>, <strong>Rename</strong>, <strong>Delete</strong>, and <strong>Phrase Length</strong>. <strong>Manage</strong> opens those actions for the current scene. Use <strong>Find a scene</strong> when more than six scenes are saved.</p>
+        <figure class="screen">
+          <a href="images/reference/scene-library.webp"><img src="images/reference/scene-library.webp" width="1292" height="748" alt="Scenes library with Breaks highlighted, deletion boxes beside each name, and Manage, Close and Delete along the bottom." loading="lazy" decoding="async"></a>
+          <figcaption>Breaks is the current scene. Tap its name to recall it or use Manage to rename it.</figcaption>
+        </figure>
+        <p>To delete several scenes, check their boxes, press <strong>Delete</strong>, then confirm. Cancel keeps the boxes checked. Deleting the current scene leaves its banks playing. Use <strong>Save</strong> to keep them. Renaming preserves chain links. Replace deleted scenes in any chains that use them.</p>
+        <p><strong>Phrase Length</strong> sets how long a scene runs when a chain step uses phrase repeats. Choose <strong>Auto</strong> for the longest playing lane, choose a specific bank and lane, or enter a fixed length with <strong>Set Beats</strong> (¼ to 128 beats).</p>
+        <p>Scenes live on the device and refer to the WAV files at their saved locations. If recall fails, the message names the affected bank for an unreadable pattern, or the bank and lane for a missing WAV. Choose <strong>Manage</strong> to work with that saved scene, or <strong>Back</strong> to continue playing. A missing WAV prevents the Scene from replacing the open setup. <strong>FILES → SAVE PROJECT</strong> makes a portable archive of the current bank and its pattern and kit library.</p>
         <h2 id="patterns">Patterns</h2>
         <figure class="diagram">
           <a class="figure-link" href="assets/diagrams/project-files.svg">
-            <img src="assets/diagrams/project-files.svg" width="800" height="326" alt="A kit attaches to a saved pattern, which a song row uses. Patterns and the song are part of the project archive." loading="lazy" decoding="async">
+            <img src="assets/diagrams/project-files.svg" width="800" height="326" alt="A project archive contains the working grid, patterns and kit. A chain refers to saved scenes." loading="lazy" decoding="async">
           </a>
           <figcaption>Save a kit for reuse across patterns, or save a project archive to move the arrangement and its sounds together.</figcaption>
         </figure>
 
-        <p>Open <strong>PROJECT</strong> and use touch or the D-pad to switch among <strong>PATTERNS</strong>,
-        <strong>KITS</strong>, <strong>SONG</strong>, and <strong>FILES</strong>. In <strong>PATTERNS</strong>, <strong>LOAD PATTERN</strong>
+        <p>Open <strong>SCENES</strong> and use touch or the D-pad to switch among <strong>PATTERNS</strong>,
+        <strong>KITS</strong>, <strong>CHAINS</strong>, and <strong>FILES</strong>. In Patterns, Kits and Files, <strong>BACK</strong> occupies the same spot as the button you used to enter. Tap it to return to Scenes. In <strong>PATTERNS</strong>, <strong>LOAD PATTERN</strong>
         recalls a saved pattern into the working grid. <strong>SAVE PATTERN</strong> saves the
         working planes, paths, and timing as a new slot. <strong>UPDATE PATTERN</strong> writes changes to the selected slot,
-        including for song rows that use it. <strong>PATTERN TOOLS</strong> opens rename, delete,
+        for later recalls. <strong>PATTERN TOOLS</strong> opens rename, delete,
         and rhythm variations. The pattern bank, arrangement, and working grid
         persist on the device. Patterns share the project tempo. In 0.17.0 each
         new pattern also keeps a snapshot of its kit. Older patterns use the
@@ -48,61 +58,61 @@
         The new pattern starts at its saved path starts on that downbeat.
         A kit-only load keeps the current paths moving. With playback paused, a
         ready load takes effect immediately.</p>
-        <p><strong>PROJECT → PATTERNS → PATTERN TOOLS → Generate rhythm variations</strong> uses the current weighted or
+        <p><strong>SCENES → PATTERNS → PATTERN TOOLS → Generate rhythm variations</strong> uses the current weighted or
         Euclidean fill controls to add up to four copies to the bank with different
         hit counts. It honors the scope and locked cells.</p>
         <h2 id="kits">Kits</h2>
-        <p>Open <strong>PROJECT → KITS</strong> to save the current sound setup under a
+        <p>Open <strong>SCENES → KITS</strong> to save the current sound setup under a
         name or load a saved kit into the working grid. Kits include the four
         engines, base sound edits, playback modes, MIDI routing, mixer levels,
         mutes, effect sends and returns, and each head's WAV and slice map. <strong>SAVE PATTERN</strong> and <strong>UPDATE
         PATTERN</strong> save the grid with the current kit.</p>
         <p><strong>Factory kits</strong> offers eight starting points drawn from the FM, resonator
         and wavetable drum presets. Each kit lists its A, B, X and Y voices before
-        you load it. Edit the loaded kit and use <strong>Save kit</strong> to name your version.</p>
+        you load it. Choose <strong>Audition</strong> in any kit’s detail view, or <strong>AUDITION KIT</strong> on the Kits page, to hear a short phrase through all four sounds without loading the kit. Edit a loaded kit and use <strong>Save kit</strong> to name your version.</p>
         <p>Use <strong>ASSIGN KIT</strong> to replace the selected pattern's kit
         with a factory or saved kit. Choose <strong>Current sound edits</strong> to capture the
         working sound setup instead. The pattern's paths, table values, locks and
-        warp assignments stay in the pattern. Song rows recall the kit attached
-        to their pattern.</p>
-        <h2 id="song-rows">Song rows</h2>
-        <p>In <strong>PROJECT → SONG</strong>, use <strong>+ ROW</strong> to select a pattern from the bank. Tap a row to
-        choose its pattern, bar span, and repeats. Tap the <strong>BPM</strong> or <strong>WARP</strong> value
-        to edit that row's override. Rows can set 1–999 BPM or use the project tempo.
-        <strong>MOVE ↑ / ↓</strong> reorders the selected row. Tap <strong>SPAN / LOOP</strong> on a row to set <strong>IN</strong> and <strong>OUT</strong> as inclusive
-        16th-note steps. For example, <strong>5–8</strong> repeats beat 2. The loop editor uses
-        the longest rhythm head and the row's span to set its available range.
-        <strong>SPAN × REPEATS</strong> sets the row's total duration independently of the loop.
-        With row looping off, repeats continue the heads' positions and a new row
-        launches its saved path starts. The <strong>LOOP</strong> button above the rows repeats
-        the entire arrangement.
-        During playback, a tap on another row queues it for the next bar. The upper
-        grid follows the sounding pattern. <strong>PLAY SONG</strong> on the screen starts
-        and pauses the arrangement. <strong>EXIT SONG</strong> returns to the working grid.
-        The hardware <strong>START</strong> button toggles the working pattern, including on
-        the Project page before an arrangement starts.</p>
+        warp assignments stay in the pattern.</p>
+        <h2 id="clipboard">Clipboard</h2>
+        <p>Open <strong>LANES → CLIPBOARD</strong>. Copy from the current lane, sheet or bank, then select a destination and reopen Clipboard to paste. Copy stores a snapshot you can paste more than once.</p>
+        <ul>
+          <li><strong>Path</strong> copies the selected sheet’s movement, rate, quantization and visit timing. The pasted path reads the destination sheet’s cell values.</li>
+          <li><strong>Sound</strong> copies the selected lane’s engine, envelopes, playback settings and source WAV to a compatible lane.</li>
+          <li><strong>Bank</strong> copies the setup of the entire bank, including paths, cell values, sounds, routing and mixer settings. The destination bank adopts the source mode and uses the current global BPM.</li>
+        </ul>
+        <p>Use <strong>TABLE → REGION</strong> to copy a selection of cells.</p>
+        <h2 id="chains">Chains</h2>
+        <figure class="screen">
+          <a class="figure-link" href="images/reference/chains.webp">
+            <img src="images/reference/chains.webp" width="1920" height="1080" alt="The upper Scene Chain editor with five colored transport buttons and rows for one scene, a three-quarter-beat rest and another scene set to two phrases." loading="lazy" decoding="async">
+          </a>
+        </figure>
+        <p>Open <strong>SCENES → CHAINS</strong>. Select a saved chain or choose <strong>NEW CHAIN</strong> in the upper-screen list. Use <strong>ADD SCENE</strong> or <strong>ADD REST</strong>. Tap a row’s duration to choose Beats or Phrase, use <strong>− / +</strong> to adjust it, and use the arrows or <strong>REMOVE</strong> to edit the order. Tap <strong>SAVE</strong> to keep the chain.</p>
+        <p><strong>BEATS</strong> allows quarter-beat increments. <strong>PHRASE REPEATS</strong> measures the duration in repeats of the scene’s longest active trigger loop. Chains follow the current BPM and recall each scene’s banks and warps. Each phrase repeat restarts the banks together. TRKR prepares the next scene while the current one plays. If sample loading overruns the selected duration, the current scene continues until the next is ready.</p>
+        <p>Use <strong>PLAY</strong>, <strong>PAUSE</strong>, <strong>STOP</strong>, <strong>REWIND</strong> or <strong>LOOP</strong>. Tap a step during playback to jump to it. The D-pad highlights a step and <strong>SELECT</strong> jumps to it during playback or opens its editor while stopped. <strong>CLOSE VIEW</strong> leaves the editor with playback running. <strong>STOP &amp; EXIT</strong> stops the chain and closes the editor. Chains are saved locally and refer to scenes in the scene library.</p>
         <h2 id="recording">Record a performance</h2>
-        <p>Tap <strong>CAPTURE</strong> in the <strong>MIX</strong> or <strong>PROJECT → SONG</strong> footer. Choose a format and, for video, approve Android’s screen capture prompt. Keep TRKR open and tap <strong>STOP TAKE</strong> in either footer to finish. All formats capture the stereo output with its effects.</p>
+        <p>Open <strong>SETUP → RECORD → CAPTURE</strong>. Choose a format and, for video, approve Android’s screen capture prompt. Keep TRKR open and tap <strong>STOP TAKE</strong> in Record or on the Chains footer to finish. All formats capture the stereo output with its effects.</p>
         <div class="table-scroll"><table class="parameter-table">
           <thead><tr><th scope="col">Format</th><th scope="col">Recording</th></tr></thead>
           <tbody>
-            <tr><td>Upper screen</td><td>Landscape MP4 with stereo audio. Records the grid, XY FX, meters, and other views opened on the upper display.</td></tr>
+            <tr><td>Upper screen</td><td>Landscape MP4 with stereo audio. Records the grid, sound panels, meters, and other views opened on the upper display.</td></tr>
             <tr><td>Both screens</td><td>1080 × 1080 MP4 with stereo audio. The lower panel sits between animated Thor controls, including the D-pad, sticks, face buttons, and both cue pairs.</td></tr>
             <tr><td>Stereo audio</td><td>48 kHz, 16-bit stereo WAV of the performance.</td></tr>
           </tbody>
         </table></div>
         <p>Finished takes save to <strong>s3g TRKR → Recordings</strong> in your chosen <a href="#trkr-folder">TRKR folder</a>. Open <strong>Recordings</strong> in the <a href="#web-sharing-over-wi-fi-or-usb">web sharing page</a> to download them to your computer. For a take kept in the app, use the web sharing page or choose <strong>CAPTURE → SAVE A TAKE</strong> to save it through Android Files.</p>
         <h2 id="resampling">Resampling</h2>
-        <p>Use <strong>RESAMPLE</strong> in <strong>MIX</strong> or the <strong>SONG</strong> transport to capture the stereo
-        TRKR output with its effects. Tap <strong>STOP REC</strong> to save the take. Captures
+        <p>Use <strong>SETUP → RECORD → RESAMPLE</strong> to capture the stereo
+        TRKR output with its effects. Tap <strong>STOP RESAMPLE</strong> to save the take. Captures
         use the current output sample rate and can run for up to 30 seconds. TRKR
         saves the WAV in <a href="#trkr-folder"><strong>s3g TRKR → Resamples</strong></a>, ready for <strong>LOAD WAV</strong>. Choose
         the shared TRKR folder first if prompted. <strong>SAVE TAKE</strong> retries a copy
         that could not finish.</p>
-        <h2 id="song-files-and-pattern-packs">Song files and pattern packs</h2>
-        <p>In <strong>PROJECT → FILES</strong>, <strong>SAVE PROJECT</strong> writes a <code>.trkr</code> file with the working pattern, complete bank,
-        arrangement, kit, and its accessible WAVs. <strong>LOAD PROJECT</strong> opens a saved
-        <code>.trkr</code> file and asks before replacing the current project. Received song
+        <h2 id="song-files-and-pattern-packs">Project files and pattern packs</h2>
+        <p>In <strong>SETUP → FILES</strong>, <strong>SAVE PROJECT</strong> writes a <code>.trkr</code> file with the working pattern, complete bank,
+        kit, and its accessible WAVs. Chains and their scene files are stored separately on the device. <strong>LOAD PROJECT</strong> opens a saved
+        <code>.trkr</code> file and asks before replacing the current project. Received project
         files are listed when web sharing is active. <strong>Browse device</strong> opens
         Android's file picker.</p>
         <p><strong>EXPORT PATTERN PACK</strong> writes selected patterns and their
@@ -114,12 +124,12 @@
         for the working kit and the attached kits. They use TRKR's pattern data and
         slot IDs. The desktop Tracker <code>.s3gpack</code> Phrase/Burst format is separate.</p>
         <h2 id="trkr-folder">TRKR folder</h2>
-        <p>Open <strong>PROJECT → FILES → TRKR FOLDER</strong>. Select <strong>Documents</strong> in Android
+        <p>Open <strong>SETUP → FILES → TRKR FOLDER</strong>. Select <strong>Documents</strong> in Android
         Files to create or reuse <strong>s3g TRKR</strong> there, or select an existing
         <strong>s3g TRKR</strong> folder. This one-time choice gives TRKR access after restart.</p>
         <p>Organize <code>.wav</code>, <code>.trkr</code>, <code>.trkrpack</code>, and <code>.xlsx</code> files and subfolders in
         Android Files. <strong>TRKR FOLDER</strong> opens the same library inside TRKR.
-        <strong>ENGINE → LOAD WAV</strong> shows WAVs in the library for the selected head.
+        <strong>SOUND → LOAD WAV</strong> shows WAVs in the library for the selected head.
         Select a WAV and press <strong>AUDITION</strong> to hear it. Press <strong>LOAD</strong> to assign it
         to the head. Choosing a different file or closing the picker stops playback.
         The project, pattern pack, and spreadsheet import actions show their
@@ -130,7 +140,7 @@
         keeps the working copy available to the current project.</p>
         <h2 id="web-sharing-over-wi-fi-or-usb">Web sharing over Wi-Fi or USB</h2>
         <p>For Wi-Fi, connect the Thor and your computer or phone to the same Wi-Fi
-        network. In <strong>PROJECT → FILES</strong>, use <strong>OPEN SHARING</strong> under <strong>WEB SHARING</strong> and
+        network. In <strong>SETUP → FILES</strong>, use <strong>OPEN SHARING</strong> and
         choose <strong>Wi-Fi</strong>. Open the address shown on the Thor in a browser and enter the
         pairing code.</p>
         <p>For USB, choose <strong>OPEN SHARING → USB</strong>. On your computer, install Python 3.8 or
@@ -160,14 +170,14 @@
         to turn off automatic forwarding on macOS, then
         <code>python3 scripts/usb-share.py --close</code> to remove the current ADB rule.</p>
         <h2 id="table-spreadsheets">Table spreadsheets</h2>
-        <p>In <strong>PROJECT → FILES</strong>, choose <strong>IMPORT TABLES</strong> or <strong>EXPORT TABLES</strong> to work
+        <p>In <strong>SETUP → FILES</strong>, choose <strong>IMPORT TABLES</strong> or <strong>EXPORT TABLES</strong> to work
         with <code>Tables.xlsx</code> through Android's file picker. The paired USB page also has
         <strong>Table spreadsheet</strong> for download. Send a workbook back and choose
         <strong>Import tables</strong> under <strong>OPEN SHARING → Received files</strong>. Edit the workbook in
         Excel or Google Sheets and save or download it as Microsoft Excel (<code>.xlsx</code>).</p>
         <p>The workbook uses the same cell addresses as the tracker. <strong>Rhythm</strong>
         uses X for a hit and --- for a rest. <strong>Pitch</strong> and <strong>Velocity</strong> use
-        integers from 0 to 127, and <strong>Chance</strong> uses integers from 0 to 100.
+        integers from 0 to 127, and <strong>Probability</strong> uses integers from 0 to 100.
         <strong>FX</strong> uses the grid's effect labels, including B01–B08 and GLT. The four
         <strong>Slice</strong> tabs use slice numbers 1–128. <strong>Setup!B1</strong> selects 8, 10, 12, 14,
         or 16 as the grid size.</p>
@@ -182,7 +192,7 @@
       </main>
       <nav class="toc" aria-label="On this page">
         <h2>On this page</h2>
-        <ul><li><a href="#patterns">Patterns</a></li><li><a href="#kits">Kits</a></li><li><a href="#song-rows">Song rows</a></li><li><a href="#recording">Record a performance</a></li><li><a href="#resampling">Resampling</a></li><li><a href="#song-files-and-pattern-packs">Song files and pattern packs</a></li><li><a href="#trkr-folder">TRKR folder</a></li><li><a href="#web-sharing-over-wi-fi-or-usb">Web sharing over Wi-Fi or USB</a></li><li><a href="#table-spreadsheets">Table spreadsheets</a></li></ul>
+        <ul><li><a href="#scenes">Scenes</a></li><li><a href="#patterns">Patterns</a></li><li><a href="#kits">Kits</a></li><li><a href="#clipboard">Clipboard</a></li><li><a href="#chains">Chains</a></li><li><a href="#recording">Record a performance</a></li><li><a href="#resampling">Resampling</a></li><li><a href="#song-files-and-pattern-packs">Project files and pattern packs</a></li><li><a href="#trkr-folder">TRKR folder</a></li><li><a href="#web-sharing-over-wi-fi-or-usb">Web sharing over Wi-Fi or USB</a></li><li><a href="#table-spreadsheets">Table spreadsheets</a></li></ul>
       </nav>
     </div>
     <dialog class="lightbox" aria-label="Enlarged manual figure">

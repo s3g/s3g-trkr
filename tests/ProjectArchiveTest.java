@@ -55,19 +55,21 @@ public final class ProjectArchiveTest {
         check(advanced.effect(MixEffects.DUCK_KEY) == 2 && advanced.effect(MixEffects.DUCK_RELEASE) == 460,
             "priority key and timing survive saving a kit");
         byte[] busKit = java.util.Base64.getDecoder().decode(working.kitSnapshot());
-        ByteBuffer oldBusKit = ByteBuffer.allocate(busKit.length - (Pattern.WORDS - Pattern.OLD_MIX_WORDS) * 4);
+        // Older kits ended with the mute word and did not contain envelope curves.
+        int legacyKitBytes = busKit.length - (Pattern.WORDS - Pattern.ATTACK_CURVES) * Integer.BYTES;
+        ByteBuffer oldBusKit = ByteBuffer.allocate(legacyKitBytes - (Pattern.TIMING_PATHS - Pattern.OLD_MIX_WORDS) * 4);
         oldBusKit.put(busKit, 0, oldBusKit.capacity() - 4).put(busKit, busKit.length - 4, 4);
         Pattern legacyBus = Pattern.fromKit(working, java.util.Base64.getEncoder().encodeToString(oldBusKit.array()));
         check(legacyBus.effect(MixEffects.BUS_CIRCUIT) == MixEffects.SOFT && legacyBus.send(1, MixEffects.DELAY) == 83,
             "existing effects kits keep their basic sound and send settings");
-        ByteBuffer noDuck = ByteBuffer.allocate(busKit.length - (Pattern.WORDS - Pattern.OLD_BUS_WORDS) * 4);
+        ByteBuffer noDuck = ByteBuffer.allocate(legacyKitBytes - (Pattern.TIMING_PATHS - Pattern.OLD_BUS_WORDS) * 4);
         noDuck.put(busKit, 0, noDuck.capacity() - 4).put(busKit, busKit.length - 4, 4);
         Pattern beforeDuck = Pattern.fromKit(working, java.util.Base64.getEncoder().encodeToString(noDuck.array()));
         check(beforeDuck.effect(MixEffects.DUCK_KEY) == 0 && beforeDuck.effect(MixEffects.BUS_SHAPE) == 86
                 && beforeDuck.send(1, MixEffects.DELAY) == 83,
             "previous kits retain distortion and sends with the sidechain disabled");
         byte[] presentKit = java.util.Base64.getDecoder().decode(working.kitSnapshot());
-        ByteBuffer oldKit = ByteBuffer.allocate(presentKit.length - (Pattern.WORDS - Pattern.MIX_FX) * 4);
+        ByteBuffer oldKit = ByteBuffer.allocate(legacyKitBytes - (Pattern.TIMING_PATHS - Pattern.MIX_FX) * 4);
         oldKit.put(presentKit, 0, oldKit.capacity() - 4).put(presentKit, presentKit.length - 4, 4);
         Pattern restoredKit = Pattern.fromKit(working, java.util.Base64.getEncoder().encodeToString(oldKit.array()));
         check(restoredKit.send(1, MixEffects.DELAY) == 0 && restoredKit.effect(MixEffects.DELAY_FEEDBACK) == 32,

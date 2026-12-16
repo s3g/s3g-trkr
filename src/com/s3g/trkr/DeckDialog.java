@@ -22,6 +22,7 @@ import static com.s3g.trkr.PanelView.LINE;
 /** Compact in-app window with a fixed title and actions and a scrollable body. */
 final class DeckDialog extends Dialog {
     private final TextView title;
+    private final boolean sceneStyle;
     private final Button[] buttons = new Button[3];
     private final ListView choices;
     private final int selected;
@@ -31,6 +32,7 @@ final class DeckDialog extends Dialog {
     private DeckDialog(Builder builder) {
         super(builder.context);
         Context c = builder.context;
+        sceneStyle = builder.sceneStyle;
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         Window window = getWindow();
         window.setBackgroundDrawable(new ColorDrawable(0));
@@ -57,10 +59,14 @@ final class DeckDialog extends Dialog {
 
         title = DeckStyle.label(c);
         title.setTypeface(DeckStyle.medium(c));
-        title.setTextSize(19);
+        title.setTextSize(sceneStyle ? 18 : 19);
+        if (sceneStyle) {
+            title.setTextColor(PanelView.HIT);
+            title.setIncludeFontPadding(false);
+        }
         title.setAllCaps(true);
         if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
-        title.setPadding(0, 0, 0, dp(c, 11));
+        title.setPadding(0, 0, 0, dp(c, sceneStyle ? 10 : 11));
         setTitle(builder.title);
         panel.addView(title, new LinearLayout.LayoutParams(MATCH, WRAP));
         rule(panel);
@@ -72,7 +78,7 @@ final class DeckDialog extends Dialog {
             choices.setChoiceMode(builder.choiceMode);
             if (builder.message != null) choices.addHeaderView(message(c, builder.message), null, false);
             choices.setAdapter(DeckStyle.choices(c, builder.labels,
-                builder.choiceMode != ListView.CHOICE_MODE_NONE, 0));
+                builder.choiceMode != ListView.CHOICE_MODE_NONE, 0, sceneStyle));
             final int headers = choices.getHeaderViewsCount();
             if (builder.checked != null) {
                 for (int i = 0; i < builder.labels.length; ++i)
@@ -86,13 +92,24 @@ final class DeckDialog extends Dialog {
                     builder.multiple.onClick(this, index, checked);
                 } else {
                     builder.pick.onClick(this, index);
-                    if (builder.choiceMode == ListView.CHOICE_MODE_NONE) dismiss();
+                    if (sceneStyle || builder.choiceMode == ListView.CHOICE_MODE_NONE) dismiss();
                 }
             });
-            panel.addView(choices, new LinearLayout.LayoutParams(MATCH, WRAP, 1));
+            LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(MATCH, WRAP, 1);
+            if (sceneStyle) place.topMargin = dp(c, 8);
+            panel.addView(choices, place);
         } else {
             choices = null;
-            if (builder.body instanceof ScrollView && builder.message == null) {
+            if (sceneStyle && builder.message != null && builder.body == null) {
+                TextView message = DeckStyle.label(c);
+                message.setIncludeFontPadding(false);
+                message.setTextColor(DIM);
+                message.setText(builder.message);
+                message.setPadding(0, dp(c, 10), 0, dp(c, 10));
+                ScrollView scroll = new ScrollView(c);
+                scroll.addView(message, new ScrollView.LayoutParams(MATCH, WRAP));
+                panel.addView(scroll, new LinearLayout.LayoutParams(MATCH, WRAP, 1));
+            } else if (builder.body != null && (sceneStyle || builder.body instanceof ScrollView) && builder.message == null) {
                 panel.addView(builder.body, new LinearLayout.LayoutParams(MATCH, WRAP, 1));
             } else if (builder.body != null || builder.message != null) {
                 LinearLayout fields = new LinearLayout(c);
@@ -114,8 +131,12 @@ final class DeckDialog extends Dialog {
             addButton(c, actions, label, builder.buttonClicks[-which - 1], which);
         }
         if (actions.getChildCount() != 0) {
-            rule(panel);
-            actions.setPadding(0, dp(c, 9), 0, 0);
+            View separator = new View(c);
+            separator.setBackgroundColor(LINE);
+            LinearLayout.LayoutParams line = new LinearLayout.LayoutParams(MATCH, Math.max(1, dp(c, 1)));
+            if (sceneStyle) line.topMargin = dp(c, 8);
+            panel.addView(separator, line);
+            actions.setPadding(0, dp(c, sceneStyle ? 8 : 9), 0, 0);
             panel.addView(actions, new LinearLayout.LayoutParams(MATCH, WRAP));
         }
         setContentView(panel);
@@ -123,14 +144,15 @@ final class DeckDialog extends Dialog {
 
     private void addButton(Context c, LinearLayout actions, String name, DialogInterface.OnClickListener listener, int which) {
         Button button = new Button(c);
-        DeckStyle.styleButton(button, which == BUTTON_POSITIVE);
+        if (sceneStyle) DeckStyle.sceneButton(button, which == BUTTON_POSITIVE);
+        else DeckStyle.styleButton(button, which == BUTTON_POSITIVE);
         button.setText(name);
         button.setMaxLines(2);
         button.setOnClickListener(view -> {
             if (listener != null) listener.onClick(this, which);
             dismiss();
         });
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, MATCH, 1);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, sceneStyle ? WRAP : MATCH, 1);
         if (actions.getChildCount() != 0) params.setMarginStart(dp(c, 6));
         actions.addView(button, params);
         buttons[-which - 1] = button;
@@ -159,7 +181,7 @@ final class DeckDialog extends Dialog {
         super.onStart();
         Context c = getContext();
         int width = c.getResources().getDisplayMetrics().widthPixels;
-        getWindow().setLayout(Math.min(dp(c, 560), width - dp(c, 30)), WRAP);
+        getWindow().setLayout(Math.min(dp(c, 560), width - dp(c, sceneStyle ? 26 : 30)), WRAP);
         if (choices != null && selected >= 0) {
             int index = selected + choices.getHeaderViewsCount();
             choices.setItemChecked(index, true);
@@ -198,6 +220,8 @@ final class DeckDialog extends Dialog {
         Builder setTitle(String text) { title = text; return this; }
         Builder setMessage(String text) { message = text; return this; }
         Builder setView(View view) { body = view; return this; }
+        private boolean sceneStyle;
+        Builder sceneStyle() { sceneStyle = true; return this; }
         Builder setItems(String[] labels, DialogInterface.OnClickListener listener) {
             this.labels = labels;
             pick = listener;

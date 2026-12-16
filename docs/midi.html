@@ -27,6 +27,9 @@
       <main class="content" id="content">
         <h1>MIDI input and output</h1>
         <p class="lead">Send sequenced notes to external gear or use a controller to move TRKR’s own controls.</p>
+        <h2 id="usb-midi">Connect Thor to a computer</h2>
+        <p>Connect Thor to the computer with a USB data cable. To make Thor appear as a MIDI device, open <strong>SETUP → USB MIDI</strong>. Start Shizuku with Wireless debugging and allow s3g TRKR if prompted. The button reads <strong>WAIT…</strong> during setup and disappears when Android detects the USB MIDI port.</p>
+        <p>To send notes or CCs, open <strong>SETUP → MIDI I/O → MIDI Output</strong> and choose the USB peripheral port. For a controller plugged into Thor, Android supplies its MIDI ports directly.</p>
         <h2 id="midi-output">MIDI output</h2>
         <p>Set each group’s output to <strong>INT</strong>, <strong>MIDI</strong>, or <strong>BOTH</strong>. Choose a MIDI
         destination and channel on ENGINE. MIDI notes carry the raw pitch and velocity
@@ -38,6 +41,10 @@
         start at 36. Tap <strong>GM NOTE</strong> or <strong>MIDI NOTE</strong> to assign a different
         note for the selected group's current engine. Use the GM button in the
         editor to restore its default. New groups start on MIDI channel 10.</p>
+        <h2 id="midi-cc-bank">MIDI CC banks</h2>
+        <p>Choose <strong>BANK → MIDI CC</strong>. The four lanes send CC on the bank’s odd channel. Bank A uses channel 1, B uses 3, and H uses 15. Tap a lane’s assignment to choose its controller number. Set the destination under <strong>MIDI OUTPUT</strong>.</p>
+        <p>Draw a path on the <strong>VALUE</strong> grid. Each enabled step sends its cell value from 0 to 127. Rests hold the last value, and the <strong>PROBABILITY</strong> plane can skip updates. <strong>STEP</strong> sends on each visit. <strong>GLIDE</strong> moves from the current value toward the new value during that visit.</p>
+        <p>With <strong>7-BIT CC</strong>, choose a unique number from 0 to 119 for each lane. With <strong>14-BIT CC</strong>, use 0 to 31. The <strong>FINE</strong> plane supplies the low seven bits, sent on the assigned CC plus 32. Use −1 to turn a lane’s CC assignment off. Check the last sent CC in <strong>MIDI CC → MIDI MONITOR</strong>.</p>
         <h2 id="midi-input-and-learn">MIDI input and Learn</h2>
         <figure class="screen">
           <a class="figure-link" href="images/midi-input.webp">
@@ -46,9 +53,9 @@
           <figcaption>Select an input port and open a head group to choose a learn target.</figcaption>
         </figure>
 
-        <p>Connect a MIDI controller and open <strong>MIX → MIDI INPUT</strong>. Choose a head,
-        shared effect, or XY FX parameter, then move the controller to learn its
-        channel and CC. <strong>EDIT → MIDI LEARN</strong> learns the focused engine field.
+        <p>Connect a MIDI controller and open <strong>SETUP → MIDI LEARN</strong>. Choose a head,
+        or shared effect, then move the controller to learn its
+        channel and CC. In <strong>SOUND → EDIT</strong>, hold a parameter’s name or value to learn a CC for that field. With the controller, focus the field and press <strong>Select + R1</strong>.
         <strong>Mappings</strong> lists assignments and lets you relearn or clear one. Each CC
         controls one target, and mappings persist across launches. Engine mappings
         follow the head's selected model. Incoming CCs edit the working pattern.</p>
@@ -60,7 +67,7 @@
       </main>
       <nav class="toc" aria-label="On this page">
         <h2>On this page</h2>
-        <ul><li><a href="#midi-output">MIDI output</a></li><li><a href="#midi-input-and-learn">MIDI input and Learn</a></li></ul>
+        <ul><li><a href="#usb-midi">USB MIDI</a></li><li><a href="#midi-output">MIDI output</a></li><li><a href="#midi-cc-bank">MIDI CC banks</a></li><li><a href="#midi-input-and-learn">MIDI input and Learn</a></li></ul>
       </nav>
     </div>
     <dialog class="lightbox" aria-label="Enlarged manual figure">

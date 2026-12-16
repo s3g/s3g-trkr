@@ -55,6 +55,30 @@ public final class SongWarpsTest {
         check(ticks == Pattern.MAX_LOOP_STEPS * Pattern.PPQN / 4
             && longest[ticks] == ticks * SongWarps.ONE && longest[ticks] > 0,
             "the slowest 256-visit head warp stays within the fixed-point range");
+        SongWarps drawn = new SongWarps();
+        drawn.set(0, SongWarps.TYPE, SongWarps.BYPASS);
+        drawn.setDrawn(1, new int[]{10, 60, 85});
+        int[] mapped = drawn.offsets(100);
+        check(mapped[25] == Math.round(13.75 * SongWarps.ONE) && mapped[50] == Math.round(57.5 * SongWarps.ONE),
+            "drawn quarter points reach the audio timing map with its straight-time margin");
+        drawn.set(1, SongWarps.FIRST_POINT, 95);
+        check(drawn.value(1, SongWarps.FIRST_POINT) == 60, "parameter edits cannot cross the next time point");
+        drawn.setDrawn(1, new int[]{90, -10, 101});
+        mapped = drawn.offsets(100);
+        for (int i = 1; i < mapped.length; i++) check(mapped[i] > mapped[i - 1], "downward strokes keep events in order");
+        drawn.setDrawn(1, new int[]{25, 50, 75});
+        check(drawn.offsets(100).length == 0, "diagonal stroke restores straight timing");
+        int[] stroke = new int[SongWarps.DRAW_SEGMENTS + 1];
+        for (int i = 0; i < stroke.length; ++i) stroke[i] = i * 100;
+        stroke[5] = 425;
+        drawn.setStroke(1, stroke);
+        check(drawn.offsets(32)[5] < 5 * SongWarps.ONE, "A bend between quarter points reaches the scheduler");
+        SongWarps copy = new SongWarps(drawn);
+        drawn.set(1, SongWarps.FIRST_POINT, 35);
+        check(copy.localShape(1, 5.0 / 32) == 425. / SongWarps.DRAW_ONE
+                && drawn.localShape(1, 5.0 / 32) < .35 * 5 / 8, "Moving a landmark retains the bend and isolates the saved copy");
+        for (int i = 1; i <= 32; ++i)
+            check(drawn.offsets(32)[i] > drawn.offsets(32)[i-1], "Freehand offsets stay in chronological order");
         System.out.println("TRKR warp shape, identity, snapshot and serial timing checks passed");
     }
 }

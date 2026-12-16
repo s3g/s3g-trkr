@@ -27,7 +27,7 @@
       <main class="content" id="content">
         <h1 class="home-title">s3g TRKR</h1>
         <hr class="home-title-rule">
-        <p class="lead">s3g TRKR is a percussion sequencer for the AYN Thor. Draw paths through a grid of values and run four groups of playheads at independent rates. Play onboard synths and samples, sequence MIDI gear, and record the stereo mix.</p>
+        <p class="lead">s3g TRKR is a percussion sequencer for the AYN Thor. Eight banks can play together. Each bank has four lanes that move through the grid at independent rates. Play drums, synths and samples, sequence MIDI gear, and save the whole setup as a Scene.</p>
         <figure class="screen">
           <a class="figure-link" href="images/cover.webp">
             <img src="images/cover.webp" width="1580" height="540" alt="TRKR on AYN Thor with four paths in the upper Pitch grid and four mixer strips below." decoding="async">
@@ -49,17 +49,19 @@
         <p>If Android reports a signing mismatch, save a <a href="projects.html#song-files-and-pattern-packs">project backup</a> from the existing installation before replacing it.</p>
         <h2 id="first-pattern">First pattern</h2>
         <ol>
-        <li>Open <strong>HEAD</strong>, choose <strong>RHYTHM</strong> on the upper screen and press <strong>A</strong>. Drag a short path through the grid and lift your finger.</li>
+        <li>Open <strong>LANES</strong>, choose <strong>RHYTHM</strong> on the upper screen and press <strong>A</strong>. Drag a short path through the grid and lift your finger.</li>
         <li>Press <strong>Start</strong> or tap <strong>PLAY</strong>. Press <strong>B</strong> and draw a second path. Try a different path length or <strong>RATE</strong>.</li>
-        <li>Choose <strong>VELOCITY</strong>, <strong>CHANCE</strong> or <strong>FX</strong> on the upper screen and draw a path for the same letter. At every rhythm hit the corresponding heads supply their current values.</li>
-        <li>Tap <strong>PROJECT → PATTERNS → SAVE PATTERN</strong> to store the grid and sound setup. Use <strong>PROJECT → SONG</strong> to arrange saved patterns.</li>
+        <li>Choose <strong>VELOCITY</strong>, <strong>PROBABILITY</strong> or <strong>FX</strong> on the upper screen and draw a path for the same letter. At every rhythm hit the corresponding heads supply their current values.</li>
+        <li>Tap <strong>SCENES → PATTERNS → SAVE PATTERN</strong> to store the grid and sound setup. Use <strong>SCENES → SONG</strong> to arrange saved patterns.</li>
         </ol>
+        <h2 id="banks">Banks</h2>
+        <p>Use <strong>BANK</strong> or <strong>L2 / R2</strong> to switch banks. Choose <strong>PERC</strong>, <strong>SAMPLE</strong>, <strong>SYNTH</strong> or <strong>MIDI CC</strong> in the Bank picker. Use <strong>SCENES → SAVE AS</strong> to store all banks.</p>
         <h2 id="manual">Manual</h2>
         <dl class="section-links">
-          <div><dt><a href="interface.html">Interface</a></dt><dd>Displays, controller map, and buffered chop controls.</dd></div>
+          <div><dt><a href="interface.html">Interface</a></dt><dd>Displays, controller map, and shortcuts.</dd></div>
           <div><dt><a href="sequence.html">Sequencing</a></dt><dd>Paths, table edits, collision sounds, locks and timing.</dd></div>
           <div><dt><a href="sound.html">Sound</a></dt><dd>Engine presets, envelopes, WAV loading and slices.</dd></div>
-          <div><dt><a href="mix.html">Mix</a></dt><dd>Signal flow, XY FX, returns, meters and audio output.</dd></div>
+          <div><dt><a href="mix.html">Mix</a></dt><dd>Signal flow, returns, meters and audio output.</dd></div>
           <div><dt><a href="midi.html">MIDI</a></dt><dd>External note output and CC mapping.</dd></div>
           <div><dt><a href="projects.html">Projects</a></dt><dd>Patterns, kits, song rows, WAV recording and file sharing.</dd></div>
         </dl>

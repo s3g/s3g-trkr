@@ -24,20 +24,20 @@ import java.util.Locale;
 /** Waveform and marker draft for the WAV loaded on one head. */
 final class SliceEditor extends PanelView {
     private static final int EDITOR_WIDTH = 960, LEFT = 32, RIGHT = 928, PLOT_WIDTH = RIGHT - LEFT;
-    private static final int HANDLE_Y = 73, WAVE_Y = 112, WAVE_END = 316, TIME_Y = 336;
-    private static final int OVERVIEW_Y = 345, OVERVIEW_END = 382;
+    private static final int HANDLE_Y = 151, WAVE_Y = 186, WAVE_END = 321, TIME_Y = 340;
+    private static final int OVERVIEW_Y = 347, OVERVIEW_END = 379;
     private static final int CONTROLS_Y = 392, CONTROL_H = 43, STATUS_Y = 459;
-    private static final int FOOT_Y = 477, FOOT_H = 55, FOOT_COUNT = 7, FOOT_STEP = PLOT_WIDTH / FOOT_COUNT;
+    private static final int FOOT_Y = 477, FOOT_H = 55, FOOT_COUNT = 6, FOOT_STEP = PLOT_WIDTH / FOOT_COUNT;
     private static final int EDGE_BUTTON_W = 58, PICKER_X = LEFT + 64, PICKER_W = 136, NEXT_X = PICKER_X + PICKER_W + 6;
     private static final int NUDGE_X = 311, NUDGE_W = 94, MARKER_X = 518, MARKER_W = 131;
     private static final int ZOOM_X = 668, ZOOM_W = 66, FIT_X = 741, FIT_W = 114, ZOOM_IN_X = 862;
-    private static final int SOURCE_Y = 17, DETECT_X = 374, DETECT_W = 87, SENS_X = 468, SENS_W = 87;
-    private static final int EQUAL_X = 562, EQUAL_W = 131, PRE_ROLL_X = 700, PRE_ROLL_W = 140, CUES_X = 847;
+    private static final int SOURCE_Y = 103, DETECT_X = 481, DETECT_W = 108, SENS_X = 595, SENS_W = 119;
+    private static final int EQUAL_X = 254, EQUAL_W = 221, PRE_ROLL_X = 720, PRE_ROLL_W = 208, CUES_X = LEFT, CUES_W = 216;
     private static final int PRE_ROLL_SHADE = 0xff403424;
     private static final int MIN_SPAN = 32, PEAK_BIN = 64, CURSOR_INK = 0xffffc96c;
     private static final int SLICE_SHADE = 0xff26372a;
     private static final int NONE = 0, BUTTON = 1, PAN = 2, MARKER = 3, OVERVIEW = 4, PINCH = 5;
-    private static final String[] FOOT_LABELS = {"Audition", "Stop", "+ Cut", "Delete", "Undo", "Close", "Save copy"};
+    private static final String[] FOOT_LABELS = {"Audition", "Stop", "+ Cut", "Delete", "Undo", "Save copy"};
 
     static final class Source {
         final int group, generation, frames, equalCount, peak;
@@ -90,7 +90,8 @@ final class SliceEditor extends PanelView {
     private final ScaleGestureDetector pinch;
     private final int touchSlop;
     private List<WavCues.Cue> cues;
-    private int selected, cursor, first, span, sensitivity = 54;
+    private static final int INITIAL_SENSITIVITY = 54;
+    private int selected, cursor, first, span, sensitivity = INITIAL_SENSITIVITY;
     private int revision, analysisRevision;
     private int gesture, gestureMarker = -1, downFirst, downMarkerFrame, hatX, hatY;
     private float downX, downY;
@@ -153,17 +154,15 @@ final class SliceEditor extends PanelView {
     @Override protected void onDraw(Canvas c) {
         beginPanel(c, EDITOR_WIDTH);
         int accent = COLORS[source.group];
-        fill(c, LEFT, 25, 4, 22, accent);
-        text(c, "SLICE EDIT", LEFT + 13, 45, 24, TEXT);
-        text(c, Pattern.PADS[source.group], 201, 45, 19, accent);
-        fittedText(c, owner.sampleName[source.group], 233, 44, 15, DETECT_X - 246, DIM);
+        wideHeader(c, "SLICE EDIT  ·  " + Pattern.PADS[source.group], "Back", null);
+        fittedText(c, owner.sampleName[source.group], LEFT, 96, 13, PLOT_WIDTH, DIM);
         deckAction(c, "Detect", DETECT_X, SOURCE_Y, DETECT_W, CONTROL_H, false, analysing ? DIM : TEXT);
         inlineField(c, "Sens.", SENS_X, SOURCE_Y, SENS_W, CONTROL_H, 0, 100, sensitivity, n -> n + "%");
         deckAction(c, "Equal slices", EQUAL_X, SOURCE_Y, EQUAL_W, CONTROL_H, false, TEXT);
         int preRoll = preRoll();
         inlineField(c, "Pre-roll", PRE_ROLL_X, SOURCE_Y, PRE_ROLL_W, CONTROL_H, 0,
             VoicePatch.max(SamplePatch.SLICE_PREROLL), preRoll, n -> n + " ms");
-        deckAction(c, "WAV cues", CUES_X, SOURCE_Y, RIGHT - CUES_X, CONTROL_H, false, source.cues.isEmpty() ? DIM : TEXT);
+        deckAction(c, "WAV cues", CUES_X, SOURCE_Y, CUES_W, CONTROL_H, false, source.cues.isEmpty() ? DIM : TEXT);
 
         fill(c, LEFT, HANDLE_Y, PLOT_WIDTH, WAVE_END - HANDLE_Y, DECK_PLOT_BG);
         fill(c, LEFT, WAVE_Y - 1, PLOT_WIDTH, 1, LINE);
@@ -190,9 +189,9 @@ final class SliceEditor extends PanelView {
         deckAction(c, "−1 Frame", NUDGE_X, CONTROLS_Y, NUDGE_W, CONTROL_H, false, selected > 0 ? TEXT : DIM);
         deckAction(c, "+1 Frame", NUDGE_X + NUDGE_W + 7, CONTROLS_Y, NUDGE_W, CONTROL_H, false, selected > 0 ? TEXT : DIM);
         deckAction(c, "Marker", MARKER_X, CONTROLS_Y, MARKER_W, CONTROL_H, false, TEXT);
-        deckAction(c, "−", ZOOM_X, CONTROLS_Y, ZOOM_W, CONTROL_H, false, span < source.frames ? TEXT : DIM);
+        deckAction(c, "− Zoom", ZOOM_X, CONTROLS_Y, ZOOM_W, CONTROL_H, false, span < source.frames ? TEXT : DIM);
         deckAction(c, span == source.frames ? "Fit" : "Fit · " + magnification(), FIT_X, CONTROLS_Y, FIT_W, CONTROL_H, false, TEXT);
-        deckAction(c, "+", ZOOM_IN_X, CONTROLS_Y, ZOOM_W, CONTROL_H, false, span > minimumSpan() ? TEXT : DIM);
+        deckAction(c, "+ Zoom", ZOOM_IN_X, CONTROLS_Y, ZOOM_W, CONTROL_H, false, span > minimumSpan() ? TEXT : DIM);
 
         WavCues.Cue cue = cues.get(selected);
         String range = time(cue.frame) + " – " + time(end()) + "  ·  " + time(end() - cue.frame);
@@ -201,7 +200,7 @@ final class SliceEditor extends PanelView {
         text(c, "Cursor " + time(cursor), ZOOM_X, STATUS_Y, 14, CURSOR_INK);
         fill(c, LEFT, FOOT_Y - 4, PLOT_WIDTH, 1, LINE);
         for (int i = 0; i < FOOT_COUNT; ++i)
-            deckAction(c, FOOT_LABELS[i], LEFT + FOOT_STEP * i, FOOT_Y, FOOT_STEP - 6, FOOT_H, i == 6, footerInk(i));
+            deckAction(c, FOOT_LABELS[i], LEFT + FOOT_STEP * i, FOOT_Y, FOOT_STEP - 6, FOOT_H, i == 5, footerInk(i));
         c.restore();
     }
 
@@ -282,7 +281,7 @@ final class SliceEditor extends PanelView {
 
     private void drawOverview(Canvas c) {
         fill(c, LEFT, OVERVIEW_Y, PLOT_WIDTH, OVERVIEW_END - OVERVIEW_Y, DECK_PLOT_BG);
-        drawWave(c, OVERVIEW_Y, OVERVIEW_END, 0, source.frames, DIM);
+        fill(c, LEFT, (OVERVIEW_Y + OVERVIEW_END) * .5f, PLOT_WIDTH, 1, LINE);
         float x = LEFT + PLOT_WIDTH * (first / (float) source.frames);
         float width = PLOT_WIDTH * (span / (float) source.frames);
         fill(c, x, OVERVIEW_Y, width, OVERVIEW_END - OVERVIEW_Y, 0x26d8f1a6);
@@ -397,11 +396,12 @@ final class SliceEditor extends PanelView {
     }
 
     private void tap(float x, float y) {
+        if (wideBack(x, y)) { dismiss(); return; }
         if (!insidePlot(x)) return;
         if (y >= SOURCE_Y && y < SOURCE_Y + CONTROL_H) {
             if (x >= DETECT_X && x < DETECT_X + DETECT_W) detectTransients();
             else if (x >= EQUAL_X && x < EQUAL_X + EQUAL_W) chooseEqual();
-            else if (x >= CUES_X) chooseSource();
+            else if (x >= CUES_X && x < CUES_X + CUES_W) chooseSource();
         } else if (y >= CONTROLS_Y && y < CONTROLS_Y + CONTROL_H) {
             if (x < LEFT + EDGE_BUTTON_W) selectRelative(-1);
             else if (x >= PICKER_X && x < PICKER_X + PICKER_W) chooseMarker();
@@ -421,8 +421,7 @@ final class SliceEditor extends PanelView {
                 case 2: addAtCursor(); break;
                 case 3: remove(); break;
                 case 4: undo(); break;
-                case 5: dismiss(); break;
-                case 6: stopAudition(); owner.createMarkedWav(this); break;
+                case 5: stopAudition(); owner.createMarkedWav(this); break;
                 default: break;
             }
         }
@@ -437,6 +436,14 @@ final class SliceEditor extends PanelView {
     boolean key(KeyEvent event) {
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         boolean firstPress = down && event.getRepeatCount() == 0;
+        int lane = TrkrActivity.faceLane(event.getKeyCode());
+        if (lane >= 0) {
+            if (firstPress && lane != source.group) {
+                if (analysing || !undo.isEmpty()) owner.toast("Save a copy or undo the marker edits before switching lanes");
+                else owner.switchSliceLane(this, lane);
+            }
+            return true;
+        }
         long time = event.getEventTime();
         switch (event.getKeyCode()) {
             case KeyEvent.KEYCODE_DPAD_LEFT: if (down) direction(-1, 0, time, false); break;
@@ -445,14 +452,10 @@ final class SliceEditor extends PanelView {
             case KeyEvent.KEYCODE_DPAD_DOWN: if (down) direction(0, 1, time, false); break;
             case KeyEvent.KEYCODE_BUTTON_L1: if (down) nudge(-1); break;
             case KeyEvent.KEYCODE_BUTTON_R1: if (down) nudge(1); break;
-            case KeyEvent.KEYCODE_BUTTON_A:
             case KeyEvent.KEYCODE_ENTER: if (firstPress) audition(); break;
-            case KeyEvent.KEYCODE_BUTTON_X: if (firstPress) addAtCursor(); break;
-            case KeyEvent.KEYCODE_BUTTON_Y: if (firstPress) undo(); break;
             case KeyEvent.KEYCODE_BUTTON_START:
             case KeyEvent.KEYCODE_SPACE: if (firstPress) owner.togglePlay(); break;
-            case KeyEvent.KEYCODE_BACK:
-            case KeyEvent.KEYCODE_BUTTON_B: if (!down && !event.isCanceled()) dismiss(); break;
+            case KeyEvent.KEYCODE_BACK: if (!down && !event.isCanceled()) dismiss(); break;
             default: return false;
         }
         return true;
@@ -521,14 +524,15 @@ final class SliceEditor extends PanelView {
     private InlineNumber inlineNumberAt(float x, float y) {
         if (y < SOURCE_Y || y >= SOURCE_Y + CONTROL_H) return null;
         if (x >= SENS_X && x < SENS_X + SENS_W && !analysing)
-            return new InlineNumber(SENS_X, SOURCE_Y, SENS_W, 0, 100, sensitivity, value -> sensitivity = value);
+            return new InlineNumber(SENS_X, SOURCE_Y, SENS_W, 0, 100, sensitivity, value -> sensitivity = value)
+                .resetTo(source, 0, INITIAL_SENSITIVITY);
         if (x >= PRE_ROLL_X && x < PRE_ROLL_X + PRE_ROLL_W) {
             return new InlineNumber(PRE_ROLL_X, SOURCE_Y, PRE_ROLL_W, 0, VoicePatch.max(SamplePatch.SLICE_PREROLL), preRoll(), value -> {
                 if (owner.updateSlicePreRoll(this, original, value)) {
                     stopAudition();
                     invalidate();
                 }
-            });
+            }).resetTo(source, 1, VoicePatch.defaultFor(Pattern.SLICE_MODEL, SamplePatch.SLICE_PREROLL));
         }
         return null;
     }

@@ -9,6 +9,8 @@ and Android NDK 30.0.16248370. Set `ANDROID_SDK_ROOT` to your SDK directory if
 it lives outside the default Android SDK location. To select another installed
 NDK, set `TRKR_NDK_VERSION` to its directory name under the SDK's `ndk` folder.
 
+The first build downloads the pinned Shizuku libraries for the USB MIDI switch. Later builds reuse the verified files in `build/shizuku`. Set `TRKR_SHIZUKU_CACHE` to use an existing dependency cache.
+
 Build from the repository root.
 
 ```sh
@@ -52,7 +54,7 @@ Run the Java WAV reader and cue tests with JDK 17.
 
 ```sh
 javac -d build/java-test src/com/s3g/trkr/Wav.java src/com/s3g/trkr/WavCues.java \
-  src/com/s3g/trkr/VoicePatch.java src/com/s3g/trkr/{TonePages,FullFmPatch,FullResonPatch,FullTablePatch,FullNoisePatch,GrainPatch,WeavePatch,SamplePatch}.java \
+  src/com/s3g/trkr/VoicePatch.java src/com/s3g/trkr/{TonePages,FullFmPatch,FullResonPatch,FullTablePatch,FullNoisePatch,GrainPatch,WeavePatch,SamplePatch,LowformPatch,MotionPatch}.java \
   tests/WavTest.java tests/WavCuesTest.java
 java -cp build/java-test com.s3g.trkr.WavTest
 java -cp build/java-test com.s3g.trkr.WavCuesTest
@@ -63,7 +65,7 @@ The grid migration and recall test uses Platform 34's `android.jar`. Set
 
 ```sh
 javac -cp "$ANDROID_JAR" -d build/pattern-test \
-  src/com/s3g/trkr/{Pattern,VoicePatch,TonePages,FullFmPatch,FullResonPatch,FullTablePatch,FullNoisePatch,GrainPatch,WeavePatch,SamplePatch}.java \
+  src/com/s3g/trkr/{Pattern,VoicePatch,TonePages,FullFmPatch,FullResonPatch,FullTablePatch,FullNoisePatch,GrainPatch,WeavePatch,SamplePatch,LowformPatch,MotionPatch}.java \
   src/com/s3g/trkr/Burst.java src/com/s3g/trkr/SongWarps.java \
   src/com/s3g/trkr/MixEffects.java src/com/s3g/trkr/{GridClipboard,TableHistory}.java tests/GridMigrationTest.java
 java -cp "build/pattern-test:$ANDROID_JAR" com.s3g.trkr.GridMigrationTest
@@ -115,3 +117,15 @@ to measure a fixed buffer on the jack.
 The test logs the Android input event and dispatch timestamps under
 `TRKR-perf`. Use an analog capture with synchronized clocks to measure
 the elapsed time from input event to output.
+
+Wake both Thor displays and run the panel navigation check with the performance APK installed.
+
+```sh
+adb shell am instrument -w com.s3g.trkr.performance/com.s3g.trkr.PanelNavigationCheck
+```
+
+The check opens the instrument under the test app’s package, exercises touch on both displays, and compares button rendering across pages. Add `-e screenshots true` before the component name to save page captures in the test app’s files directory.
+
+On Thor’s 1920 × 1080 upper display the six envelope plots are checked against ROUT. PERC and SYNTH measure 1800 × 461 pixels for Amp and 1800 × 304 for Filter. SAMPLE measures 1800 × 403 and 1800 × 249. The test checks the edges, the touch targets and the order of D-pad focus. The separate lower-screen Locks pages keep the selected cell visible above them.
+
+For a visual comparison after changing shared controls, check the sound browser, engine tabs and footer, Mix, Sends, FX, Output, Tempo, Slice Edit and Chains. Check the lower Scenes, Patterns, Kits, Files, Setup and Record pages by opening each from its button and returning through Back. Compare with the installed ROUT build on the same display and font settings.

@@ -10,6 +10,13 @@ Copyright © 2017 IBM Corp., with reserved font name “Plex”. The fonts are
 distributed under the SIL Open Font License 1.1.
 [App font license](assets/fonts/OFL.txt) · [Manual font license](docs/assets/fonts/OFL.txt)
 
+## Shizuku API
+
+The Thor APK bundles the Shizuku API, provider, shared, and AIDL libraries
+(version 13.1.5) for the optional USB MIDI switch. Copyright © 2021 RikkaW.
+The libraries use the [MIT License](assets/licenses/Shizuku-API-LICENSE.txt).
+[Shizuku API source](https://github.com/RikkaApps/Shizuku-API)
+
 ## FluCoMa Core
 
 Optional onset analysis uses FluCoMa Core’s MelBands and supporting tensor
@@ -37,7 +44,7 @@ NDK that provides `NOTICE.toolchain` include it under
 
 ## Code from other s3g projects
 
-The reverb, FM, RESON, TABLE, NOISE, LOWFORM, MOTION, and parts of XY FX draw
-from s3g Thru. The standalone Thru BSD 3-Clause notice is also included in
-the APK. The XY field and capture tools adapt code from s3g NOUT.
+The reverb, FM, RESON, TABLE, NOISE, LOWFORM, SCANNED and MOTION draw
+from s3g Thru. Membrane Kick, Medium’s shared waveguides and modal materials, and the Scanned string adapter come from s3g ROUT and the corresponding s3g-dsp models. The standalone Thru BSD 3-Clause notice is also included in
+the APK.
 [Thru license](native/thru/LICENSE) · [APK notice](assets/licenses/Thru-Reverb-LICENSE.txt) · [Engine and effect provenance](native/thru/README.md)

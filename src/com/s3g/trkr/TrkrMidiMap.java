@@ -9,7 +9,7 @@ import java.util.Map;
 
 /** Controller mappings are global to the app and address stable mixer or patch fields. */
 final class TrkrMidiMap {
-    private static final int LEVEL = 0, PAN = 1, SEND = 2, VOICE = 3, EFFECT = 4, ZONE = 5;
+    private static final int LEVEL = 0, PAN = 1, SEND = 2, VOICE = 3, EFFECT = 4, KEY_WEIGHT = 6, SCOPE = 7;
     private final TrkrActivity owner;
     private final Handler ui;
     private final SharedPreferences store;
@@ -48,14 +48,13 @@ final class TrkrMidiMap {
     void open() {
         String status = ports < 0 ? "MIDI unavailable" : ports == 0 ? "Waiting for a MIDI controller"
             : ports + (ports == 1 ? " input port" : " input ports");
-        String[] choices = {"Head A", "Head B", "Head X", "Head Y", "Mix effects", "XY FX", "Mappings"};
+        String[] choices = {"Head A", "Head B", "Head X", "Head Y", "Mix effects", "Mappings"};
         owner.dialog().setTitle("MIDI input").setMessage(status).setItems(choices, (d, choice) -> {
             d.dismiss();
             ui.post(() -> {
                 if (!owner.isVisible()) return;
                 if (choice < Pattern.GROUPS) pickHead(choice);
-                else if (choice == 4) pickEffect(false);
-                else if (choice == 5) pickEffect(true);
+                else if (choice == 4) pickEffect();
                 else showMappings();
             });
         }).setNegativeButton("Close", null).show();
@@ -73,7 +72,8 @@ final class TrkrMidiMap {
         List<Target> fields = new ArrayList<>();
         fields.add(new Target(LEVEL, head, -1, -1, 0));
         fields.add(new Target(PAN, head, -1, -1, 0));
-        for (int bus : MixEffects.SEND_ORDER) fields.add(new Target(SEND, head, -1, -1, bus));
+        for (int bus : MixEffects.SEND_ORDER) fields.add(bus == MixEffects.KEY_SEND
+                ? new Target(KEY_WEIGHT, head, -1, -1, 0) : new Target(SEND, head, -1, -1, bus));
         for (int page = 0; page < 2; ++page) {
             for (int field : VoicePatch.ENV_FIELDS[page]) fields.add(voice(head, field));
         }
@@ -82,16 +82,12 @@ final class TrkrMidiMap {
         pick("MIDI learn · " + Pattern.PADS[head], fields);
     }
 
-    private void pickEffect(boolean xy) {
+    private void pickEffect() {
         List<Target> fields = new ArrayList<>();
-        if (xy) {
-            fields.add(new Target(EFFECT, -1, -1, -1, MixEffects.XY_RETURN));
-            for (int field = 0; field < FxZones.PARAMS.length; ++field) fields.add(new Target(ZONE, -1, -1, -1, field));
-        } else {
-            for (int[] page : MixEffects.CONTROLS)
-                for (int field : page) fields.add(new Target(EFFECT, -1, -1, -1, field));
-        }
-        pick(xy ? "MIDI learn · XY FX" : "MIDI learn · effects", fields);
+        for (int[] page : MixEffects.CONTROLS)
+            for (int field : page) fields.add(field == MixEffects.DUCK_SCOPE
+                    ? new Target(SCOPE, -1, -1, -1, 0) : new Target(EFFECT, -1, -1, -1, field));
+        pick("MIDI learn · effects", fields);
     }
 
     private void pick(String title, List<Target> fields) {
@@ -166,7 +162,7 @@ final class TrkrMidiMap {
         Target target = targets[cc];
         if (target == null || owner.song.active()) return;
         Pattern p = owner.pattern;
-        if (target.apply(p, value)) {
+        if (target.apply(p, value, owner)) {
             if (target.kind == VOICE) changedVoice = true;
             else changedMix = true;
         }
@@ -227,11 +223,12 @@ final class TrkrMidiMap {
         }
 
         private boolean valid() {
-            if (kind == EFFECT) return field >= 0 && field < MixEffects.LABELS.length;
-            if (kind == ZONE) return field >= 0 && field < FxZones.PARAMS.length;
+            if (kind == SCOPE) return head == -1 && field == 0;
+            if (kind == EFFECT) return field >= 0 && field <= MixEffects.DUCK_ROUTE;
             if (head < 0 || head >= Pattern.GROUPS) return false;
             if (kind == LEVEL || kind == PAN) return true;
-            if (kind == SEND) return field >= 0 && field <= MixEffects.XY;
+            if (kind == KEY_WEIGHT) return field == 0;
+            if (kind == SEND) return field >= 0 && field < MixEffects.BUSSES;
             if (kind != VOICE || model < 0 || model >= VoicePatch.ENGINES || synth < -1 || synth >= VoicePatch.SYNTH_NAMES.length)
                 return false;
             if (baseField(field)) return synth == -1;
@@ -240,24 +237,20 @@ final class TrkrMidiMap {
             return false;
         }
 
-        private static String sendName(int bus) { return bus == MixEffects.XY ? "XY FX" : MixEffects.NAMES[bus]; }
-
         String label() {
+            if (kind == SCOPE) return "DUCK · Scope";
             if (kind == EFFECT) {
-                if (field == MixEffects.XY_RETURN) return "XY FX · Return";
+                if (field == MixEffects.DUCK_KEY) return "DUCK · Single key";
                 for (int page = 0; page < MixEffects.CONTROLS.length; ++page)
                     for (int candidate : MixEffects.CONTROLS[page])
                         if (candidate == field) return MixEffects.NAMES[page] + " · " + MixEffects.LABELS[field];
             }
-            if (kind == ZONE) {
-                int zone = 1;
-                while (field >= FxZones.FIRST_PARAM[zone + 1]) ++zone;
-                return FxZones.NAMES[zone] + " · " + FxZones.PARAMS[field].label;
-            }
             String prefix = Pattern.PADS[head] + " · ";
             if (kind == LEVEL) return prefix + "Level";
             if (kind == PAN) return prefix + "Pan";
-            if (kind == SEND) return prefix + sendName(field) + " send";
+            if (kind == KEY_WEIGHT) return prefix + "Duck key";
+            if (kind == SEND) return prefix + MixEffects.NAMES[field] + " send";
+            if (VoicePatch.isCurve(field)) return prefix + (field == VoicePatch.AMP_CURVE ? "Amp attack curve" : "Filter attack curve");
             if (baseField(field)) return prefix + (field == VoicePatch.PEAK_CUTOFF ? "Peak cutoff" : VoicePatch.LABELS[field]);
             TonePages tone = VoicePatch.enginePages(model, synth);
             String voice = synth >= 0 ? VoicePatch.SYNTH_NAMES[synth] : Pattern.MODELS[model];
@@ -269,7 +262,9 @@ final class TrkrMidiMap {
             return prefix + voice + " · " + VoicePatch.lockLabel(field);
         }
 
-        boolean apply(Pattern p, int ccValue) {
+        boolean apply(Pattern p, int ccValue) { return apply(p, ccValue, null); }
+
+        boolean apply(Pattern p, int ccValue, TrkrActivity owner) {
             float t = ccValue / 127f;
             int value;
             switch (kind) {
@@ -282,17 +277,22 @@ final class TrkrMidiMap {
                     if (value == p.pan(head)) return false;
                     p.setPan(head, value);
                     break;
-                case SEND: value = Math.round(t * 100);
-                    if (value == p.send(head, field)) return false;
-                    p.setSend(head, field, value);
+                case KEY_WEIGHT:
+                case SEND: int bus = kind == KEY_WEIGHT ? MixEffects.KEY_SEND : field;
+                    value = Math.round(t * 100);
+                    if (value == p.send(head, bus)) return false;
+                    p.setSend(head, bus, value);
                     break;
-                case EFFECT: value = MixEffects.sliderValue(field, t);
-                    if (value == p.effect(field)) return false;
-                    p.setEffect(field, value);
-                    break;
-                case ZONE: value = FxZones.PARAMS[field].sliderValue(t);
-                    if (value == p.fxZoneParam(field)) return false;
-                    p.setFxZoneParam(field, value);
+                case SCOPE:
+                case EFFECT: int control = kind == SCOPE ? MixEffects.DUCK_SCOPE : field;
+                    value = MixEffects.sliderValue(control, t);
+                    if (owner != null) {
+                        if (value == owner.mixValue(p, control)) return false;
+                        owner.setMixValue(p, control, value);
+                    } else {
+                        if (kind == SCOPE || value == p.effect(field)) return false;
+                        p.setEffect(field, value);
+                    }
                     break;
                 case VOICE:
                     if (p.group(head, 0) != model || (synth >= 0 && p.synth(head) != synth)) return false;
