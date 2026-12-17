@@ -1929,9 +1929,17 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
     bank.midi = &midi;
     bank.meters = meters;
     beginRender(bank, rackMicrotime, false);
-    for (int i = 0; i < frames; ++i) {
-        renderStrips(bank, i);
-        mixFrame(bank, i, stereo, bankMix, nullptr, 1.f);
+    // Direct rendering also owns the output filters and test tone. Only rack
+    // banks can skip a silent contribution before the master output stage.
+    if (bankMix && canSleep(bank)) {
+        advanceIdle(frames);
+        for (int i = 0; i < frames && priorityDuck_.running(); ++i)
+            priorityDuck_.process({});
+    } else {
+        for (int i = 0; i < frames; ++i) {
+            renderStrips(bank, i);
+            mixFrame(bank, i, stereo, bankMix, nullptr, 1.f);
+        }
     }
     endRender(bank, frames, bankMix != nullptr);
 }
@@ -1939,18 +1947,28 @@ void Engine::render(int16_t* stereo, int frames, bool playing, int pads, bool re
 // All banks produce this frame's post-fader strips before any bank consumes its
 // duck signal. A late-indexed key therefore has the same attack as an early one.
 void Engine::renderGlobal(RenderBank* banks, int count, int frames, float* sum, bool rackMicrotime, PriorityDuck& shared) {
-    for (int b = 0; b < count; ++b) banks[b].engine->beginRender(banks[b], rackMicrotime, true);
+    for (int b = 0; b < count; ++b) {
+        auto& bank = banks[b];
+        bank.engine->beginRender(bank, rackMicrotime, true);
+        bank.idle = bank.engine->canSleep(bank);
+        if (bank.idle) bank.engine->advanceIdle(frames);
+    }
     for (int i = 0; i < frames; ++i) {
         MixFx::Stereo key {};
         for (int b = 0; b < count; ++b) {
             auto& bank = banks[b];
             auto& engine = *bank.engine;
+            if (bank.idle) continue;
             engine.renderStrips(bank, i);
             auto contribution = engine.priorityDuck_.keySignal(bank.strips);
             for (int ch = 0; ch < 2; ++ch) key[ch] += contribution[ch] * engine.bankGain_;
         }
         float target = shared.detect(key);
-        for (int b = 0; b < count; ++b) banks[b].engine->mixFrame(banks[b], i, nullptr, sum, &shared, target);
+        for (int b = 0; b < count; ++b) {
+            auto& bank = banks[b];
+            if (bank.idle) bank.engine->priorityDuck_.follow(target, shared);
+            else bank.engine->mixFrame(bank, i, nullptr, sum, &shared, target);
+        }
     }
     int reduction = 0;
     for (int b = 0; b < count; ++b) {
@@ -1994,6 +2012,36 @@ void Engine::beginRender(RenderBank& bank, bool rackMicrotime, bool global) {
     }
     mixFx_.beginBlock();
     if (playing) checkFrames_ = 0;
+}
+
+bool Engine::canSleep(const RenderBank& bank) const {
+    if (bank.playing || bank.pads || bank.meters || scheduledHits_ || timedHits_
+            || slicePreview_.level || presetPreview_.level || mixFx_.ringing()
+            || loadFadeFrame_ < loadFadeLength_) return false;
+    auto hasTails = [](const VoiceTails& tails) {
+        return tails.residualFrames || std::any_of(tails.voices.begin(), tails.voices.end(),
+            [](const VoiceTail& tail) { return tail.remaining != 0; });
+    };
+    for (int g = 0; g < groups; ++g) {
+        if (voices_[g][0].level || voices_[g][1].level || collisionVoices_[g].level
+                || hasTails(voiceTails_[g]) || hasTails(collisionTails_[g])
+                || glitches_[g].remaining || glitches_[g].transition
+                || group_[g].mixFrames || (mixSends_ && group_[g].sendFrames)
+                || resonDensity_[g].amount != 0 || resonDensity_[g].gain != 1.f) return false;
+        for (const auto& repeat : repeat_[g]) if (repeat.frame) return false;
+    }
+    return true;
+}
+
+void Engine::advanceIdle(int frames) {
+    frame_ += frames;
+    repeatFrame_ += frames;
+    // Match the normal slew exactly, including where float rounding settles.
+    for (int i = 0; i < frames; ++i) {
+        const float next = bankGain_ + (bankTarget_ - bankGain_) * outputSlew_;
+        if (next == bankGain_) break;
+        bankGain_ = next;
+    }
 }
 
 void Engine::renderStrips(RenderBank& bank, int i) {
@@ -2140,6 +2188,10 @@ void Engine::endRender(RenderBank& bank, int frames, bool summed) {
     const auto left = int64_t(std::min(1.f, bank.leftPeak) * 32767.f);
     const auto right = int64_t(std::min(1.f, bank.rightPeak) * 32767.f);
     bank.display[displayBankPeak] = left | (right << 16);
+    uint64_t models = 0;
+    for (int g = 0; g < groups; ++g)
+        models |= uint64_t(group_[g].model | (int(group_[g].synthesis) << 8)) << (16 * g);
+    bank.display[displayModels] = static_cast<int64_t>(models);
     if (bank.meters) describeMeters(bank.meters, bank.stripPeak, bank.stripEnergy, frames);
 }
 

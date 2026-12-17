@@ -408,7 +408,7 @@ public final class PerformanceActivity extends Activity {
         }, 140);
     }
 
-    private static Pattern densePattern() {
+    static Pattern densePattern() {
         Pattern pattern = new Pattern();
         pattern.setTempo(182);
         for (int c = 0; c < Pattern.CELLS; ++c) {

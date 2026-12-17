@@ -127,7 +127,7 @@ final class CollisionEditor extends PanelView {
             drawTab(c, tone() == null ? "Engine" : isDrum() ? VoicePatch.SYNTH_NAMES[synth()] : Pattern.MODELS[model()], ENGINE);
         if (tab == AMP || tab == FILTER) drawEnvelope(c);
         else drawFields(c);
-        text(c, adjusting ? "D-pad adjusts  ·  Select finishes" : "Drag values  ·  Select to adjust",
+        if (owner.showHelpers) text(c, adjusting ? "D-pad adjusts  ·  Select finishes" : "Drag values  ·  Select to adjust",
             DECK_LEFT, 469, 13, DIM);
         footerRule(c);
         footer(c, FOOT_PLAY, playbackLabel(owner.audio.playing), false);
@@ -211,14 +211,17 @@ final class CollisionEditor extends PanelView {
         int x = panelColumnX(index % columns(), columns()), y = fieldY(index), width = panelColumnWidth(columns());
         boolean focused = index == focus;
         controlSurface(c, x, y, width, fieldHeight(), focused, adjusting || pointer >= 0 && dragIndex == focus);
-        fittedText(c, caps(label), x + TRACK_INSET, y + 20, 14, width - 2 * TRACK_INSET, DIM);
+        boolean pairWeight = field >= WEIGHT_BASE && field < WEIGHT_BASE + Pattern.GROUPS;
+        fittedText(c, caps(label), x + TRACK_INSET, y + 20, 14, width - 2 * TRACK_INSET,
+            pairWeight ? COLORS[field - WEIGHT_BASE] : DIM);
         int baseline = y + fieldHeight() / 2 + 5;
         fittedText(c, caps(display), x + TRACK_INSET, baseline, 20, width - 2 * TRACK_INSET - 16, TEXT);
         if (options.length != 0) {
             text(c, "▾", x + width - 24, baseline, 15, HIT);
         } else {
             float origin = field >= 0 && VoicePatch.min(field) < 0 ? sliderPosition(field, 0) : 0;
-            slider(c, x + TRACK_INSET, trackY(index), width - 2 * TRACK_INSET, sliderPosition(field, value), origin, HIT);
+            slider(c, x + TRACK_INSET, trackY(index), width - 2 * TRACK_INSET, sliderPosition(field, value), origin,
+                pairWeight ? COLORS[field - WEIGHT_BASE] : HIT);
         }
     }
 

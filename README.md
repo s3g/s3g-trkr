@@ -46,7 +46,7 @@ to balance the audio banks and **SCENES → SAVE SCENE** to keep the complete se
    across the upper grid. The colored cells show the path and `X` marks a hit.
 2. Press **Start** to play. Select **B** for the snare and draw a path of a
    different length. Each head loops at its own length and **RATE**.
-3. Switch to **VELOCITY**, **CHANCE**, or **FX** at the top of the grid and
+3. Switch to **VELOCITY**, **CHANCE**, or **REPEATS** at the top of the grid and
    draw a path for the same head. The Rhythm head reads the current values
    from the other three planes whenever it triggers.
 4. Use **SCENES → PATTERNS → SAVE PATTERN** to keep the result. Add saved

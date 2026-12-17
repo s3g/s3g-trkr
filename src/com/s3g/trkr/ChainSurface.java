@@ -14,7 +14,8 @@ import static com.s3g.trkr.PanelView.*;
 /** Upper panel shared by the chain list, step editor and scene picker. */
 final class ChainSurface {
     private static final int LIST = 0, EDIT = 1, PICK = 2;
-    private static final int LEFT = 30, RIGHT = 930, TOOLS = 90, BAR = 155, ROWS = 258, STRIDE = 65, ACTIONS = 468;
+    private static final int LEFT = 30, RIGHT = 930, ROWS = 258, STRIDE = 65, ACTIONS = 468;
+    private static final float TOOLS = 87.5f, BAR = 152.5f;
     private static final int[] STEP_COLUMNS = {LEFT, 350, 435, 598, 682, 767, 851, RIGHT + 6};
     private static final String[] TRANSPORT = {"▶", "Ⅱ", "■", "↤", "↻"};
     private static final int[] INK = {0xff9be875, 0xffffcc70, 0xffff8490, 0xffd2a9ff, 0xff81c5ff};
@@ -45,12 +46,12 @@ final class ChainSurface {
         if (view == EDIT) {
             panel.fittedText(canvas, chains.name(), LEFT + 5, 122, 17, 432, TEXT);
             panel.fill(canvas, LEFT + 5, 129, 432, 1, DIM);
-            block(canvas, "Add scene", 477, TOOLS, 147, 49, false, true);
-            block(canvas, "Add rest", 630, TOOLS, 147, 49, false, true);
-            block(canvas, "Chain list", 783, TOOLS, 147, 49, false, true);
+            block(canvas, "Add scene", 477, TOOLS, 147, 48.5f, false, true);
+            block(canvas, "Add rest", 630, TOOLS, 147, 48.5f, false, true);
+            block(canvas, "Chain list", 783, TOOLS, 147, 48.5f, false, true);
         } else if (view == LIST) {
-            block(canvas, "New chain", LEFT, TOOLS, chains.active() ? 447 : 900, 49, false, true);
-            if (chains.active()) block(canvas, "Stop & exit", 483, TOOLS, 447, 49, false, true);
+            block(canvas, "New chain", LEFT, TOOLS, chains.active() ? 447 : 900, 48.5f, false, true);
+            if (chains.active()) block(canvas, "Stop & exit", 483, TOOLS, 447, 48.5f, false, true);
         }
         if (view != PICK) {
             drawTransport(canvas, chains);
@@ -111,7 +112,7 @@ final class ChainSurface {
         for (int i = 0; i < TRANSPORT.length; ++i) {
             int stride = actionStride(5), x = LEFT + stride * i, w = stride - 6;
             float strength = selected[i] ? .88f : enabled[i] ? .42f : .16f;
-            panel.fill(canvas, x, BAR, w, 55, blend(PANEL, INK[i], strength));
+            panel.fill(canvas, x, BAR, w, 55.5f, blend(PANEL, INK[i], strength));
             panel.centered(canvas, TRANSPORT[i], x, BAR + 41, w, 31, selected[i] ? BACK : enabled[i] ? TEXT : INK[i]);
         }
         panel.paint.setTypeface(previous);
@@ -140,10 +141,10 @@ final class ChainSurface {
                 !"Save".equals(labels[i]) || !chains.steps().isEmpty());
     }
 
-    private void block(Canvas canvas, String label, int x, int y, int width, int height, boolean selected, boolean enabled) {
+    private void block(Canvas canvas, String label, int x, float y, int width, float height, boolean selected, boolean enabled) {
         panel.fill(canvas, x, y, width, height, selected ? ACTIVE_PANEL : PANEL);
         if (selected) panel.box(canvas, x, y, width, height, HIT, 1);
-        panel.centered(canvas, caps(label), x, y + height / 2 + 5, width, 16, enabled ? TEXT : DIM);
+        panel.navigationLabel(canvas, caps(label), x, y, width, height, enabled ? TEXT : DIM);
     }
 
     private int rowCount() {
@@ -198,7 +199,7 @@ final class ChainSurface {
         }
         if (Math.abs(x - downX) > 15 || Math.abs(y - downY) > 15 || x < LEFT || x >= RIGHT) return true;
         if (panel.wideBack(x, y)) back();
-        else if (y >= TOOLS && y < TOOLS + 49 && view != PICK) {
+        else if (y >= TOOLS && y < TOOLS + 48.5f && view != PICK) {
             if (view == LIST) {
                 if (c.active() && x >= 483) { c.stop(); owner.closeChains(); }
                 else if (!c.active() || x < 477) { c.newChain(); setView(EDIT); }
@@ -206,7 +207,7 @@ final class ChainSurface {
             else if (x >= 477 && x < 624) { owner.refreshSceneList(); setView(PICK); }
             else if (x >= 630 && x < 777) { c.addScene(null); move(c.steps().size() - 1); }
             else if (x >= 783) openList();
-        } else if (view != PICK && y >= BAR && y < BAR + 55) {
+        } else if (view != PICK && y >= BAR && y < BAR + 55.5f) {
             switch (actionAt(x, TRANSPORT.length)) {
                 case 0: c.play(); break;
                 case 1: c.pause(); break;

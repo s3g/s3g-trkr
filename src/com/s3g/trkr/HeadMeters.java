@@ -16,13 +16,11 @@ final class HeadMeters {
     private static final int VOICES = WAVE + WAVE_POINTS / 2, VOICE_WORDS = 1 + FRAGMENTS;
     private static final int HEAD_WORDS = VOICES + 3 * VOICE_WORDS;
     static final int WORDS = Pattern.GROUPS * HEAD_WORDS;
-    static final int GRID = 4;
     private static final int MIX = 1;
     private static final String[] MODES = {"LANES", "MIX"};
     private static final String[] HEADS = {"A", "B", "X", "Y"};
     private static final String[] CHANNELS = {"L", "R"};
     private static final int LEFT = 24, TOP = 82, WIDTH = 450, HEIGHT = 213, GAP = 12;
-    private static final int NAV_Y = PanelView.WIDE_HEAD_TOP, NAV_W = 94, NAV_H = PanelView.WIDE_HEAD_HEIGHT;
     private final PanelView panel;
     private final Path trace = new Path();
     private int mode;
@@ -30,16 +28,13 @@ final class HeadMeters {
 
     HeadMeters(PanelView panel) { this.panel = panel; }
 
-    private static int navX(int index) { return 235 + index * (NAV_W + 6); }
-
     boolean showingMix() { return mode == MIX; }
 
     void resetMix() { if (mix != null) mix.reset(); }
 
     void draw(Canvas c, Pattern pattern, int selected, long[] frames, TrkrAudio audio) {
-        panel.drawPanelHeader(c, "METERS");
-        for (int i = 0; i < MODES.length; ++i)
-            panel.deckTab(c, MODES[i], navX(i), NAV_W, NAV_Y + 29, NAV_Y + NAV_H, mode == i);
+        panel.wideHeader(c, "METERS", null, null);
+        panel.surfaceTabs(c, MODES, mode);
         if (showingMix()) {
             if (mix == null) mix = new MixMeters(panel);
             mix.draw(c, this, audio.readMixMeters());
@@ -49,11 +44,8 @@ final class HeadMeters {
     }
 
     int tap(float x, float y) {
-        if (y >= NAV_Y && y < NAV_Y + NAV_H) {
-            if (panel.isPanelBack(x, y)) return GRID;
-            for (int i = 0; i < MODES.length; ++i)
-                if (x >= navX(i) && x < navX(i) + NAV_W) mode = i;
-        }
+        int tab = PanelView.surfaceTabAt(x, y, MODES.length);
+        if (tab >= 0) mode = tab;
         if (showingMix()) return -1;
         for (int g = 0; g < Pattern.GROUPS; ++g) {
             int left = LEFT + (g % 2) * (WIDTH + GAP), top = TOP + (g / 2) * (HEIGHT + GAP);

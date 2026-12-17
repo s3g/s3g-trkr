@@ -8,6 +8,7 @@ import android.media.AudioManager;
 import android.media.AudioTimestamp;
 import android.media.AudioTrack;
 import android.os.Build;
+import android.os.Debug;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
@@ -169,6 +170,13 @@ final class TrkrAudio {
     private final Thread worker;
     private final AudioManager manager;
     private final Handler ui = new Handler(Looper.getMainLooper());
+    private final XrunLog xrunLog = new XrunLog(ui);
+
+    void noteNavigation(int page, int surface, String action) {
+        XrunLog.Navigation last = xrunLog.navigation;
+        if (action != null || page != last.page || surface != last.surface)
+            xrunLog.navigation = new XrunLog.Navigation(page, surface, action == null ? "Page change" : action);
+    }
     private final AudioDeviceCallback devices = new AudioDeviceCallback() {
         @Override public void onAudioDevicesAdded(AudioDeviceInfo[] changed) { refreshAudiohub(); }
         @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] changed) {
@@ -979,6 +987,7 @@ final class TrkrAudio {
                 if (bank != null) bank.close();
             }
             freeBankMix(bankMix);
+            xrunLog.finish();
         }
     }
 
@@ -1100,6 +1109,8 @@ final class TrkrAudio {
         int appliedOutputDb = Integer.MIN_VALUE, appliedMasterDb = Integer.MIN_VALUE, appliedHighPass = -1;
         AudioTiming profile = new AudioTiming(rate, BLOCK);
         timing = null;
+        XrunLog.Window xrunWindow = new XrunLog.Window();
+        int lastObservedUnderruns = 0;
         int lastTunedUnderruns = 0;
         long playbackEpoch = 0, previousHead = 0;
         AudioTimestamp stamp = new AudioTimestamp();
@@ -1158,15 +1169,19 @@ final class TrkrAudio {
             int meterMode = generation & METER_MODE_MASK;
             boolean captureMeters = meterMode == HEAD_METERS;
             boolean captureMix = meterMode == MIX_METERS;
+            XrunLog.Navigation navigation = xrunLog.navigation;
+            long renderCpuStart = Debug.threadCpuTimeNanos();
             long then = System.nanoTime();
             ResampleTake take = resample.get();
             TrkrTake recording = TrkrTake.active;
             SceneDuck duck = sceneDuck;
-            int rackCount = 0, metered = -1;
+            int rackCount = 0, metered = -1, playingMask = 0;
+            boolean sampleBanks = (blocks & 15) == 0;
             for (int i = 0; i < BANK_COUNT; ++i) {
                 Bank bank = blockBanks[i];
                 if (bank == null) continue;
                 boolean bankPlaying = playingBanks && (arrangement >= 0 ? arrangement == i : bank.controls.running);
+                if (bankPlaying) playingMask |= 1 << i;
                 boolean rewind = bank.rewind.getAndSet(false);
                 if (rewind) midi.silenceBank(i);
                 int pads = bank.pads.getAndSet(0), preview = bank.preview.getAndSet(0), queue = bank.songQueue.getAndSet(0);
@@ -1182,8 +1197,12 @@ final class TrkrAudio {
                     rackEvents[rackCount] = bank.events;
                     if (captureMeters && focus == i) metered = rackCount;
                     ++rackCount;
-                } else render(bank.handle, pcm, bankPlaying, pads, rewind, preview, queue, bank.history[slot],
+                } else {
+                    long start = sampleBanks ? System.nanoTime() : 0;
+                    render(bank.handle, pcm, bankPlaying, pads, rewind, preview, queue, bank.history[slot],
                         bank.events, captureMeters && focus == i ? meterHistory[slot] : null, bankMix, rackMicrotime);
+                    if (sampleBanks) xrunWindow.sampledBankMax[i] = Math.max(xrunWindow.sampledBankMax[i], System.nanoTime() - start);
+                }
             }
             if (duck.global()) renderGlobal(bankMix, rackHandles, rackCommands, rackCount, rackDisplays, rackEvents,
                     metered >= 0 ? meterHistory[slot] : null, metered, duck.words, rackMicrotime);
@@ -1199,6 +1218,25 @@ final class TrkrAudio {
                 bank.history[slot][Pattern.DISPLAY_RMS] = (int) levels;
             }
             long elapsed = System.nanoTime() - then;
+            if (elapsed > xrunWindow.wall) {
+                xrunWindow.cpu = Debug.threadCpuTimeNanos() - renderCpuStart;
+                xrunWindow.wall = elapsed;
+                xrunWindow.when = then;
+                xrunWindow.nav = navigation;
+                xrunWindow.focus = focus;
+                xrunWindow.global = duck.global();
+                xrunWindow.playing = playingMask;
+                xrunWindow.configured = xrunWindow.sounding = xrunWindow.cc = 0;
+                for (int i = 0; i < BANK_COUNT; ++i) {
+                    Bank bank = blockBanks[i];
+                    if (bank == null) continue;
+                    int bit = 1 << i;
+                    xrunWindow.configured |= bit;
+                    if (bank.appliedControls.channel >= 0) xrunWindow.cc |= bit;
+                    if (bank.history[slot][Pattern.DISPLAY_BANK_PEAK] != 0) xrunWindow.sounding |= bit;
+                    xrunWindow.models[i] = bank.history[slot][Pattern.DISPLAY_MODELS];
+                }
+            }
             if (captureMix) mixMeterFeed.capture(generation, blocks, pcm);
             if ((blocks & 31) == 0) timed = track.getTimestamp(stamp);
             long startFrame = primed + (long) blocks * BLOCK;
@@ -1259,6 +1297,13 @@ final class TrkrAudio {
                     return false;
                 underruns = track.getUnderrunCount();
                 AudioDeviceInfo route = routed;
+                if (underruns > lastObservedUnderruns) {
+                    int queued = (int) Math.max(0L, (long) blocks * BLOCK - completed);
+                    xrunLog.record(xrunWindow, underruns, underruns - lastObservedUnderruns, bufferFrames,
+                        queued, route == null ? "unconfirmed" : route.getProductName());
+                }
+                lastObservedUnderruns = underruns;
+                xrunWindow.reset();
                 boolean audiohubStereo = tuneAudiohubStereo && route != null && isAudiohub(route);
                 if (tuneAudiohubStereo && route != null && audiohubStereo != usingAudiohubBuffer) {
                     if (!usingAudiohubBuffer) otherRouteFrames = requested;

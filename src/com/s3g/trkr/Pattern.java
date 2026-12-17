@@ -84,7 +84,7 @@ final class Pattern {
     static final int DISPLAY_AMP = DISPLAY_COLLISION + 1, DISPLAY_AMP_WORDS = 3;
     private static final int DISPLAY_TIMING = DISPLAY_AMP + GROUPS * DISPLAY_AMP_WORDS;
     static final int DISPLAY_BANK_PEAK = DISPLAY_TIMING + DISPLAY_STRIDE + 1;
-    static final int DISPLAY_WORDS = DISPLAY_BANK_PEAK + 1;
+    static final int DISPLAY_MODELS = DISPLAY_BANK_PEAK + 1, DISPLAY_WORDS = DISPLAY_MODELS + 1;
 
     static int displaySheet(int plane) { return plane == MICROTIME ? DISPLAY_TIMING : 1 + DISPLAY_STRIDE * plane; }
     static int displayVisits(int plane) { return plane == MICROTIME ? DISPLAY_TIMING + DISPLAY_STRIDE : DISPLAY_HEADS + plane; }
@@ -98,7 +98,7 @@ final class Pattern {
     private static final int OLD_WORDS = OLD_HEAD_BASE + PLANES * GROUPS * OLD_HEAD_WORDS;
     static final String[] PADS = {"A", "B", "X", "Y"};
     static final String[] MODELS = {"KICK", "SNARE", "HAT", "METAL", "TOM", "CLAP", "SAMPLE", "SLICE", "CUT-UPS", "TEXTURE", "GRAINS", "WEAVE", "NOISE LITE", "WAVESETS", "NOISE FULL", "LOWFORM", "MOTION", "MEMBRANE KICK", "MEDIUM", "SCANNED"};
-    static final String[] ROLES = {"PITCH", "VELOCITY", "PROBABILITY", "FX", "MICROTIME"};
+    static final String[] ROLES = {"PITCH", "VELOCITY", "PROBABILITY", "REPEATS", "MICROTIME"};
     static final String[] OUTPUTS = {"INT", "MIDI", "BOTH"};
     static final String[] MODES = {"NOTE", "SPEED", "DRUM", "SLICE"};
     static final String[] FX = {"—", "REV", "RPT2", "RPT3", "CUT", "B01", "B02", "B03", "B04",

@@ -27,7 +27,8 @@ class PanelView extends View {
     static final int DECK_LEFT = 24, DECK_RIGHT = 600, DECK_WIDTH = DECK_RIGHT - DECK_LEFT;
     static final int CONSOLE_LEFT = 21, CONSOLE_RIGHT = 599, CONSOLE_GAP = 6;
     static final int CONSOLE_FOOT_TOP = 484, CONSOLE_ROW_HEIGHT = 49;
-    private static final int[] TRANSPORT_EDGES = {CONSOLE_LEFT, 165, 309, 454, CONSOLE_RIGHT + CONSOLE_GAP};
+    // ROUT's capture/path slots precede Undo, Redo and Clipboard; its last slot is contextual.
+    private static final float[] COMPACT_FOOT_EDGES = {21.5f, 158.5f, 247, 314.5f, 382, 493.5f};
     private static final int HEADER_Y = 15, HEADER_HEIGHT = 41, HEADER_BACK_WIDTH = 107;
     private static final int DECK_FOOT_TOP = 478, DECK_FOOT_BOTTOM = 535, BUTTON_GAP = 6;
     static final int FOOT_PLAY = 0, FOOT_AUDITION = 1, FOOT_LEFT = 2, FOOT_MIDDLE = 3, FOOT_RIGHT = 4;
@@ -41,6 +42,7 @@ class PanelView extends View {
         VoicePatch.GATE, VoicePatch.CUTOFF, VoicePatch.RESONANCE, VoicePatch.AMOUNT, VoicePatch.PEAK_CUTOFF, VoicePatch.FILTER_CURVE
     };
     final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint.FontMetricsInt buttonMetrics = new Paint.FontMetricsInt();
     private final Path envelopeTrace = new Path();
     private final DashPathEffect envelopeDashes = new DashPathEffect(new float[]{5, 4}, 0);
     float scale, x0, y0;
@@ -49,13 +51,48 @@ class PanelView extends View {
     private Typeface deckMedium;
     static final int NUMBER_INSET = 10;
     private InlineNumber inlineNumber;
+    private float pressStartX, pressStartY, pressX, pressY;
+    private boolean contactDown;
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                if (scale > 0) {
+                    pressStartX = pressX = (event.getX() - x0) / scale;
+                    pressStartY = pressY = (event.getY() - y0) / scale;
+                    contactDown = true;
+                    invalidate();
+                }
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (contactDown) {
+                    pressX = (event.getX() - x0) / scale;
+                    pressY = (event.getY() - y0) / scale;
+                    postInvalidateOnAnimation();
+                }
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+            case MotionEvent.ACTION_POINTER_DOWN:
+                contactDown = false;
+                invalidate();
+                break;
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    private boolean pressing(float x, float y, float w, float h) {
+        return contactDown && pressStartX >= x && pressStartX < x + w && pressStartY >= y && pressStartY < y + h
+                && pressX >= x && pressX < x + w && pressY >= y && pressY < y + h;
+    }
     private final BoxTouch numberTaps = new BoxTouch(this);
     private int numberPointer = -1, numberValue;
 
     interface NumberAt { InlineNumber find(float x, float y); }
 
     static final class InlineNumber {
-        final int x, y, width, min, max, initial;
+        final float y;
+        final int x, width, min, max, initial;
         final IntConsumer apply;
         Object scope;
         long address;
@@ -68,7 +105,7 @@ class PanelView extends View {
             return this;
         }
 
-        InlineNumber(int x, int y, int width, int min, int max, int initial, IntConsumer apply) {
+        InlineNumber(int x, float y, int width, int min, int max, int initial, IntConsumer apply) {
             this.x = x; this.y = y; this.width = width;
             this.min = min; this.max = max; this.initial = initial;
             this.apply = apply;
@@ -134,7 +171,6 @@ class PanelView extends View {
     final int panelColumnWidth(int count) { return panelSpan() / count - (panelWidth == WIDTH ? 6 : 10); }
     final int panelColumnAt(float x, int count) { return (int) ((x - DECK_LEFT) * count / panelSpan()); }
 
-    static int transportEdge(int slot) { return TRANSPORT_EDGES[slot]; }
 
     final void drawPanelHeader(Canvas c, String title) { drawPanelHeader(c, title, "Back"); }
 
@@ -155,18 +191,38 @@ class PanelView extends View {
             && y >= HEADER_Y && y < HEADER_Y + HEADER_HEIGHT;
     }
 
-    // Reserve the same upper-right button even when a companion action is visible.
-    static final int WIDE_LEFT = 30, WIDE_RIGHT = 930, WIDE_BACK = 782;
-    static final int WIDE_HEAD_TOP = 24, WIDE_HEAD_HEIGHT = 49, WIDE_GAP = 6;
+    // Editors use the right slot for Back. A companion keeps its own slot on tabbed surfaces.
+    static final int WIDE_LEFT = 30, WIDE_RIGHT = 930, WIDE_BACK = 780;
+    static final int WIDE_HEAD_HEIGHT = 53, WIDE_GAP = 6;
+    static final float WIDE_HEAD_TOP = 20.5f;
 
     final void wideHeader(Canvas c, String title, String back, String companion) {
         int button = WIDE_BACK;
         int width = WIDE_RIGHT - button;
-        int titleEnd = companion == null ? button : button - width - WIDE_GAP;
-        fittedText(c, title, WIDE_LEFT, 55, 19, titleEnd - WIDE_LEFT - 10, TEXT);
+        int titleEnd = companion != null ? button - width - WIDE_GAP : back != null ? button : WIDE_RIGHT;
+        fittedText(c, title, WIDE_LEFT, 53, 19.5f, titleEnd - WIDE_LEFT - 10, TEXT);
         if (companion != null) deckAction(c, companion, titleEnd, WIDE_HEAD_TOP, width, WIDE_HEAD_HEIGHT, false, TEXT);
-        deckAction(c, back, button, WIDE_HEAD_TOP, width, WIDE_HEAD_HEIGHT, false, TEXT);
-        fill(c, WIDE_LEFT, 78, WIDE_RIGHT - WIDE_LEFT, 1, LINE);
+        if (back != null) deckAction(c, back, button, WIDE_HEAD_TOP, width, WIDE_HEAD_HEIGHT, false, TEXT);
+        fill(c, WIDE_LEFT, 76, WIDE_RIGHT - WIDE_LEFT, 1, LINE);
+    }
+
+    private static final int SURFACE_TAB_X = 235, SURFACE_TAB_W = 116, SURFACE_TAB_Y = Math.round(WIDE_HEAD_TOP);
+
+    private static int surfaceTabX(int index) {
+        return SURFACE_TAB_X + index * (SURFACE_TAB_W + WIDE_GAP);
+    }
+
+    final void surfaceTabs(Canvas c, String[] labels, int selected) {
+        for (int i = 0; i < labels.length; ++i)
+            deckTab(c, labels[i], surfaceTabX(i), SURFACE_TAB_W, SURFACE_TAB_Y + 29,
+                    SURFACE_TAB_Y + WIDE_HEAD_HEIGHT, selected == i);
+    }
+
+    static int surfaceTabAt(float x, float y, int count) {
+        if (y < SURFACE_TAB_Y || y >= SURFACE_TAB_Y + WIDE_HEAD_HEIGHT) return -1;
+        for (int i = 0; i < count; ++i)
+            if (x >= surfaceTabX(i) && x < surfaceTabX(i) + SURFACE_TAB_W) return i;
+        return -1;
     }
 
     final boolean wideBack(float x, float y) {
@@ -188,16 +244,13 @@ class PanelView extends View {
         return -1;
     }
 
-    final int footerTop() { return panelWidth == WIDTH ? CONSOLE_FOOT_TOP : DECK_FOOT_TOP; }
+    final float footerTop() { return panelWidth == WIDTH ? CONSOLE_FOOT_TOP + .5f : DECK_FOOT_TOP; }
     final int footerBottom() { return panelWidth == WIDTH ? CONSOLE_FOOT_TOP + CONSOLE_ROW_HEIGHT : DECK_FOOT_BOTTOM; }
 
     // Keep Play and Audition at the same positions on every compact editor.
     // Three smaller slots on the right accommodate actions such as lock undo, bypass and clear.
-    private int footerX(int slot) {
-        if (panelWidth == WIDTH) {
-            if (slot <= FOOT_LEFT) return transportEdge(slot);
-            return transportEdge(2) + (slot - FOOT_LEFT) * (transportEdge(4) - transportEdge(2)) / 3;
-        }
+    final float footerX(int slot) {
+        if (panelWidth == WIDTH) return COMPACT_FOOT_EDGES[slot];
         return DECK_LEFT + Math.min(slot, FOOT_LEFT) * (panelSpan() / 4)
             + Math.max(0, slot - FOOT_LEFT) * (panelSpan() / 6);
     }
@@ -210,8 +263,8 @@ class PanelView extends View {
     }
 
     final void footerRule(Canvas c) {
-        int left = footerX(0);
-        fill(c, left, footerTop() - 3, footerX(FOOT_RIGHT + 1) - BUTTON_GAP - left, 1, LINE);
+        if (panelWidth == WIDTH) fill(c, CONSOLE_LEFT, CONSOLE_FOOT_TOP - 3, CONSOLE_RIGHT - CONSOLE_LEFT, 1, LINE);
+        else fill(c, DECK_LEFT, footerTop() - 3, panelSpan() - BUTTON_GAP, 1, LINE);
     }
 
     final void footer(Canvas c, int slot, String label, boolean primary) {
@@ -219,16 +272,16 @@ class PanelView extends View {
     }
 
     final void footer(Canvas c, int slot, String label, boolean primary, int ink) {
-        int x = footerX(slot), width = footerX(slot + 1) - x - BUTTON_GAP;
+        float x = footerX(slot), width = footerX(slot + 1) - x - BUTTON_GAP;
         deckAction(c, label, x, footerTop(), width, footerBottom() - footerTop(), primary, ink);
     }
 
     static String playbackLabel(boolean playing) { return playing ? "Ⅱ Pause" : "▶ Play"; }
 
-    final void consoleButton(Canvas c, String label, int x, int y, int width, int height, boolean active, int ink) {
+    final void consoleButton(Canvas c, String label, float x, float y, float width, float height, boolean active, int ink) {
         label = caps(label);
-        fill(c, x, y, width, height, active ? ACTIVE_PANEL : PANEL);
-        buttonLabel(c, label, x, y + (height + 11) * .5f, width, ink);
+        fill(c, x, y, width, height, active || pressing(x, y, width, height) ? ACTIVE_PANEL : PANEL);
+        navigationLabel(c, label, x, y, width, height, ink);
     }
 
     final void buttonLabel(Canvas c, String label, int x, float baseline, int width, int ink) {
@@ -240,7 +293,7 @@ class PanelView extends View {
         paint.setTypeface(regular);
     }
 
-    final void navigationLabel(Canvas c, String label, int x, int y, int width, int height, int ink) {
+    final void navigationLabel(Canvas c, String label, float x, float y, float width, float height, int ink) {
         // ROUT and NOUT use single-line Android buttons with 10–14 sp type and 4 dp side padding.
         DisplayMetrics metrics = getResources().getDisplayMetrics();
         float contentWidth = width * scale - 2 * DeckStyle.dp(getContext(), 4);
@@ -252,39 +305,40 @@ class PanelView extends View {
             paint.setTextSize(pixels);
             if (paint.measureText(label) <= contentWidth && paint.descent() - paint.ascent() <= contentHeight) break;
         }
+        if (paint.measureText(label) > contentWidth) {
+            String ellipsis = "…";
+            int end = paint.breakText(label, true, Math.max(0, contentWidth - paint.measureText(ellipsis)), null);
+            label = label.substring(0, end) + ellipsis;
+        }
         // Measure and draw at display resolution so glyph advances round like the native buttons.
         c.save();
         c.translate(x, y);
         c.scale(1f / scale, 1f / scale);
-        float baseline = (height * scale - paint.ascent() - paint.descent()) * .5f;
+        // TextView centers a single line with integer font metrics and truncates the spare pixel.
+        paint.getFontMetricsInt(buttonMetrics);
+        int lineHeight = buttonMetrics.descent - buttonMetrics.ascent;
+        int baseline = (Math.round(height * scale) - lineHeight) / 2 - buttonMetrics.ascent;
         centered(c, label, 0, baseline, width * scale, paint.getTextSize(), ink);
         c.restore();
         paint.setTypeface(previous);
     }
 
-    final void deckAction(Canvas c, String label, int x, int y, int width, int height, boolean primary, int ink) {
+    final void deckAction(Canvas c, String label, float x, float y, float width, float height, boolean primary, int ink) {
         if (panelWidth == WIDTH) {
             consoleButton(c, label, x, y, width, height, primary, ink);
             return;
         }
         label = caps(label);
-        fill(c, x, y, width, height, primary ? HIT : PANEL);
-        if (!primary) box(c, x + .5f, y + .5f, width - 1, height - 1, LINE, 1);
+        boolean down = pressing(x, y, width, height);
+        fill(c, x, y, width, height, primary ? HIT : down ? ACTIVE_PANEL : PANEL);
+        if (down) box(c, x + .5f, y + .5f, width - 1, height - 1, HIT, 1);
         if (label.isEmpty()) return;
-        Typeface regular = paint.getTypeface();
-        paint.setTypeface(deckMedium);
-        paint.setTextSize(16);
-        float size = Math.min(16, 16 * (width - 14) / paint.measureText(label));
-        centered(c, label, x, y + height * .5f + 5, width, size, primary ? BACK : ink);
-        paint.setTypeface(regular);
+        navigationLabel(c, label, x, y, width, height, primary ? BACK : ink);
     }
 
-    // Flat actions on the plot pages keep the full touch row below the graph.
-    final void ruledAction(Canvas c, String label, int x, int y, int width, int height, boolean active) {
-        int inset = 9, ruleY = y + height - 5;
-        buttonLabel(c, caps(label), x, y + height * .5f + 4, width, active ? HIT : TEXT);
-        fill(c, x + inset, ruleY, width - 2 * inset, 1, LINE);
-        if (active) fill(c, x + inset, ruleY - 1, 24, 2, HIT);
+    final void toggleFace(Canvas c, String label, float x, float y, float width, float height, boolean on, int accent) {
+        fill(c, x, y, width, height, on || pressing(x, y, width, height) ? ACTIVE_PANEL : BACK);
+        navigationLabel(c, caps(label) + (on ? " ON" : " OFF"), x, y, width, height, on ? accent : DIM);
     }
 
     final void deckField(Canvas c, String label, String value, int x, int y, int width, int height, int ink) {
@@ -297,13 +351,13 @@ class PanelView extends View {
         fittedText(c, value, x + 8, y + height - 12, 19, width - 16, ink);
     }
 
-    final void controlSurface(Canvas c, int x, int y, int width, int height, boolean focused, boolean adjusting) {
+    final void controlSurface(Canvas c, int x, float y, int width, int height, boolean focused, boolean adjusting) {
         fill(c, x, y, width, height, focused ? ACTIVE_PANEL : PANEL);
         box(c, x + .5f, y + .5f, width - 1, height - 1, focused ? HIT : LINE, 1);
         if (focused && adjusting) fill(c, x, y, 3, height, HIT);
     }
 
-    final void inlineField(Canvas c, String label, int x, int y, int width, int height,
+    final void inlineField(Canvas c, String label, int x, float y, int width, int height,
                            int min, int max, int value, IntFunction<String> display) {
         boolean adjusting = inlineNumber != null && inlineNumber.x == x && inlineNumber.y == y;
         if (adjusting) value = numberValue;
@@ -382,7 +436,7 @@ class PanelView extends View {
         return true;
     }
 
-    final void fittedText(Canvas c, String label, int x, int y, int size, int available, int ink) {
+    final void fittedText(Canvas c, String label, int x, float y, float size, int available, int ink) {
         paint.setTextSize(size);
         float width = paint.measureText(label);
         if (width <= available) {
@@ -408,7 +462,8 @@ class PanelView extends View {
         float size = Math.min(17, 17 * (width - 10) / paint.measureText(label));
         centered(c, label, x, baseline, width, size, labelInk);
         paint.setTypeface(regular);
-        if (selected) fill(c, x + 12, bottom - 3, width - 24, 3, underlineInk);
+        int rule = selected ? 3 : 1;
+        fill(c, x + 12, bottom - rule, width - 24, rule, selected ? underlineInk : LINE);
     }
 
     final void slider(Canvas c, float x, float y, float width, float position, float origin, int accent) {

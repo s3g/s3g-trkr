@@ -30,14 +30,14 @@
         <h2 id="four-planes">Grid sheets</h2>
         <figure class="diagram">
           <a class="figure-link" href="assets/diagrams/head-planes.svg">
-            <img src="assets/diagrams/head-planes.svg" width="800" height="302" alt="Rhythm, Velocity, Probability, Microtime and FX feed the same Head A strike." loading="lazy" decoding="async">
+            <img src="assets/diagrams/head-planes.svg" width="800" height="302" alt="Rhythm, Velocity, Probability, Microtime and REPEATS feed the same Head A strike." loading="lazy" decoding="async">
           </a>
           <figcaption>One strike can read four different cell addresses at the same moment.</figcaption>
         </figure>
 
         <p>Each plane uses the pattern's grid size. Use <strong>TABLE → SIZE</strong> to choose 8 × 8, 10 × 10, 12 × 12,
         14 × 14, or 16 × 16. Heads that share a letter form a group across the grid sheets. The Rhythm head triggers that
-        group using the values at its Velocity, Probability, Microtime, and FX heads. A pinned trigger
+        group using the values at its Velocity, Probability, Microtime, and REPEATS heads. A pinned trigger
         head repeats once per beat at 1× when its cell is a hit. A pinned modifier
         holds its value while other heads move.</p>
         <div class="table-scroll"><table>
@@ -65,7 +65,7 @@
         <td>Offsets each hit by up to 20 ms. Its path can run at its own rate.</td>
         </tr>
         <tr>
-        <td>FX</td>
+        <td>REPEATS</td>
         <td>Blank, sample reverse, two or three strikes, choke, or an editable Burst</td>
         </tr>
         </tbody>
@@ -86,7 +86,7 @@
         <li><strong>Start</strong> plays or pauses. <strong>Select</strong> cycles planes, or hold <strong>Select</strong> and
           press <strong>A/B/X/Y</strong> to choose a plane directly. <strong>ABXY</strong> alone selects the head
           group. Use <strong>AUDITION</strong> to play a hit using that head's current values.</li>
-        <li>On Pitch, Velocity, Probability, and FX, the <strong>D-pad</strong> selects a grid cell
+        <li>On Pitch, Velocity, Probability, and REPEATS, the <strong>D-pad</strong> selects a grid cell
           and the <strong>left stick</strong> edits its value. Hold a direction to repeat.
           Press the left stick to toggle the selected cell between a hit and a rest.
           Left and right adjust by one. Up and down adjust by five. In DRUM mode,
@@ -125,12 +125,12 @@
             <img src="images/reference/path-fill.webp" width="1240" height="1080" alt="The lower Fill page with Euclid selected, four lane cards, hit amount, Apply and Variation." loading="lazy" decoding="async">
           </a>
         </figure>
-        <p>Open <strong>TABLE</strong> for individual values, hit and rest edits, pitch scale, slice selection, and Cell FX. Use <strong>PROTECT CELL</strong> to keep a cell’s values when filling a path. Use <strong>FILL</strong> to generate values along a path. Choose a recipe, then draw on the upper Grid. Lifting your finger saves the drawing and the fill as one edit.</p>
+        <p>Open <strong>TABLE</strong> for individual values, hit and rest edits, pitch scale, slice selection, and Cell actions. Use <strong>PROTECT CELL</strong> to keep a cell’s values when filling a path. Use <strong>FILL</strong> to generate values along a path. Choose a recipe, then draw on the upper Grid. Lifting your finger saves the drawing and the fill as one edit.</p>
         <ul>
           <li><strong>Rhythm:</strong> Euclid distributes hits evenly, Cluster places adjacent hits, and Offbeats favors alternate positions. Hits is a percentage of the unique cells in the path.</li>
           <li><strong>Pitch:</strong> Contour climbs and falls through the scale, Height uses the drawn row, and Walk picks scale degrees inside the range. Set the root and scale on the same page.</li>
           <li><strong>Slice:</strong> Walk follows slice order, Alternate switches between halves of the selected range, and Shuffle chooses from the range.</li>
-          <li><strong>Velocity, Probability, Speed and MIDI values:</strong> Accent, Ramp and Triangle set a value pattern along the path. <strong>FX</strong> offers Repeats, Reverse and Burst.</li>
+          <li><strong>Velocity, Probability, Speed and MIDI values:</strong> Accent, Ramp and Triangle set a value pattern along the path. <strong>REPEATS</strong> offers Repeats, Reverse and Burst.</li>
         </ul>
         <p><strong>APPLY</strong> fills the current path. <strong>VARIATION</strong> changes the placement or values while keeping the path. Fills write each cell once and skip locked values. Shared values on another lane’s path are protected. <strong>OFF</strong> disarms draw-to-fill.</p>
         <p><strong>EUCLID BLANKS</strong> sets how many editable cells to leave empty in a pitch, slice, speed or MIDI value path. For example, choose <strong>Slice → Walk</strong>, set <strong>EUCLID BLANKS</strong> to 3 and tap <strong>APPLY</strong> on an eight-cell path. Five cells trigger slices and three evenly spaced cells show <strong>---</strong>. The cursor visits all eight. A blank affects only that lane, so another lane can still play at a crossing. Choose a slice in TABLE to play a blank cell again, or set blanks to 0 and apply to refill the path. In the Velocity and Probability sheets, the same control distributes zero values.</p>
@@ -176,7 +176,7 @@
         <h2 id="trig-locks">Trig locks</h2>
         <p>Select a cell and tap <strong>TRIG LOCKS</strong> on <strong>TABLE</strong>, or tap
         <strong>LOCKS</strong> on the upper screen. The grid stays visible, and <strong>SOUND → EDIT</strong> below it shows the head
-        and cell in its header. <strong>BACK</strong> restores the originating page, plane, head,
+        and cell in its <strong>CELL LOCKS</strong> header. Use the Amp, Filter, engine and Glitch tabs to edit that hit. Lane level, pan and effect sends belong to the mixer and apply across hits. <strong>BACK</strong> restores the originating page, plane, head,
         and cell. The lock applies to the selected head when it
         triggers at that cell. Amp and filter envelopes, tuning, HIT controls, and
         all FM FULL, RESON FULL, WT FULL, and NOISE FULL pages support locks. A Burst keeps the lock values it started with.
@@ -209,22 +209,22 @@
         frequency at both ends. Set <strong>PEAK CUTOFF</strong> to <strong>OFF</strong> if you want
         <strong>ENV AMOUNT</strong> to control the filter envelope depth. The ↗ marks a
         lock with <strong>CELL GLIDE</strong> enabled.</p>
-        <h2 id="cell-fx-burst-and-glitch">Cell FX, Burst, and Glitch</h2>
-        <p>See the <a href="cell-effects.html">Cell FX reference</a> for the Burst editor controls, value ranges and Glitch modes.</p>
-        <p>On the FX plane, <strong>TABLE</strong> groups <strong>CELL FX</strong>, <strong>BURST</strong>, and <strong>GLITCH</strong>.
-        Choose <strong>CELL FX → GLITCH</strong> to assign <strong>GLT</strong> to the selected cell. Each
-        successful hit on that FX cell captures the first few milliseconds of
+        <h2 id="cell-fx-burst-and-glitch">Cell actions, Burst, and Glitch</h2>
+        <p>See the <a href="cell-effects.html">Cell actions reference</a> for the Burst editor controls, value ranges and Glitch modes.</p>
+        <p>On the REPEATS plane, <strong>TABLE</strong> groups <strong>CELL ACTION</strong>, <strong>BURST</strong>, and <strong>GLITCH</strong>.
+        Choose <strong>CELL ACTION → GLITCH</strong> to assign <strong>GLT</strong> to the selected cell. Each
+        successful hit on that REPEATS cell captures the first few milliseconds of
         the head's sound, then repeats the capture as audio. Tap <strong>GLITCH</strong> beside
         <strong>BURST</strong> to open the head's amount, capture length, repeats, and mode in
         one window. Divide shortens the fragment on each pass.
-        Glitch starts only when that head's FX path is on <strong>GLT</strong> at the hit.
+        Glitch starts only when that head's REPEATS path is on <strong>GLT</strong> at the hit.
         The next hit without GLT plays dry. A GLT cell uses full Amount when
         the base is zero. An Amount lock overrides that setting, and a zero
         lock bypasses the effect for the selected pitch-plane cell. The kit
         saves the head's Glitch settings. Use <strong>GLITCH LOCKS</strong> in <strong>LOCKS</strong> to set
         per-hit overrides.</p>
-        <p>Select a cell and tap <strong>TABLE → BURST</strong> on the FX plane to open its Burst editor.
-        A steady hold on the upper FX grid opens the editor from HEAD or the FX choices
+        <p>Select a cell and tap <strong>TABLE → BURST</strong> on the REPEATS plane to open its Burst editor.
+        A steady hold on the upper REPEATS grid opens the editor from HEAD or the REPEATS choices
         from TABLE. Select a slot from B01 to B08 inside the Burst editor.
         The first four begin as double, flam, triple and roll. Edit up to eight
         events with the step ruler and the <strong>When</strong>, <strong>Pitch offset</strong> and <strong>Velocity</strong>
@@ -235,7 +235,7 @@
         <h2 id="timing">Timing</h2>
         <figure class="screen">
           <a class="figure-link" href="images/reference/console-tempo.webp">
-            <img src="images/reference/console-tempo.webp" width="1920" height="1080" alt="The Tempo panel with the FX sheet selected and four independent lane rates and quantization controls." loading="lazy" decoding="async">
+            <img src="images/reference/console-tempo.webp" width="1920" height="1080" alt="The Tempo panel with the REPEATS sheet selected and four independent lane rates and quantization controls." loading="lazy" decoding="async">
           </a>
           <figcaption>The upper Tempo panel for Bank A.</figcaption>
         </figure>
@@ -246,7 +246,7 @@
             <img src="images/reference/microtime.webp" width="1920" height="1080" alt="Microtime grid with colored paths and one timing offset at each crossing." loading="lazy" decoding="async">
           </a>
         </figure>
-        <p>Choose <strong>MICROTIME</strong>, between <strong>PROBABILITY</strong> and <strong>FX</strong>, and select a lane. Draw a path as you would on any other sheet. Every rhythm hit reads the current cell of that lane’s Microtime cycle. Use the Microtime tab in <strong>TEMPO</strong> to set its rate and quantization independently of Rhythm.</p>
+        <p>Choose <strong>MICROTIME</strong>, between <strong>PROBABILITY</strong> and <strong>REPEATS</strong>, and select a lane. Draw a path as you would on any other sheet. Every rhythm hit reads the current cell of that lane’s Microtime cycle. Use the Microtime tab in <strong>TEMPO</strong> to set its rate and quantization independently of Rhythm.</p>
         <p>Each cell shows one offset in milliseconds. Path colors show which lanes cross it. If you fill B after A, every path through a shared cell uses B’s new value. Zero places the hit on time. In older patterns, <strong>MIX</strong> marks a cell with differing offsets. Fill or edit the cell to give it a shared value.</p>
         <p>Hold a cell or use <strong>TABLE → OFFSET</strong> to set its shift from −20 ms to +20 ms. Negative values move hits earlier. <strong>TABLE → RESET CELL</strong> sets the selected timing cell to 0 ms. <strong>TABLE → CLEAR PATH</strong> removes the timing cycle. A lane without a Microtime path uses the offsets on its rhythm cells. <strong>TABLE → REGION</strong> copies or clears timing cells.</p>
         <p><strong>FILL</strong> writes offsets along the Microtime path, or along the rhythm path if the lane has no Microtime path. <strong>SWING</strong> delays alternate cells. <strong>PUSH / PULL</strong> ramps between early and late timing. <strong>SCATTER</strong> spreads offsets around zero. Set the maximum shift with <strong>AMOUNT</strong>. <strong>VARIATION</strong> rotates Swing, reverses the ramp or generates another Scatter pattern. Fill skips protected cells. Cells outside the selected path keep their timing.</p>
@@ -258,7 +258,7 @@
           </a>
         </figure>
         <p>Open <strong>WARPS</strong>, select a pass and draw across the graph. Tap anywhere inside the graph to place timing, or sweep in either direction to draw. A pass captures 32 intervals per cycle. Short strokes reshape just the touched area and push neighboring points when necessary to keep hits in order. Above the diagonal, events land later. Below it, they land earlier. The beginning and end of the cycle stay fixed.</p>
-        <p>With the transport playing, tap <strong>AUDITION DRAFT</strong> to hear each stroke on release. Tap it again or leave Warps to return to the assigned timing. <strong>PARAMETERS</strong> shows the combined curve and lets you fine-tune the 25%, 50% and 75% points while preserving the bends between them, repeat the pass over a range, or change its mix. <strong>DRAW</strong> returns to the selected pass.</p>
+        <p>With the transport playing, tap <strong>AUDITION DRAFT</strong> to hear each stroke on release. Tap it again or leave Warps to return to the assigned timing. The fixed <strong>DRAW</strong> and <strong>PARAMETERS</strong> tabs show the current view with an underline. <strong>PARAMETERS</strong> shows the combined curve and lets you fine-tune the 25%, 50% and 75% points while preserving the bends between them, repeat the pass over a range, or change its mix. <strong>DRAW</strong> returns to the selected pass.</p>
         <figure class="screen">
           <a class="figure-link" href="images/reference/warp-parameters.webp">
             <img src="images/reference/warp-parameters.webp" width="1920" height="1080" alt="Warp Parameters with pass 2 selected, a bracket above the combined timing curve, and sliders for the three quarter-cycle points." loading="lazy" decoding="async">
@@ -285,7 +285,7 @@
       </main>
       <nav class="toc" aria-label="On this page">
         <h2>On this page</h2>
-        <ul><li><a href="#four-planes">Grid sheets</a></li><li><a href="#draw-and-play-paths">Draw and play paths</a></li><li><a href="#geometry">Geometry</a></li><li><a href="#hit-mask-and-fills">Table and fills</a></li><li><a href="#table-tools">Table regions</a></li><li><a href="#collision-voices">Collision voices</a></li><li><a href="#trig-locks">Trig locks</a></li><li><a href="#cell-fx-burst-and-glitch">Cell FX, Burst, and Glitch</a></li><li><a href="#timing">Timing</a><ul><li><a class="toc-sub" href="#microtime">Microtime</a></li><li><a class="toc-sub" href="#timing-warps">Timing warps</a></li></ul></li></ul>
+        <ul><li><a href="#four-planes">Grid sheets</a></li><li><a href="#draw-and-play-paths">Draw and play paths</a></li><li><a href="#geometry">Geometry</a></li><li><a href="#hit-mask-and-fills">Table and fills</a></li><li><a href="#table-tools">Table regions</a></li><li><a href="#collision-voices">Collision voices</a></li><li><a href="#trig-locks">Trig locks</a></li><li><a href="#cell-fx-burst-and-glitch">Cell actions, Burst, and Glitch</a></li><li><a href="#timing">Timing</a><ul><li><a class="toc-sub" href="#microtime">Microtime</a></li><li><a class="toc-sub" href="#timing-warps">Timing warps</a></li></ul></li></ul>
       </nav>
     </div>
     <dialog class="lightbox" aria-label="Enlarged manual figure">

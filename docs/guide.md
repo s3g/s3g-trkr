@@ -13,7 +13,7 @@ button below that card to pause or resume its path. The footer holds
 
 Each plane uses the pattern's grid size. Use **TABLE → SIZE** to choose 8 × 8, 10 × 10, 12 × 12,
 14 × 14, or 16 × 16. Heads that share a letter form a group across the grid sheets. The Rhythm head triggers that
-group using the values at its Velocity, Probability, Microtime, and FX heads. A pinned trigger
+group using the values at its Velocity, Probability, Microtime, and REPEATS heads. A pinned trigger
 head repeats once per beat at 1× when its cell is a hit. A pinned modifier
 holds its value while other heads move.
 
@@ -23,7 +23,7 @@ holds its value while other heads move.
 | Velocity | Strike strength 0–127. Zero makes a rest. |
 | Probability | 0–100% per sequenced hit |
 | Microtime | Early or late timing offsets up to 20 ms |
-| FX | Blank, sample reverse, two or three strikes, choke, or an editable Burst |
+| REPEATS | Blank, sample reverse, two or three strikes, choke, or an editable Burst |
 
 The recorded path fills its cells with the Thor Rainbow button colors:
 A red, B yellow, X blue, and Y green. Shared path cells
@@ -37,7 +37,7 @@ Open **BPM** on the bank mode page for the four lane Rate controls.
 
 ## Table and fills
 
-**TABLE** edits values, hits and rests, scale, slice selection, and Cell FX.
+**TABLE** edits values, hits and rests, scale, slice selection, and Cell actions.
 To generate a sequence while drawing, open **FILL**, choose a recipe and
 draw on the upper Grid. **APPLY** fills an existing path. **VARIATION**
 changes the recipe’s result while keeping the path. Locked cells and
@@ -48,7 +48,7 @@ other lanes’ shared values are protected. **OFF** disarms the fill.
 - **Start** plays or pauses. **Select** cycles planes, or hold **Select** and
   press **A/B/X/Y** to choose a plane directly. **ABXY** alone selects the head
   group. Use **AUDITION** to play a hit using that head's current values.
-- On Pitch, Velocity, Probability, and FX, the **D-pad** selects a grid cell
+- On Pitch, Velocity, Probability, and REPEATS, the **D-pad** selects a grid cell
   and the **left stick** edits its value. Hold a direction to repeat.
   Press the left stick to toggle the selected cell between a hit and a rest.
   Left and right adjust by one. Up and down adjust by five. In DRUM mode,
@@ -127,7 +127,7 @@ in 14-bit mode.
 
 Use **SCENES → SAVE AS** to store the current bank setup. Recall it from
 **LOAD SCENE** and press **START**. Scenes reference WAVs at their existing
-locations. The **FILES** page still exports the selected bank’s project.
+locations. **SETUP → FILES** exports the selected bank’s project.
 
 ## Collision voices
 
@@ -176,7 +176,7 @@ same readers.
 With **SLICE** mode selected in **ENGINE**, hold a cell on the first plane,
 or choose **TABLE → SET SLICE**, and assign a region. Pitch mode keeps
 the original slice rate. Speed mode applies the cell's speed ratio.
-Assignments are per head and stay stored under rests. FX, chance, and
+Assignments are per head and stay stored under rests. REPEATS, chance, and
 velocity still follow their heads. An assignment outside a replacement
 WAV's map stays stored and plays again when the region becomes available.
 MIDI uses note 48 for S01, advancing one note per region and wrapping after
@@ -449,7 +449,7 @@ backups retain the original WAV.
 
 ### Head and final mix meters
 
-Open **METERS → LANES** to see all four lanes. Each quadrant pairs its waveform scope with a stereo vectorscope and left/right RMS and peak levels after pan and ducking. A vertical stereo trace means the channels match. A wider trace means they differ. Tap a quadrant to select its lane. **Back** returns to the grid.
+Open **METERS → LANES** to see all four lanes. Each quadrant pairs its waveform scope with a stereo vectorscope and left/right RMS and peak levels after pan and ducking. A vertical stereo trace means the channels match. A wider trace means they differ. Tap a quadrant to select its lane. Tap **GRID** on the lower screen to return to the sheet.
 
 Choose **MIX** on the top display to see the stereo output after shared
 effects, master gain and soft saturation. **FINAL STEREO** pairs a
@@ -530,14 +530,14 @@ that could not finish.
 Open **SETUP → RECORD → CAPTURE** for stereo WAV,
 upper-screen MP4, or a 1080 × 1080 MP4 of both Thor screens and animated
 controls. Approve Android’s screen capture prompt for video. Use
-**STOP TAKE** to finish in either footer. TRKR saves takes in
+**STOP TAKE** under **SETUP → RECORD** or in the Chains footer to finish. TRKR saves takes in
 **s3g TRKR → Recordings** when the shared folder is set. Use
 **CAPTURE → SAVE A TAKE** to export a take kept in the app.
 
 ## Patterns, kits and chains
 
 Open **SCENES** and use touch or the D-pad to switch among **PATTERNS**,
-**KITS**, **CHAINS**, and **FILES**. In **PATTERNS**, **LOAD PATTERN**
+**KITS**, and **CHAINS**. Project import and export are under **SETUP → FILES**. In **PATTERNS**, **LOAD PATTERN**
 recalls a saved pattern into the working grid. **SAVE PATTERN** saves the
 working planes, paths, and timing as a new slot. **UPDATE PATTERN** writes changes to the selected slot,
 including for song rows that use it. **PATTERN TOOLS** opens rename, delete,
@@ -633,12 +633,12 @@ slot IDs. The desktop Tracker `.s3gpack` Phrase/Burst format is separate.
 
 ### TRKR folder
 
-Open **SETUP → FILES → TRKR FOLDER**. Select **Documents** in Android
+Open **SETUP → FILES → APP FOLDER**. Select **Documents** in Android
 Files to create or reuse **s3g TRKR** there, or select an existing
 **s3g TRKR** folder. This one-time choice gives TRKR access after restart.
 
 Organize `.wav`, `.trkr`, `.trkrpack`, and `.xlsx` files and subfolders in
-Android Files. **TRKR FOLDER** opens the same library inside TRKR.
+Android Files. **APP FOLDER** opens the same library inside TRKR.
 **SOUND → LOAD WAV** shows WAVs in the library for the selected head.
 Select a WAV and press **AUDITION** to hear it. Press **LOAD** to assign it
 to the head. Choosing a different file or closing the picker stops playback.
@@ -653,11 +653,11 @@ keeps the working copy available to the current project.
 ### Web sharing over Wi-Fi or USB
 
 For Wi-Fi, connect the Thor and your computer or phone to the same Wi-Fi
-network. In **SETUP → FILES**, use **OPEN SHARING** and
+network. In **SETUP → FILES**, use **WEB TRANSFER** and
 choose **Wi-Fi**. Open the address shown on the Thor in a browser and enter the
 pairing code.
 
-For USB, choose **OPEN SHARING → USB**. On your computer, install Python 3.8 or
+For USB, choose **WEB TRANSFER → USB**. On your computer, install Python 3.8 or
 later and put `adb` on your PATH.
 [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools)
 
@@ -696,13 +696,13 @@ to turn off automatic forwarding on macOS, then
 In **SETUP → FILES**, choose **IMPORT TABLES** or **EXPORT TABLES** to work
 with `Tables.xlsx` through Android's file picker. The paired USB page also has
 **Table spreadsheet** for download. Send a workbook back and choose
-**Import tables** under **OPEN SHARING → Received files**. Edit the workbook in
+**Import tables** under **WEB TRANSFER → Received files**. Edit the workbook in
 Excel or Google Sheets and save or download it as Microsoft Excel (`.xlsx`).
 
 The workbook uses the same cell addresses as the tracker. **Rhythm**
 uses X for a hit and --- for a rest. **Pitch** and **Velocity** use
 integers from 0 to 127, and **Probability** uses integers from 0 to 100.
-**FX** uses the grid's effect labels, including B01–B08 and GLT. The four
+**REPEATS** uses the grid's effect labels, including B01–B08 and GLT. The four
 **Slice** tabs use slice numbers 1–128. **Setup!B1** selects 8, 10, 12, 14,
 or 16 as the grid size.
 
@@ -711,23 +711,23 @@ skipped. Calculated formulas import their saved results. The import
 updates the working pattern's tables and grid size. Paths, kit, timing,
 locks and values outside the active area are preserved.
 
-### Cell FX, Burst, and Glitch
+### Cell actions, Burst, and Glitch
 
-On the FX plane, **TABLE** groups **CELL FX**, **BURST**, and **GLITCH**.
-Choose **CELL FX → GLITCH** to assign **GLT** to the selected cell. Each
-successful hit on that FX cell captures the first few milliseconds of
+On the REPEATS plane, **TABLE** groups **CELL ACTION**, **BURST**, and **GLITCH**.
+Choose **CELL ACTION → GLITCH** to assign **GLT** to the selected cell. Each
+successful hit on that REPEATS cell captures the first few milliseconds of
 the head's sound, then repeats the capture as audio. Tap **GLITCH** beside
 **BURST** to open the head's amount, capture length, repeats, and mode in
 one window. Divide shortens the fragment on each pass.
-Glitch starts only when that head's FX path is on **GLT** at the hit.
+Glitch starts only when that head's REPEATS path is on **GLT** at the hit.
 The next hit without GLT plays dry. A GLT cell uses full Amount when
 the base is zero. An Amount lock overrides that setting, and a zero
 lock bypasses the effect for the selected pitch-plane cell. The kit
 saves the head's Glitch settings. Use **GLITCH LOCKS** in **LOCKS** to set
 per-hit overrides.
 
-Select a cell and tap **TABLE → BURST** on the FX plane to open its Burst editor.
-A steady hold on the upper FX grid opens the editor from HEAD or the FX choices
+Select a cell and tap **TABLE → BURST** on the REPEATS plane to open its Burst editor.
+A steady hold on the upper REPEATS grid opens the editor from HEAD or the REPEATS choices
 from TABLE. Select a slot from B01 to B08 inside the Burst editor.
 The first four begin as double, flam, triple and roll. Edit up to eight
 events with the step ruler and the **When**, **Pitch offset** and **Velocity**

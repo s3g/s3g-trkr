@@ -236,7 +236,8 @@ constexpr int displayCollision = displayFilter + groups * displayFilterWords;
 constexpr int displayAmp = displayCollision + 1, displayAmpWords = 3;
 constexpr int displayTiming = displayAmp + groups * displayAmpWords;
 constexpr int displayBankPeak = displayTiming + displayStride + 1;
-constexpr int displaySize = displayBankPeak + 1, blockFrames = 192, midiCapacity = 64;
+constexpr int displayModels = displayBankPeak + 1;
+constexpr int displaySize = displayModels + 1, blockFrames = 192, midiCapacity = 64;
 
 // Native meter snapshots are read by HeadMeters on the UI thread.
 constexpr int meterPoints = 192, meterWavePoints = 96, meterFragments = 16;
@@ -326,7 +327,7 @@ public:
     using MeterLevels = std::array<MixFx::Stereo, groups>;
     struct RenderBank {
         Engine* engine = nullptr;
-        bool playing = false, rewind = false;
+        bool playing = false, rewind = false, idle = false;
         int pads = 0, preview = 0, queue = 0;
         int64_t* display = nullptr;
         MidiBlock* midi = nullptr;
@@ -661,6 +662,8 @@ private:
     Envelope envelope(const int* data, int start, int curve) const;
     void describe(int64_t* display, bool playing) const;
     void beginRender(RenderBank& bank, bool rackMicrotime, bool global);
+    bool canSleep(const RenderBank& bank) const;
+    void advanceIdle(int frames);
     void renderStrips(RenderBank& bank, int i);
     void mixFrame(RenderBank& bank, int i, int16_t* stereo, float* sum, const PriorityDuck* shared, float target);
     void endRender(RenderBank& bank, int frames, bool summed);

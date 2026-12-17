@@ -2,6 +2,7 @@ package com.s3g.trkr;
 
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.View;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
 import android.widget.Button;
@@ -29,12 +30,15 @@ final class SoundBrowserPanel extends LinearLayout {
         engineButtons = new Button[model.engineCount()];
         setOrientation(VERTICAL);
         setBackgroundColor(BACK);
-        setPadding(dp(18), dp(8), dp(18), dp(8));
+        // ROUT places its editor inside an 8 dp inset on the upper surface.
+        int horizontal = dp(8) + dp(18), vertical = dp(8) * 2;
+        setPadding(horizontal, vertical, horizontal, vertical);
         setClickable(true);
         setFocusableInTouchMode(true);
         setDefaultFocusHighlightEnabled(false);
         addHeader();
         enginePicker = button(this, "", -1, dp(44), 0, owner::toggleBrowserPicker);
+        DeckStyle.choice(enginePicker);
         enginePicker.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         enginePicker.setPaddingRelative(dp(12), 0, dp(12), 0);
 
@@ -102,18 +106,25 @@ final class SoundBrowserPanel extends LinearLayout {
         audition = button(footer, "Audition", 0, -1, 1, () -> owner.auditionBrowser(true));
         autoButton = button(footer, "", 0, -1, 1, owner::toggleBrowserAutoplay);
         load = button(footer, "Load", 0, -1, 1, owner::useBrowserSound);
-        DeckStyle.sceneButton(load, true);
         render();
     }
 
     private void addHeader() {
-        LinearLayout header = horizontal(this, -2);
-        header.setPadding(0, dp(3), 0, dp(3));
+        LinearLayout header = new LinearLayout(owner) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                View back = getChildAt(1);
+                back.getLayoutParams().width = Math.max(dp(64), MeasureSpec.getSize(widthSpec) / 6);
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+        header.setOrientation(HORIZONTAL);
+        header.setBaselineAligned(false);
+        addView(header, new LayoutParams(-1, -2));
         header.setGravity(Gravity.CENTER_VERTICAL);
         String title = "SOUND BROWSER  ·  BANK " + TrkrBanks.letter(owner.banks.selected)
                 + "  /  " + Pattern.PADS[model.head];
-        header.addView(text(title, 17, TEXT), new LayoutParams(0, -1, 4));
-        Button back = button(header, "Back", 0, dp(42), 1, () -> {
+        header.addView(text(title, 17, TEXT), new LayoutParams(0, -2, 1));
+        Button back = button(header, "Back", 0, dp(46), 0, () -> {
             if (model.choosingEngine()) owner.toggleBrowserPicker();
             else owner.closeSoundBrowser();
         });
@@ -134,7 +145,7 @@ final class SoundBrowserPanel extends LinearLayout {
         for (Button control : new Button[]{audition, autoButton, load})
             control.setVisibility(picker ? INVISIBLE : VISIBLE);
         autoButton.setText(model.autoplay ? "Auto on" : "Auto off");
-        DeckStyle.action(autoButton, model.autoplay ? ACTIVE_PANEL : PANEL, model.autoplay ? HIT : TEXT);
+        DeckStyle.toggle(autoButton, model.autoplay, HIT);
         if (categoryEngine != model.engine) {
             categoryEngine = model.engine;
             categoryRow.removeAllViews();
@@ -147,11 +158,11 @@ final class SoundBrowserPanel extends LinearLayout {
             DeckStyle.tab((Button)categoryRow.getChildAt(i), model.type() == i, HIT);
         for (int i = 0; i < engineButtons.length; i++) {
             int id = model.offeredEngine(i);
-            DeckStyle.action(engineButtons[i], id == model.engineFocus() ? ACTIVE_PANEL : BACK,
-                    id == model.engine ? HIT : TEXT);
-            engineButtons[i].setSelected(id == model.engineFocus());
+            DeckStyle.engineOption(engineButtons[i], SoundPresets.ENGINES[id],
+                    id == model.engine, id == model.engineFocus());
         }
         String hint = owner.browserMediaHint(model);
+        help.setVisibility(owner.showHelpers || !picker && !hint.isEmpty() ? VISIBLE : INVISIBLE);
         help.setText(picker ? "D-pad selects  ·  Center loads  ·  Back returns"
                 : hint.isEmpty() ? "X Y A B select lane  ·  Select opens engines" : hint);
         int first = model.scroll(), end = Math.min(first + VISIBLE_ROWS, model.rows());

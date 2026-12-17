@@ -41,7 +41,7 @@ final class TableWorkbook {
 
     private enum Table {
         RHYTHM("Rhythm", 1), PITCH("Pitch", 127), VELOCITY("Velocity", 127), PROBABILITY("Probability", 100),
-        FX("FX", Pattern.FX.length - 1),
+        FX("Repeats", Pattern.FX.length - 1),
         SLICE_A("Slice A", 128), SLICE_B("Slice B", 128), SLICE_X("Slice X", 128), SLICE_Y("Slice Y", 128);
 
         final String name;
@@ -177,7 +177,7 @@ final class TableWorkbook {
         String[] help = {
             "B1 accepts " + GRID_OPTIONS + ". Excel cell addresses match the TRKR grid.",
             "In Rhythm, X plays a hit and --- writes a rest. Pitch and Velocity use 0-127.",
-            "Chance uses 0-100. FX takes ---, REV, RPT2, RPT3, CUT or B01-B08. Slices use 1-128 or --- for a rest.",
+            "Probability uses 0-100. Repeats takes ---, REV, RPT2, RPT3, CUT, B01-B08 or GLT. Slices use 1-128 or --- for a rest.",
             "Blank cells are skipped on import. Enter --- on Rhythm to write a rest.",
             "TRKR keeps paths, kit, timing, locks and table values outside the imported area."
         };
@@ -252,6 +252,9 @@ final class TableWorkbook {
             if (path == null && table == Table.PROBABILITY) {
                 path = sheets.get("chance");
                 if (path != null) label = "Chance";
+            } else if (path == null && table == Table.FX) {
+                path = sheets.get("fx");
+                if (path != null) label = "FX";
             }
             if (path == null) continue;
             String[] values = readCells(parts, path, shared, label, -1);

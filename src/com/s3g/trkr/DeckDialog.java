@@ -59,14 +59,12 @@ final class DeckDialog extends Dialog {
 
         title = DeckStyle.label(c);
         title.setTypeface(DeckStyle.medium(c));
-        title.setTextSize(sceneStyle ? 18 : 19);
-        if (sceneStyle) {
-            title.setTextColor(PanelView.HIT);
-            title.setIncludeFontPadding(false);
-        }
+        title.setTextSize(18);
+        title.setTextColor(PanelView.HIT);
+        title.setIncludeFontPadding(false);
         title.setAllCaps(true);
         if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
-        title.setPadding(0, 0, 0, dp(c, sceneStyle ? 10 : 11));
+        title.setPadding(0, 0, 0, dp(c, 10));
         setTitle(builder.title);
         panel.addView(title, new LinearLayout.LayoutParams(MATCH, WRAP));
         rule(panel);
@@ -78,7 +76,7 @@ final class DeckDialog extends Dialog {
             choices.setChoiceMode(builder.choiceMode);
             if (builder.message != null) choices.addHeaderView(message(c, builder.message), null, false);
             choices.setAdapter(DeckStyle.choices(c, builder.labels,
-                builder.choiceMode != ListView.CHOICE_MODE_NONE, 0, sceneStyle));
+                builder.choiceMode != ListView.CHOICE_MODE_NONE, 0, true));
             final int headers = choices.getHeaderViewsCount();
             if (builder.checked != null) {
                 for (int i = 0; i < builder.labels.length; ++i)
@@ -96,7 +94,7 @@ final class DeckDialog extends Dialog {
                 }
             });
             LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(MATCH, WRAP, 1);
-            if (sceneStyle) place.topMargin = dp(c, 8);
+            place.topMargin = dp(c, 8);
             panel.addView(choices, place);
         } else {
             choices = null;
@@ -134,9 +132,9 @@ final class DeckDialog extends Dialog {
             View separator = new View(c);
             separator.setBackgroundColor(LINE);
             LinearLayout.LayoutParams line = new LinearLayout.LayoutParams(MATCH, Math.max(1, dp(c, 1)));
-            if (sceneStyle) line.topMargin = dp(c, 8);
+            line.topMargin = dp(c, 8);
             panel.addView(separator, line);
-            actions.setPadding(0, dp(c, sceneStyle ? 8 : 9), 0, 0);
+            actions.setPadding(0, dp(c, 8), 0, 0);
             panel.addView(actions, new LinearLayout.LayoutParams(MATCH, WRAP));
         }
         setContentView(panel);
@@ -144,15 +142,14 @@ final class DeckDialog extends Dialog {
 
     private void addButton(Context c, LinearLayout actions, String name, DialogInterface.OnClickListener listener, int which) {
         Button button = new Button(c);
-        if (sceneStyle) DeckStyle.sceneButton(button, which == BUTTON_POSITIVE);
-        else DeckStyle.styleButton(button, which == BUTTON_POSITIVE);
+        DeckStyle.sceneButton(button, which == BUTTON_POSITIVE);
         button.setText(name);
         button.setMaxLines(2);
         button.setOnClickListener(view -> {
             if (listener != null) listener.onClick(this, which);
             dismiss();
         });
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, sceneStyle ? WRAP : MATCH, 1);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, WRAP, 1);
         if (actions.getChildCount() != 0) params.setMarginStart(dp(c, 6));
         actions.addView(button, params);
         buttons[-which - 1] = button;
@@ -181,7 +178,7 @@ final class DeckDialog extends Dialog {
         super.onStart();
         Context c = getContext();
         int width = c.getResources().getDisplayMetrics().widthPixels;
-        getWindow().setLayout(Math.min(dp(c, 560), width - dp(c, sceneStyle ? 26 : 30)), WRAP);
+        getWindow().setLayout(Math.min(dp(c, 560), width - dp(c, 26)), WRAP);
         if (choices != null && selected >= 0) {
             int index = selected + choices.getHeaderViewsCount();
             choices.setItemChecked(index, true);

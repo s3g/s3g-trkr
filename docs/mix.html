@@ -30,7 +30,7 @@
         <h2 id="effect-guides">Effect guides</h2>
         <dl class="section-links">
           <div><dt><a href="effects.html">Shared effects</a></dt><dd>Parameter ranges and workflows for Duck, Drum Bus, Delay, Reverb and High Pass.</dd></div>
-          <div><dt><a href="cell-effects.html">Cell FX, Burst and Glitch</a></dt><dd>Per-hit instructions, Burst slots and Glitch locks.</dd></div>
+          <div><dt><a href="cell-effects.html">Cell actions, Burst and Glitch</a></dt><dd>Per-hit instructions, Burst slots and Glitch locks.</dd></div>
         </dl>
         <p>Use <strong>SETUP → RECORD → CAPTURE</strong> to <a href="projects.html#recording">record the performance</a> as stereo audio or video.</p>
         <h2 id="signal-flow">Signal flow</h2>
@@ -54,8 +54,8 @@
         <strong>SENDS</strong> has Delay, Reverb and Drum Bus knobs for each head. Drag a knob up or right to increase its level.
         The shared returns follow the head's level, pan, mute and solo. Echoes
         and reverb tails can continue after the head is muted.</p>
-        <p>The rightmost <strong>BANK</strong> fader adjusts this bank’s output from 0–100%. It shares its setting with Output and Mix All. Move right from lane Y to reach it with the D-pad.</p>
-        <p><strong>MIX</strong> gives A, B, X, and Y their own live level fader and stereo pan. An active <strong>M</strong> has a pink underline. An active <strong>S</strong> has a pale green underline.
+        <p>In <strong>MIX</strong> and <strong>SENDS</strong>, the letter after the colon identifies the lane. A is coral, B is amber, X is blue and Y is green, as on the BPM page. Each lane’s level rail, pan indicator and send indicators use its color. The rightmost <strong>BANK</strong> fader adjusts this bank’s output from 0–100%. It shares its setting with Output and Mix All. Move right from lane Y to reach it with the D-pad.</p>
+        <p><strong>MIX</strong> gives A, B, X, and Y their own live level fader and stereo pan. Each lane shows its mute and solo state. <strong>M ON</strong> marks a muted lane and <strong>S ON</strong> marks a soloed lane.
         Drag the fader vertically. Drag the pan knob right or up to increase its value.
         Pan snaps to center. <strong>M</strong> mutes a group’s onboard sound. <strong>S</strong> lets you
         hear only the soloed groups, and several solos can be active together. A
@@ -115,7 +115,7 @@
             <img src="images/reference/lane-meters.webp" width="1920" height="1080" alt="The four lane meters each show their left and right waveform, stereo trace and two level bars." loading="lazy" decoding="async">
           </a>
         </figure>
-        <p>Open <strong>METERS → LANES</strong> to see all four lanes. Each quadrant pairs its left/right waveform scope with a stereo vectorscope. A vertical stereo trace means the channels match. A wider trace shows more difference between left and right. The thin L/R lines show RMS level after level, pan and ducking. The taller ticks show peaks. A short colored underline identifies the selected lane. Tap a quadrant to select its lane or press A, B, X or Y. <strong>Back</strong> returns to the grid.</p>
+        <p>Open <strong>METERS → LANES</strong> to see all four lanes. Each quadrant pairs its left/right waveform scope with a stereo vectorscope. A vertical stereo trace means the channels match. A wider trace shows more difference between left and right. The thin L/R lines show RMS level after level, pan and ducking. The taller ticks show peaks. A short colored underline identifies the selected lane. Tap a quadrant to select its lane or press A, B, X or Y. Tap <strong>GRID</strong> on the lower screen to return to the sheet.</p>
         <p>Choose <strong>MIX</strong> on the top display to see the stereo output after shared
         effects, master gain and soft saturation. <strong>FINAL STEREO</strong> pairs a
         vectorscope with left and right levels. <strong>SPECTRUM</strong> overlays both channels
@@ -123,12 +123,13 @@
         of frequency history, with the newest audio at the right. Its colors
         track the stronger channel at each frequency.</p>
         <h2 id="master-and-audio-outputs">Master and audio outputs</h2>
-        <p><strong>FX → OUTPUT</strong> opens the upper Output panel. The <strong>AUDIO</strong> tab shows the stream status, bank level, master level, device trim, jack mode and Audiohub preferences. <strong>LANE ROUTING</strong> sets Internal, MIDI or Both, the MIDI channel and note for each lane. Use <strong>SETUP → MIDI I/O</strong> to choose the physical MIDI ports.</p>
+        <p><strong>SETUP → OUTPUT</strong> and <strong>FX → OUTPUT</strong> open the upper Output panel. The <strong>AUDIO</strong> tab shows the stream status, bank level, master level, device trim, jack mode and Audiohub preferences. <strong>LANE ROUTING</strong> sets Internal, MIDI or Both, the MIDI channel and note for each lane. Use <strong>SETUP → MIDI I/O</strong> to choose the physical MIDI ports.</p>
         <figure class="screen">
           <a class="figure-link" href="images/reference/output.webp">
             <img src="images/reference/output.webp" width="1920" height="1080" alt="The upper Output page showing the audio stream status, bank and master level, jack mode, Audiohub rate and output check." loading="lazy" decoding="async">
           </a>
         </figure>
+        <p>On the Audio tab, <strong>BUFFER</strong> shows the size of the audio buffer in frames. <strong>XRUN</strong> counts underruns in the current stream. <strong>P99</strong> shows the render time that covered roughly 99% of measured blocks, in microseconds. If you hear a gap, check whether XRUN increased while it happened.</p>
         <p>In FX → OUTPUT, MASTER adjusts the level of all banks for playback, WAV and video recording, and resampling. DEVICE TRIM sets your listening level separately for each output. Your previous output gain is recalled as its device trim. PEAK shows the level sent to Android after each stereo channel is softly saturated.</p>
         <p>For powered speakers connected to the Thor's jack, choose <strong>Line Out</strong> in
         <strong>Jack mode</strong>. Line Out and the Audiohub start at +12 dB.

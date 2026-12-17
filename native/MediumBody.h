@@ -176,6 +176,7 @@ class MediumBody {
         for (int e = 0; e < 9; ++e)
             for (int d = 0; d < 2; ++d)
                 paths[e][d].line[write] = guard(points[ends[e][d]].outgoing - paths[e][1 - d].incoming);
+        float radiated[modes];
         for (int k = 0; k < modes; ++k) {
             auto &m = modal[k];
             float force = 0;
@@ -192,23 +193,25 @@ class MediumBody {
                 m.real *= .985f;
                 m.imag *= .985f;
             }
+            radiated[k] = -m.imag * m.efficiency - m.real;
         }
         for (int i : vertex) {
             auto &p = points[i];
             p.modal += slew * (p.tone[7] * .01f - p.modal);
             p.radiation += slew * (p.tone[6] * .01f - p.radiation);
+            float surfaces[2] {};
+            for (int k = 0; k < modes; ++k) {
+                const auto &m = modal[k];
+                const float mode = m.real + p.radiation * radiated[k];
+                for (int ch = 0; ch < 2; ++ch)
+                    surfaces[ch] += p.pickup[ch][k] * m.weight * mode;
+            }
             for (int ch = 0; ch < 2; ++ch) {
                 const auto &neighbour = points[ch ? right[i] : left[i]];
                 float wave =
                     (p.pressure - p.radiation * p.low + .62f * (neighbour.pressure - p.radiation * neighbour.low)) *
                     (.79f + (ch ? 1 : -1) * (x[i] - .5f));
-                float surface = 0;
-                for (int k = 0; k < modes; ++k) {
-                    const auto &m = modal[k];
-                    surface +=
-                        p.pickup[ch][k] * m.weight * (m.real + p.radiation * (-m.imag * m.efficiency - m.real));
-                }
-                float sample = wave + p.modal * (surface - wave);
+                float sample = wave + p.modal * (surfaces[ch] - wave);
                 p.dc[ch] += dcSlew * (sample - p.dc[ch]);
                 p.signal[ch] = sample - p.dc[ch];
             }

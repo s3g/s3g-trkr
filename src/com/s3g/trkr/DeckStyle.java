@@ -61,7 +61,7 @@ final class DeckStyle {
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[]{android.R.attr.state_pressed}, surface(c, primary ? 0xffbdd190 : FOCUSED, HIT));
         states.addState(new int[]{android.R.attr.state_focused}, surface(c, primary ? HIT : FOCUSED, HIT));
-        states.addState(new int[0], surface(c, primary ? HIT : PANEL, primary ? HIT : LINE));
+        states.addState(new int[0], new ColorDrawable(primary ? HIT : PANEL));
         return states;
     }
 
@@ -227,12 +227,36 @@ final class DeckStyle {
         button.setBackground(states);
         button.setTextColor(colors(ink));
     }
+    static void choice(Button button) {
+        Context c = button.getContext();
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed}, surface(c, FOCUSED, HIT));
+        states.addState(new int[]{android.R.attr.state_focused}, surface(c, PANEL, HIT));
+        states.addState(new int[0], surface(c, PANEL, LINE));
+        button.setBackground(states);
+    }
+
+    static void engineOption(Button button, String name, boolean current, boolean cursor) {
+        String label = current ? "✓ " + name : name;
+        if (!TextUtils.equals(label, button.getText())) button.setText(label);
+        button.setContentDescription(name);
+        button.setSelected(current);
+        action(button, cursor ? FOCUSED : BACK, current ? HIT : TEXT);
+        button.setForeground(cursor ? surface(button.getContext(), 0x00000000, HIT) : null);
+    }
+
+    static void toggle(Button button, boolean on, int accent) {
+        action(button, on ? FOCUSED : BACK, on ? accent : DIM);
+        button.setSelected(on);
+    }
+
     static void tab(Button button, boolean selected, int accent) {
         StateListDrawable states = new StateListDrawable();
         int ink = selected ? accent : LINE;
         int height = Math.max(1, dp(button.getContext(), selected ? 2 : 1));
-        states.addState(new int[]{android.R.attr.state_pressed}, tabSurface(PANEL, accent, height));
-        states.addState(new int[]{android.R.attr.state_focused}, tabSurface(PANEL, accent, height));
+        states.addState(new int[]{android.R.attr.state_pressed}, tabSurface(FOCUSED, ink, height));
+        states.addState(new int[]{android.R.attr.state_focused}, new LayerDrawable(new Drawable[]{
+                tabSurface(BACK, ink, height), surface(button.getContext(), 0x00000000, accent)}));
         states.addState(new int[0], tabSurface(BACK, ink, height));
         button.setBackground(states);
         button.setTextColor(colors(selected ? accent : DIM));

@@ -51,6 +51,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     boolean microtimeGrid, mixEditorVisible;
     final PathFill pathFill = new PathFill();
     private SharedPreferences store, bankStore;
+    boolean showHelpers;
     TrkrBanks banks;
     boolean outputPanel, chainsPanel, setupFiles;
     SceneChains chains;
@@ -261,6 +262,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         // Keep the original tracker’s preferences available to its APK.
         store = getSharedPreferences("planes-v1", MODE_PRIVATE);
+        showHelpers = getPreferences(MODE_PRIVATE).getBoolean("showHelpers", true);
         sounds = new SoundLibrary(getSharedPreferences("sound-presets", MODE_PRIVATE));
         banks = new TrkrBanks(this, store);
         for (int i = 0; i < bankMedia.length; ++i) bankMedia[i] = new BankMedia();
@@ -376,6 +378,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
 
     void setBankPickerOpen(boolean open) {
         if (bankPicker == open) return;
+        traceNavigation(open ? "Open bank picker" : "Close bank picker");
         bankPicker = open;
         if (open) {
             closeSoundBrowser();
@@ -403,6 +406,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             next.configure(index == 1 ? TrkrBanks.Mode.MIDI_CC : TrkrBanks.Mode.PERC, banks.tempo());
             openBankAudio(next);
         }
+        traceNavigation("Select bank " + TrkrBanks.letter(index));
         banks.select(index);
         audio.selectBank(index);
         bindBank(index);
@@ -490,6 +494,83 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         slot.saveControls();
         audio.controlBank(slot.index, slot.controls());
         invalidateControls();
+    }
+
+    void openSettings() {
+        traceNavigation("Open settings");
+        TrkrBanks.Slot slot = currentBank();
+        boolean cc = midiCcBank();
+        LinearLayout fields = new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        android.widget.CheckBox helpers = settingToggle(fields, "Helper text", showHelpers);
+        android.widget.CheckBox paired = cc ? settingToggle(fields, "14-bit CC", slot.highResolution) : null;
+        android.widget.CheckBox glide = cc ? settingToggle(fields, "Glide", slot.glide) : null;
+        EditText[] assignments = new EditText[Pattern.GROUPS];
+        if (cc) {
+            TextView caption = new TextView(this);
+            DeckStyle.label(caption);
+            caption.setText("BANK " + TrkrBanks.letter(slot.index) + "  /  CH " + (slot.index * 2 + 1) + "  /  CC ASSIGNMENTS");
+            fields.addView(caption);
+            LinearLayout row = new LinearLayout(this);
+            for (int i = 0; i < assignments.length; i++) {
+                LinearLayout lane = new LinearLayout(this);
+                lane.setOrientation(LinearLayout.VERTICAL);
+                TextView label = new TextView(this);
+                DeckStyle.label(label); label.setTextColor(PanelView.COLORS[i]);
+                label.setText(Pattern.PADS[i]);
+                lane.addView(label);
+                EditText input = DeckStyle.input(this);
+                input.setSingleLine();
+                input.setSelectAllOnFocus(true);
+                input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+                input.setText(Integer.toString(slot.controllers[i]));
+                input.setContentDescription(Pattern.PADS[i] + " CC assignment");
+                lane.addView(input);
+                row.addView(lane, new LinearLayout.LayoutParams(0, -2, 1));
+                assignments[i] = input;
+            }
+            fields.addView(row);
+            TextView range = new TextView(this);
+            DeckStyle.label(range); range.setTextColor(PanelView.DIM);
+            Runnable update = () -> range.setText((paired.isChecked() ? "CC 0–31" : "CC 0–119") + "  /  −1 turns a lane off");
+            paired.setOnCheckedChangeListener((b, v) -> update.run());
+            update.run();
+            fields.addView(range);
+        }
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(fields);
+        DeckDialog settings = dialog().setTitle("Settings").setView(scroll)
+                .setNegativeButton("Cancel", null).setPositiveButton("Apply", null).create();
+        settings.getButton(DeckDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            if (cc) {
+                if (slot != currentBank() || !midiCcBank()) { settings.dismiss(); return; }
+                int[] next = new int[assignments.length];
+                for (int i = 0; i < next.length; i++) {
+                    try { next[i] = Integer.parseInt(assignments[i].getText().toString().trim()); }
+                    catch (NumberFormatException invalid) { assignments[i].setError("Enter a CC number"); return; }
+                }
+                if (!TrkrBanks.validControllers(next, paired.isChecked())) { toast("Use unique CC numbers within the selected range"); return; }
+                System.arraycopy(next, 0, slot.controllers, 0, next.length);
+                slot.highResolution = paired.isChecked();
+                slot.glide = glide.isChecked();
+                slot.saveControls();
+                audio.controlBank(slot.index, slot.controls());
+            }
+            showHelpers = helpers.isChecked();
+            getPreferences(MODE_PRIVATE).edit().putBoolean("showHelpers", showHelpers).apply();
+            invalidateControls();
+            settings.dismiss();
+        });
+        settings.show();
+    }
+
+    private android.widget.CheckBox settingToggle(LinearLayout fields, String name, boolean checked) {
+        android.widget.CheckBox toggle = new android.widget.CheckBox(this);
+        DeckStyle.menuToggle(toggle);
+        toggle.setText(name);
+        toggle.setChecked(checked);
+        fields.addView(toggle, new LinearLayout.LayoutParams(-1, DeckStyle.dp(this, 44)));
+        return toggle;
     }
 
     void toggleCcFormat() {
@@ -603,6 +684,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     void chooseBankScene() {
+        traceNavigation("Open scene library");
         if (!canSaveScene()) return;
         files.execute(() -> {
             File[] entries = banks.scenes();
@@ -715,6 +797,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     private void loadBankScene(File file, String name) {
+        traceNavigation("Recall scene");
         if (!canSaveScene()) return;
         chains.detach();
         sceneLoading = true;
@@ -1263,7 +1346,12 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         else invalidateControls();
     }
 
+    void traceNavigation(String action) {
+        if (audio != null) audio.noteNavigation(page, surface, action);
+    }
+
     void invalidateControls() {
+        traceNavigation(null);
         grid.invalidate();
         fallback.invalidate();
         if (deck != null) deck.invalidate();
@@ -1526,7 +1614,8 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         String laneLabel = Pattern.PADS[lane];
         LinearLayout rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
-        DeckDialog panel = dialog().setTitle(consoleCopy == null ? "Clipboard" : "Clipboard  /  " + consoleCopy.label)
+        rows.setPadding(0, DeckStyle.dp(this, 3), 0, DeckStyle.dp(this, 3));
+        DeckDialog panel = dialog().sceneStyle().setTitle(consoleCopy == null ? "Clipboard" : "Clipboard  /  " + consoleCopy.label)
             .setView(rows).setNegativeButton("Close", null).create();
         clipboardRow(rows, panel, ClipboardType.PATH, "path " + laneLabel, pattern.length(sheet, lane) > 0, lane, sheet);
         if (!midiCcBank()) clipboardRow(rows, panel, ClipboardType.SOUND, "sound " + laneLabel, true, lane, sheet);
@@ -1545,15 +1634,22 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         DeckStyle.styleButton(paste, false);
         copy.setEnabled(canCopy);
         paste.setEnabled(canPasteConsole(type, sheet));
-        if (!copy.isEnabled()) copy.setAlpha(.45f);
-        if (!paste.isEnabled()) paste.setAlpha(.45f);
+        DeckStyle.action(copy, PanelView.PANEL, PanelView.TEXT);
+        DeckStyle.action(paste, PanelView.PANEL, PanelView.TEXT);
         copy.setOnClickListener(button -> { panel.dismiss(); copyConsole(type, lane, sheet, label); });
         paste.setOnClickListener(button -> { panel.dismiss(); pasteConsole(type, lane, sheet); });
-        LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, -2, 1);
+        int fieldHeight = DeckStyle.dp(this, 42), vertical = DeckStyle.dp(this, 2);
+        row.setPadding(0, DeckStyle.dp(this, 3), 0, DeckStyle.dp(this, 3));
+        LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, fieldHeight, 1);
+        left.topMargin = left.bottomMargin = vertical;
         left.rightMargin = DeckStyle.dp(this, 5);
         row.addView(copy, left);
-        row.addView(paste, new LinearLayout.LayoutParams(0, -2, 1));
-        rows.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, fieldHeight, 1);
+        right.topMargin = right.bottomMargin = vertical;
+        row.addView(paste, right);
+        LinearLayout.LayoutParams line = new LinearLayout.LayoutParams(-1, -2);
+        line.topMargin = DeckStyle.dp(this, 4);
+        rows.addView(row, line);
     }
 
     void copyConsole(ClipboardType type, int lane, int sheet, String label) {
@@ -1872,14 +1968,14 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             closeSoundEditor();
             return;
         }
+        if (locksView) return;
         if (soundBrowser != null) closeSoundBrowser();
         if (section == 0) {
             openSoundBrowser();
             return;
         }
-        if (locksView && section == 1) leaveLocks();
         page = section == 2 ? EDIT : ENGINE;
-        if (!locksView) soundEdit[group] = page == EDIT;
+        soundEdit[group] = page == EDIT;
         envelopeEditing = false;
         invalidateControls();
     }
@@ -2107,7 +2203,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         effects[glitchChoice] = "GLITCH";
         int value = pattern.value(3, address);
         int current = value == Pattern.GLITCH_FX ? glitchChoice : Math.min(value, Burst.FIRST_FX);
-        dialog().setTitle("Cell FX").setSingleChoiceItems(effects, current, (d, i) -> {
+        dialog().setTitle("Cell action").setSingleChoiceItems(effects, current, (d, i) -> {
             d.dismiss();
             if (i == Burst.FIRST_FX) openBurst(address);
             else {
@@ -2211,6 +2307,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
             else chains.play();
             return;
         }
+        traceNavigation(audio.playing ? "Stop" : "Play");
         audio.playing = !audio.playing;
         if (!audio.playing) audio.midi.silence();
         invalidateControls();
@@ -3210,6 +3307,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     void openChains() {
+        traceNavigation("Open chains");
         if (sceneLoading) return;
         chainsPanel = true;
         grid.openChainList();
@@ -3228,6 +3326,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     void showOutput(boolean routing) {
+        traceNavigation("Open output");
         finishMixerDrag();
         grid.openOutput(routing);
         outputPanel = true;
@@ -3235,6 +3334,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     void closeOutput() {
+        traceNavigation("Close output");
         outputPanel = false;
         invalidateControls();
     }

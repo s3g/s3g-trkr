@@ -70,11 +70,10 @@ final class WarpSketch {
             panel.text(c, "→ " + value + "%", x, BOTTOM + 25, 14, TEXT);
         }
         panel.text(c, shape.shortCycle(), LEFT, BOTTOM + 27, 14, DIM);
-        for (int i = 0; i < 3; i++) {
-            String label = i == 0 ? "Audition draft" : i == 1 ? "Library" : "Save warp";
-            panel.ruledAction(c, label, wideColumnX(i, 3), ACTION_Y, wideColumnWidth(i, 3), ACTION_H,
-                    i == 0 && desk.auditioningWarp());
-        }
+        panel.toggleFace(c, "Audition draft", wideColumnX(0, 3), ACTION_Y, wideColumnWidth(0, 3), ACTION_H,
+                desk.auditioningWarp(), HIT);
+        panel.deckAction(c, "Library", wideColumnX(1, 3), ACTION_Y, wideColumnWidth(1, 3), ACTION_H, false, TEXT);
+        panel.deckAction(c, "Save warp", wideColumnX(2, 3), ACTION_Y, wideColumnWidth(2, 3), ACTION_H, false, TEXT);
     }
 
     private static int xAt(int index) { return LEFT + (RIGHT - LEFT) * index / DRAW_SEGMENTS; }

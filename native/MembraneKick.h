@@ -7,6 +7,10 @@
 #include <cmath>
 #include <cstdint>
 
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
 namespace rout {
 
 class MembraneKick {
@@ -102,6 +106,7 @@ public:
         for (unsigned pickup = 0; pickup < pickups; ++pickup) {
             surface[pickup] = click * clickWeights_[pickup];
         }
+        const auto& wave = sineTable();
         float amplitude = click_;
         for (unsigned mode = 0; mode < modes; ++mode) {
             auto& state = state_[mode];
@@ -109,16 +114,26 @@ public:
             if (state.phase >= 1.0f) state.phase -= 1.0f;
             state.amplitude *= state.fall;
             amplitude = std::max(amplitude, std::fabs(state.amplitude));
-            const float sample = sine(state.phase) * state.amplitude;
+            const float sample = sine(wave, state.phase) * state.amplitude;
             for (unsigned pickup = 0; pickup < pickups; ++pickup) {
                 surface[pickup] += sample * pickupModes_[mode][pickup];
             }
         }
         // The voice is below the audible range by the time it leaves the mixer.
         active_ = amplitude > 0.00001f;
+#if defined(__aarch64__) && defined(__ARM_NEON)
+        static_assert(pickups % 4 == 0);
+        for (unsigned i = 0; i < pickups; i += 4) {
+            auto v = vmulq_n_f32(vld1q_f32(&surface[i]), drive_);
+            auto root = vsqrtq_f32(vfmaq_f32(vdupq_n_f32(1.0f), v, v));
+            vst1q_f32(&surface[i], vdivq_f32(v, root));
+        }
+#else
+        for (float& value : surface) value = saturate(value * drive_);
+#endif
         float left = 0.0f, right = 0.0f;
         for (unsigned pickup = 0; pickup < pickups; ++pickup) {
-            const float sample = saturate(surface[pickup] * drive_);
+            const float sample = surface[pickup];
             left += sample * leftWeights_[pickup];
             right += sample * rightWeights_[pickup];
         }
@@ -154,11 +169,10 @@ private:
         return table;
     }
 
-    static float sine(float phase)
+    static float sine(const std::array<float, sineSteps + 1>& table, float phase)
     {
         const float position = phase * sineSteps;
         const auto index = static_cast<unsigned>(position);
-        const auto& table = sineTable();
         return table[index] + (table[index + 1] - table[index]) * (position - index);
     }
 

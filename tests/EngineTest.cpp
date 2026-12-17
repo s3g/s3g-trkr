@@ -1482,6 +1482,96 @@ void crossBankPriorityDuck() {
     check(quieterKey[1] > full[1] && muted[1] == local[1], "key weights and mute control the shared detector");
 }
 
+// Meter capture runs the full per-sample path, providing a reference for
+// silent-bank timing, duck followers, sample tails and the first waking hit.
+void stoppedBankContinuity(bool global) {
+    using namespace trkr;
+    auto compare = [&](bool metered, std::vector<float>& audio, std::vector<int64_t>& events) {
+        auto source = std::make_unique<Fixture>();
+        auto target = std::make_unique<Fixture>();
+        Fixture* rack[] = {source.get(), target.get()};
+        PriorityDuck detector;
+        detector.prepare(Fixture::rate);
+        std::array<int, PriorityDuck::controls> dynamics {1, 18, -45, 1, 100, 500, 20, 0, 1};
+        detector.configure(dynamics.data());
+        int numbers[groups] {11, 12, 13, 14};
+        for (auto* bank : rack) {
+            bank->group(0, 2) = 3;
+            bank->cell(3, 0) = 3;  // A pad can leave retriggers scheduled after its first hit.
+            bank->settings[mixFxOffset + Delay] = 80;
+            bank->settings[fxControlOffset + DelayReturn] = 80;
+            bank->settings[mixFxOffset + Reverb] = 55;
+            bank->settings[fxControlOffset + ReverbReturn] = 60;
+            std::copy(dynamics.begin(), dynamics.end(), bank->settings.begin() + duckOffset);
+            if (bank == target.get()) bank->settings[duckOffset] = 0;
+            bank->apply();
+            bank->engine.setBankControls(-1, numbers, false, false, 15, 62);
+        }
+        std::array<int64_t, meterWords> meters[2] {};
+        int sleeps = 0, midiHits = 0;
+        for (int block = 0; block < 720; ++block) {
+            std::array<float, blockFrames * 2> sum {};
+            Engine::RenderBank banks[2] {};
+            for (int b = 0; b < 2; ++b) {
+                Fixture& f = *rack[b];
+                auto& bank = banks[b];
+                if (block == 40) f.engine.setMixer(4, 0);
+                if (block == 42) f.engine.setBankControls(-1, numbers, false, false, 15, 81);
+                if (block == 510 && b == 1) {
+                    auto* wav = new Sample {Fixture::rate, std::vector<int16_t>(1024, -12000)};
+                    delete f.engine.swapWavPreview(wav);
+                }
+                if (block == 590 && b == 1) {
+                    auto load = new WorkingLoad;
+                    load->settings = f.settings;
+                    load->restartPaths = true;
+                    delete f.engine.queueWorkingLoad(load);
+                }
+                if (block == 591 && b == 1) {
+                    auto* loaded = f.engine.takeWorkingLoad();
+                    check(loaded != nullptr, "stopped bank acknowledges a pending scene");
+                    delete loaded;
+                }
+                if (block == 690) f.engine.setBankControls(0, numbers, false, true, 15, 81);
+                bank.engine = &f.engine;
+                bank.pads = (b == 0 && block % 31 == 12) || (b == 1 && (block == 10 || block == 460)) ? 1 : 0;
+                bank.preview = b == 1 && block == 565 ? 1 : 0;
+                bank.playing = (block >= 650 && block < 680) || block > 690;
+                bank.rewind = block == 650;
+                bank.display = f.display.data();
+                bank.midi = &f.midi;
+                bank.meters = metered ? meters[b].data() : nullptr;
+                if (!global)
+                    f.engine.render(nullptr, blockFrames, bank.playing, bank.pads, bank.rewind, bank.display,
+                        f.midi, bank.preview, 0, bank.meters, sum.data());
+            }
+            if (global) {
+                Engine::renderGlobal(banks, 2, blockFrames, sum.data(), false, detector);
+                sleeps += banks[1].idle;
+            }
+            for (auto* f : rack) {
+                events.insert(events.end(), f->display.begin(), f->display.end());
+                events.push_back(f->midi.count);
+                midiHits += f->midi.count;
+                for (int j = 0; j < f->midi.count; ++j) {
+                    const auto& hit = f->midi.hits[j];
+                    events.insert(events.end(), {hit.offset, hit.channel, hit.note, hit.velocity});
+                }
+            }
+            audio.insert(audio.end(), sum.begin(), sum.end());
+        }
+        check(midiHits > 0, "idle-bank reference exercises MIDI and audio");
+        if (global) check(metered ? sleeps == 0 : sleeps > 0, "metered and idle paths both exercised");
+        check(std::any_of(audio.begin(), audio.end(), [](float s) { return s != 0.f; }), "idle-bank fixture is audible");
+    };
+    std::vector<float> full, idle;
+    std::vector<int64_t> fullEvents, idleEvents;
+    compare(true, full, fullEvents);
+    compare(false, idle, idleEvents);
+    check(full == idle, "sleep and wake preserve each stereo frame, including duck and effect tails");
+    check(fullEvents == idleEvents, "sleep and wake preserve MIDI, clocks, and visible state");
+}
+
 void priorityDuckRouting() {
     using namespace trkr;
     auto prepare = [](Fixture& f, int depth, bool sendFollowsDuck, bool muteKey = false) {
@@ -2439,6 +2529,8 @@ int main() {
     priorityDuck();
     priorityDuckRouting();
     crossBankPriorityDuck();
+    stoppedBankContinuity(false);
+    stoppedBankContinuity(true);
     workingLoads();
     layeredHeadWarps();
     presetAudition();

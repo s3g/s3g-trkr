@@ -26,7 +26,7 @@ class ThruReverb {
         void reset() { write = valid = 0; }
         float tap(std::size_t lag) const {
             if (lag == 0 || lag > valid) return 0;
-            return data[(write + capacity - lag) % capacity];
+            return data[write >= lag ? write - lag : capacity - (lag - write)];
         }
         float read(float lag) const {
             lag = std::clamp(lag, 1.0f, float(capacity - 2));

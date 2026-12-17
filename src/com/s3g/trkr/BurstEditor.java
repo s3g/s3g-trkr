@@ -72,7 +72,7 @@ final class BurstEditor extends PanelView {
 
     @Override protected void onDraw(Canvas c) {
         beginPanel(c, WIDE_WIDTH);
-        drawPanelHeader(c, "BURST  ·  FX " + TrkrView.coordinate(address));
+        drawPanelHeader(c, "BURST  ·  REPEATS " + TrkrView.coordinate(address));
         drawEvents(c);
         for (int field = 0; field < LABELS.length; ++field) {
             int left = fieldX(field), top = fieldY(field), width = panelColumnWidth(COLUMNS);
@@ -85,7 +85,7 @@ final class BurstEditor extends PanelView {
             fittedText(c, label(field, value), left + 10, top + 46, 20, width - 42, TEXT);
             if (!numeric) text(c, "▾", left + width - 26, top + 45, 20, HIT);
         }
-        text(c, "Tap a value to enter it, or use the D-pad to edit", DECK_LEFT, 467, 13, DIM);
+        if (owner.showHelpers) text(c, "Tap a value to enter it, or use the D-pad to edit", DECK_LEFT, 467, 13, DIM);
         footerRule(c);
         footer(c, FOOT_RIGHT, "Apply", true);
         c.restore();

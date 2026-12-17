@@ -33,7 +33,6 @@ final class PathSurface {
         Pattern pattern = owner.song.shownPattern();
         int plane = owner.activeSheet();
         int lane = owner.group;
-        panel.deckAction(c, "Back", WIDE_BACK, WIDE_HEAD_TOP, WIDE_RIGHT - WIDE_BACK, WIDE_HEAD_HEIGHT, false, TEXT);
         panel.text(c, "GEOMETRY", INFO, 55, 19, TEXT);
         panel.fill(c, INFO, 78, WIDE_RIGHT - INFO, 1, LINE);
         panel.text(c, "BANK " + TrkrBanks.letter(owner.banks.selected) + "  /  " + owner.planeName(plane, lane),
@@ -44,7 +43,7 @@ final class PathSurface {
         panel.fill(c, INFO, 185, WIDE_RIGHT - INFO, 1, LINE);
         panel.fill(c, INFO, 184, 22, 2, COLORS[lane]);
         if (plane == 0 && !readOnly())
-            panel.ruledAction(c, "Rotate hits", INFO, ROTATE_Y, WIDE_RIGHT - INFO, ROTATE_HEIGHT, false);
+            panel.deckAction(c, "Rotate hits", INFO, ROTATE_Y, WIDE_RIGHT - INFO, ROTATE_HEIGHT, false, TEXT);
         for (int g = Pattern.GROUPS - 1; g >= 0; --g) {
             float radius = INNER + RING_STEP * g;
             boolean focused = g == lane;
@@ -114,7 +113,6 @@ final class PathSurface {
     boolean touchGeometry(MotionEvent event) {
         if (event.getActionMasked() != MotionEvent.ACTION_UP) return true;
         float x = logicalX(event), y = logicalY(event);
-        if (panel.isPanelBack(x, y)) { owner.selectSurface(TrkrActivity.GRID); return true; }
         if (x >= INFO && x < WIDE_RIGHT && y >= ROTATE_Y && y < ROTATE_Y + ROTATE_HEIGHT && owner.activeSheet() == 0 && !readOnly()) {
             if (owner.pathFill.rotateHits(owner.pattern, owner.group)) owner.edited();
             return true;

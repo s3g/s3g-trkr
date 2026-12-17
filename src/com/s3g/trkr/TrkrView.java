@@ -19,7 +19,8 @@ final class TrkrView extends PanelView {
     private static final int COMPACT_BACK_WIDTH = 138, COMPACT_BACK_HEIGHT = CONSOLE_ROW_HEIGHT;
     private static final int COMPACT_BACK_X = DECK_RIGHT - COMPACT_BACK_WIDTH;
     private static final int MIX_STRIP_END = 522, MIX_BANK_RAIL_TOP = 176, MIX_BANK_RAIL_BOTTOM = 475;
-    private static final int BANK_FADER_TOP = 190, BANK_FADER_BOTTOM = 431, BANK_MUTE_Y = 480;
+    private static final int BANK_FADER_TOP = 177, BANK_FADER_BOTTOM = 425;
+    private static final float BANK_MUTE_Y = 465.5f;
     private static final int FX_BUTTONS_Y = 126, FX_BUTTONS_HEIGHT = 42;
     private static final int UPPER_LEFT = 24, UPPER_RIGHT = 936, UPPER_CONTROL_Y = 495, UPPER_CONTROL_H = 38;
     private static final int UPPER_GRID_X = 56, UPPER_GRID_Y = 77, UPPER_GRID_W = 880, UPPER_GRID_H = 378;
@@ -40,7 +41,7 @@ final class TrkrView extends PanelView {
     private static final int EDIT_MODE_TOP = DECK_HEAD_BOTTOM, EDIT_MODE_BOTTOM = 180;
     private static final int EDIT_PAGE_TOP = 183, EDIT_PAGE_BOTTOM = 241, EDIT_PAGE_ARROW = 58;
     private static final int EDIT_LEFT = WIDE_LEFT, EDIT_RIGHT = WIDE_RIGHT, EDIT_GAP = WIDE_GAP;
-    private static final int EDIT_FOOTER_TOP = 472, EDIT_FOOTER_BOTTOM = 522;
+    private static final int EDIT_FOOTER_BOTTOM = 522;
     private static final int EDIT_NAV_TOP = 136, EDIT_NAV_HEIGHT = 47, EDIT_NAV_WIDTH = 111;
     private static final int FOOT_BROWSE = 5, FOOT_SLICE = 6;
     private static final int EDIT_PLOT_TOP = 185, EDIT_PLOT_BOTTOM = 289, EDIT_TRACE_HEIGHT = 82;
@@ -96,7 +97,9 @@ final class TrkrView extends PanelView {
     private final boolean upper;
     private final HeadMeters headMeters;
     private final WarpSketch warpSketch;
+    private static final String[] WARP_VIEWS = {"Draw", "Parameters"};
     private boolean warpParameters;
+    private int pressedWarpTab = -1;
     private final int touchSlopSquared;
     private final Runnable cellHold = this::editHeldCell;
     private final Paint cellInk = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -186,8 +189,8 @@ final class TrkrView extends PanelView {
         else if (upper && owner.surface == TrkrActivity.GEOMETRY) pathSurface.drawGeometry(canvas);
         else if (upper && owner.showingWarpEditor()) {
             boolean readOnly = owner.song.active();
-            wideHeader(canvas, "WARPS  /  BANK " + TrkrBanks.letter(owner.banks.selected), "Back",
-                    readOnly ? null : warpParameters ? "Draw" : "Parameters");
+            wideHeader(canvas, "WARPS  /  BANK " + TrkrBanks.letter(owner.banks.selected), null, null);
+            if (!readOnly) surfaceTabs(canvas, WARP_VIEWS, warpParameters ? 1 : 0);
             if (readOnly || warpParameters) {
                 drawWarpTargets(canvas);
                 drawWarps(canvas, owner.song);
@@ -309,11 +312,11 @@ final class TrkrView extends PanelView {
             int row = owner.song.activeRow();
             status = rateText + (row >= 0 ? " · SONG ROW " + (row + 1) : " · SONG");
         } else if (owner.clipboardOpen) {
-            status = rateText + (owner.clipboardPlacing ? " · Select destination" : " · Drag to select");
+            status = rateText + (!owner.showHelpers ? "" : owner.clipboardPlacing ? " · Select destination" : " · Drag to select");
         } else if (owner.microtimeGrid) {
             int ms = timingValues[owner.group][owner.cell];
             status = Pattern.PADS[owner.group] + "  " + coordinate(owner.cell) + "  ·  " + Pattern.microtimeLabel(ms)
-                + (ms == Pattern.MIXED_MICROTIME ? "  ·  Hold cell to set" : " ms");
+                + (ms == Pattern.MIXED_MICROTIME ? (owner.showHelpers ? "  ·  Hold cell to set" : "") : " ms");
         } else if (locks) {
             String selection = Pattern.PADS[owner.group] + " " + coordinate(owner.cell);
             status = pattern.locksBypassed() ? selection + " · BYPASS" : "LOCK " + selection;
@@ -601,14 +604,20 @@ final class TrkrView extends PanelView {
     private void drawBankMixer(Canvas c) {
         wideHeader(c, "BANK MIX", "Back", null);
         for (TrkrBanks.Slot slot : owner.banks.slots) {
-            int x = panelColumnX(slot.index, TrkrBanks.COUNT), w = panelColumnWidth(TrkrBanks.COUNT);
-            fill(c, x, 80, w, 454, PANEL);
-            centered(c, TrkrBanks.letter(slot.index), x, 103, w, 18, TEXT);
+            int x = wideColumnX(slot.index, TrkrBanks.COUNT), w = wideColumnWidth(slot.index, TrkrBanks.COUNT);
+            fill(c, x, 77, w, MIX_STRIP_END - 77, slot.index == owner.banks.selected ? ACTIVE_PANEL : PANEL);
+            centered(c, "BANK " + TrkrBanks.letter(slot.index), x, 107, w, 17, TEXT);
             centered(c, slot.configured ? slot.mode.label : "EMPTY", x, 132, w, 13, DIM);
-            if (!slot.configured || slot.mode == TrkrBanks.Mode.MIDI_CC) continue;
+            fill(c, x + 7, 140.5f, w - 14, 1, LINE);
+            if (!slot.configured) continue;
+            if (slot.mode == TrkrBanks.Mode.MIDI_CC) {
+                centered(c, "CC", x, 330, w, 15, DIM);
+                continue;
+            }
+            int faderLeft = x + 7, faderWidth = w - 34;
             boolean focused = mixBank == slot.index;
             for (int channel = 0; channel < 2; channel++) {
-                int left = x + w - 12 + channel * 5;
+                int left = x + w - 20 + channel * 6;
                 float peak = owner.audio.bankMeter(slot.index, channel);
                 float amount = Math.max(0, 1 + (float) Math.log10(Math.max(.001f, peak)) / 3);
                 fill(c, left, BANK_FADER_TOP, 3, BANK_FADER_BOTTOM - BANK_FADER_TOP, LINE);
@@ -617,11 +626,12 @@ final class TrkrView extends PanelView {
                 bankMeterBand(c, left, amount, .95f, 1, 0xffda6557);
             }
             if (focused && bankMixRow == 0)
-                mixerFocusOutline(c, x + 3, BANK_FADER_TOP - 10, w - 6, BANK_FADER_BOTTOM - BANK_FADER_TOP + 20);
-            drawFader(c, x + w / 2, BANK_FADER_TOP, BANK_FADER_BOTTOM, slot.level,
+                mixerFocusOutline(c, faderLeft, 145, faderWidth, 317);
+            centered(c, "LEVEL", faderLeft, 162, faderWidth, 12.5f, DIM);
+            drawFader(c, faderLeft + faderWidth / 2, BANK_FADER_TOP, BANK_FADER_BOTTOM, slot.level, HIT,
                 bankFader == slot.index || focused && bankMixRow == 0);
-            centered(c, slot.level + "%", x, 458, w, 15, focused && bankAdjusting ? HIT : TEXT);
-            drawMixerSwitch(c, "MUTE", x, w, BANK_MUTE_Y, slot.muted, focused && bankMixRow == 1, 0xffffa89b);
+            centered(c, slot.level + "%", faderLeft, 453, faderWidth, 12.5f, focused && bankAdjusting ? HIT : TEXT);
+            drawMixerSwitch(c, "MUTE", x + 7, w - 14, BANK_MUTE_Y, slot.muted, focused && bankMixRow == 1, 0xffffa89b);
         }
     }
 
@@ -636,8 +646,8 @@ final class TrkrView extends PanelView {
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             float x = (event.getX() - x0) / scale, y = (event.getY() - y0) / scale;
             if (x >= DECK_LEFT && x < panelRight() && y >= BANK_FADER_TOP - 6 && y < BANK_FADER_BOTTOM + 13) {
-                int index = panelColumnAt(x, TrkrBanks.COUNT);
-                if (bankHasAudio(index) && x < panelColumnX(index, TrkrBanks.COUNT) + panelColumnWidth(TrkrBanks.COUNT)) {
+                int index = wideColumnAt(x, TrkrBanks.COUNT);
+                if (index >= 0 && bankHasAudio(index)) {
                     Pattern pattern = owner.pattern;
                     mixerTaps.begin(event, pattern, 0x10000L + index,
                         () -> owner.bankMixer && owner.pattern == pattern && bankHasAudio(index),
@@ -658,13 +668,15 @@ final class TrkrView extends PanelView {
             float x = (event.getX() - x0) / scale, y = (event.getY() - y0) / scale;
             if (x < DECK_LEFT || x >= panelRight()) return true;
             if (wideBack(x, y)) { owner.toggleBankMixer(); return true; }
-            int index = panelColumnAt(x, TrkrBanks.COUNT);
-            if (x >= panelColumnX(index, TrkrBanks.COUNT) + panelColumnWidth(TrkrBanks.COUNT)) return true;
+            int index = wideColumnAt(x, TrkrBanks.COUNT);
+            if (index < 0) return true;
             if (!bankHasAudio(index)) return true;
             if (bankAdjusting) owner.setBankLevel(mixBank, owner.banks.slots[mixBank].level, true);
             bankAdjusting = false;
             mixBank = index;
-            bankMixRow = rowAt(y, BANK_MUTE_Y) ? 1 : 0;
+            bankMixRow = y >= BANK_MUTE_Y && y < BANK_MUTE_Y + 47.5f ? 1 : 0;
+            if (bankMixRow == 1 && (x < wideColumnX(index, TrkrBanks.COUNT) + 7
+                    || x >= wideColumnX(index, TrkrBanks.COUNT) + wideColumnWidth(index, TrkrBanks.COUNT) - 7)) return true;
             if (bankMixRow == 1) owner.toggleBankMute(index);
             else if (y >= BANK_FADER_TOP - 6 && y < BANK_FADER_BOTTOM + 13) {
                 bankFader = index;
@@ -722,7 +734,9 @@ final class TrkrView extends PanelView {
         int sections = owner.page == TrkrActivity.EDIT && owner.soundBrowser == null
             ? SOUND_SECTIONS.length : SOUND_SECTIONS.length - 1;
         int width = columnWidth(sections);
-        for (int i = 0; i < sections; i++) {
+        boolean locks = owner.editingLocks();
+        if (locks) text(c, "CELL LOCKS", DECK_LEFT, 84, 16, TEXT);
+        for (int i = locks ? 3 : 0; i < sections; i++) {
             int x = columnX(i, sections);
             if (i == 3) deckAction(c, "Back", x, TAB_BOTTOM + 3, width, SOUND_NAV_BOTTOM - TAB_BOTTOM - 5,
                     false, TEXT);
@@ -770,7 +784,7 @@ final class TrkrView extends PanelView {
         int planes = placing ? owner.clipboard.planes : owner.clipboardScope();
         fill(c, DECK_LEFT, 149, DECK_WIDTH - 6, 198, DECK_PLOT_BG);
         text(c, placing ? owner.clipboard.cut ? "CUT REGION" : "COPIED REGION" : "SELECTION", DECK_LEFT + 14, 178, 14, DIM);
-        text(c, selection == null ? "Drag a rectangle on the grid" : areaLabel(selection), DECK_LEFT + 14, 224,
+        text(c, selection == null ? (owner.showHelpers ? "Drag a rectangle on the grid" : "") : areaLabel(selection), DECK_LEFT + 14, 224,
             selection == null ? 21 : 28, selection == null ? DIM : HIT);
         text(c, planes == GridClipboard.MICROTIME ? "MICROTIME  /  " + Pattern.PADS[owner.group] + "  ·  CELL OFFSETS"
             : scopeLabel(planes), DECK_LEFT + 14, 253, 14, DIM);
@@ -871,7 +885,7 @@ final class TrkrView extends PanelView {
             console.drawMidiBack(c);
             int cc = owner.audio.midi.lastCc;
             String output = cc < 0 ? "—" : "CH " + ((cc >> 14) + 1) + "  CC " + ((cc >> 7) & 127) + "  VALUE " + (cc & 127);
-            deckField(c, "Last CC sent", output, DECK_LEFT, FOURTH_ROW + 12, columnWidth(1), ROW_HEIGHT, HIT);
+            deckField(c, "Last CC sent", output, DECK_LEFT, FOURTH_ROW + 56, columnWidth(1), ROW_HEIGHT, HIT);
         } else if (owner.timingWarps) {
             drawWarps(c, desk);
         } else if (desk.active()) {
@@ -880,7 +894,7 @@ final class TrkrView extends PanelView {
             deckAction(c, "−", DECK_LEFT, CLOCK_BPM_Y, columnWidth(3), CLOCK_BPM_HEIGHT, false, TEXT);
             drawClockBpm(c, "Project BPM", owner.pattern.tempo(), 1, 3);
             deckAction(c, "+", columnX(2, 3), CLOCK_BPM_Y, columnWidth(3), CLOCK_BPM_HEIGHT, false, TEXT);
-            text(c, "Drag the BPM to adjust.", DECK_LEFT, 268, 13, DIM);
+            if (owner.showHelpers) text(c, "Drag the BPM to adjust.", DECK_LEFT, 268, 13, DIM);
             deckField(c, "Pattern warp", desk.workingWarpLabel(0), DECK_LEFT, CLOCK_WARP_Y, columnWidth(2), ROW_HEIGHT, TEXT);
         }
         if (desk.active()) {
@@ -963,13 +977,15 @@ final class TrkrView extends PanelView {
     private void drawWarpTargets(Canvas c) {
         if (owner.song.active()) return;
         boolean bypassed = (owner.pattern.warpBypass & 1 << owner.group) != 0;
-        String[] labels = {"Pattern warp", "Lane " + Pattern.PADS[owner.group] + " warp", bypassed ? "Lane bypassed" : "Bypass lane"};
-        for (int i = 0; i < labels.length; ++i)
-            ruledAction(c, labels[i], panelColumnX(i, labels.length), WARP_TARGET_Y,
-                panelColumnWidth(labels.length), WARP_TARGET_HEIGHT, i == 2 && bypassed);
+        int width = panelColumnWidth(3);
+        drawWarpChoice(c, "Pattern warp", owner.song.workingWarpLabel(0), panelColumnX(0, 3), WARP_TARGET_Y,
+                width, WARP_TARGET_HEIGHT, true, DIM);
+        drawWarpChoice(c, "Lane " + Pattern.PADS[owner.group] + " warp", owner.song.workingWarpLabel(owner.group + 1),
+                panelColumnX(1, 3), WARP_TARGET_Y, width, WARP_TARGET_HEIGHT, true, COLORS[owner.group]);
+        toggleFace(c, "Lane bypass", panelColumnX(2, 3), WARP_TARGET_Y, width, WARP_TARGET_HEIGHT, bypassed, HIT);
     }
 
-    void leaveWarpEditor() { warpSketch.cancel(); }
+    void leaveWarpEditor() { warpSketch.cancel(); pressedWarpTab = -1; }
 
     private boolean touchUpperWarps(MotionEvent event) {
         float x = (event.getX() - x0) / scale, y = (event.getY() - y0) / scale;
@@ -977,22 +993,23 @@ final class TrkrView extends PanelView {
         if (readOnly) warpSketch.cancel();
         if (!readOnly && warpParameters && touchInlineNumber(event, this::warpNumberAt)) return true;
         if (!readOnly && warpSketch.drawing()) return warpSketch.touch(event);
-        if (event.getActionMasked() == MotionEvent.ACTION_UP && isPanelBack(x, y)) {
-            owner.selectSurface(TrkrActivity.GRID);
-            return true;
-        }
-        if (!readOnly && event.getActionMasked() == MotionEvent.ACTION_UP && y >= WIDE_HEAD_TOP
-                && y < WIDE_HEAD_TOP + WIDE_HEAD_HEIGHT && x >= WIDE_BACK - (WIDE_RIGHT - WIDE_BACK) - WIDE_GAP
-                && x < WIDE_BACK - WIDE_GAP) {
-            warpParameters = !warpParameters;
-            invalidate();
+        int action = event.getActionMasked();
+        int tab = surfaceTabAt(x, y, WARP_VIEWS.length);
+        if (action == MotionEvent.ACTION_DOWN) pressedWarpTab = readOnly ? -1 : tab;
+        if (pressedWarpTab >= 0) {
+            if (action == MotionEvent.ACTION_UP && !readOnly && pressedWarpTab == tab) {
+                warpParameters = tab == 1;
+                invalidate();
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN)
+                pressedWarpTab = -1;
             return true;
         }
         if (!readOnly && !warpParameters) return warpSketch.touch(event);
         if (event.getActionMasked() != MotionEvent.ACTION_UP) return true;
         if (x < DECK_LEFT || x >= panelRight()) return true;
         if (y >= WARP_TARGET_Y && y < WARP_TARGET_Y + WARP_TARGET_HEIGHT && !owner.song.active()) {
-            switch (panelColumnAt(x, 3)) {
+            switch (warpColumnAt(x, 3)) {
                 case 0: owner.song.choosePatternWarp(); break;
                 case 1: owner.song.chooseHeadWarp(owner.group); break;
                 case 2: owner.pattern.warpBypass ^= 1 << owner.group; owner.edited(); break;
@@ -1006,9 +1023,9 @@ final class TrkrView extends PanelView {
         int pass = desk.warpPass;
         int ticks = shape == null ? Pattern.PPQN * 4 : shape.cycleTicks(desk.warpReferencePattern());
         if (!desk.active()) {
-            ruledAction(c, "Library", panelColumnX(0, 3), WARP_ACTION_Y, panelColumnWidth(3), ROW_HEIGHT, false);
-            ruledAction(c, "Save warp", panelColumnX(1, 3), WARP_ACTION_Y, panelColumnWidth(3), ROW_HEIGHT, false);
-            drawWarpChoice(c, "Cycle", shape.shortCycle(), panelColumnX(2, 3), WARP_ACTION_Y, panelColumnWidth(3), true);
+            deckAction(c, "Library", panelColumnX(0, 3), WARP_ACTION_Y, panelColumnWidth(3), ROW_HEIGHT, false, TEXT);
+            deckAction(c, "Save warp", panelColumnX(1, 3), WARP_ACTION_Y, panelColumnWidth(3), ROW_HEIGHT, false, TEXT);
+            drawWarpChoice(c, "Cycle", shape.shortCycle(), panelColumnX(2, 3), WARP_ACTION_Y, panelColumnWidth(3), ROW_HEIGHT, true, DIM);
             text(c, crop(desk.shownWarpLabel(), 31), DECK_LEFT, 196, 13, DIM);
         } else {
             text(c, crop(desk.shownWarpLabel(), 42), 24, 158, 20, HIT);
@@ -1045,22 +1062,23 @@ final class TrkrView extends PanelView {
         deckTab(c, label, x + (width - labelWidth) / 2, labelWidth, baseline, bottom, index == selected);
     }
 
-    private void drawWarpChoice(Canvas c, String label, String value, int x, int y, int width, boolean editable) {
-        text(c, caps(label), x + NUMBER_INSET, y + 18, 13, DIM);
-        fittedText(c, caps(value), x + NUMBER_INSET, y + 40, 17, width - 2 * NUMBER_INSET - 16, editable ? TEXT : DIM);
-        if (editable) {
-            text(c, "▾", x + width - NUMBER_INSET - 10, y + 40, 14, DIM);
-            fill(c, x + NUMBER_INSET, y + ROW_HEIGHT - 5, width - 2 * NUMBER_INSET, 1, LINE);
-        }
+    private void drawWarpChoice(Canvas c, String label, String value, int x, int y, int width, int height, boolean editable, int labelInk) {
+        if (editable) controlSurface(c, x, y, width, height, false, false);
+        int labelY = height < ROW_HEIGHT ? 14 : 18;
+        int valueY = height < ROW_HEIGHT ? 32 : 40;
+        text(c, caps(label), x + NUMBER_INSET, y + labelY, 13, labelInk);
+        fittedText(c, caps(value), x + NUMBER_INSET, y + valueY, 17, width - 2 * NUMBER_INSET - 16, editable ? TEXT : DIM);
+        if (editable) text(c, "▾", x + width - NUMBER_INSET - 10, y + valueY, 14, DIM);
     }
 
     private void drawWarpField(Canvas c, SongWarps shape, int pass, int field, int column, int y, boolean playing) {
         int x = panelColumnX(column, 4), width = panelColumnWidth(4);
         int value = shape.value(pass, field);
         if (playing || field == SongWarps.TYPE) {
-            drawWarpChoice(c, SongWarps.FIELDS[field], SongWarps.format(field, value), x, y, width, !playing);
+            drawWarpChoice(c, SongWarps.FIELDS[field], SongWarps.format(field, value), x, y, width, ROW_HEIGHT, !playing, DIM);
             return;
         }
+        controlSurface(c, x, y, width, ROW_HEIGHT, false, false);
         value = shownInlineValue(x, y, value);
         int left = x + NUMBER_INSET, track = width - 2 * NUMBER_INSET;
         int min = shape.min(pass, field), max = shape.max(pass, field);
@@ -1236,17 +1254,25 @@ final class TrkrView extends PanelView {
         tempoPattern = null;
     }
 
+    private int warpColumnAt(float x, int count) {
+        if (x < DECK_LEFT || x >= panelRight()) return -1;
+        int column = panelColumnAt(x, count);
+        return x < panelColumnX(column, count) + panelColumnWidth(count) ? column : -1;
+    }
+
     private void tapWarps(SongDesk desk, float x, float y) {
-        int column = panelColumnAt(x, 4);
+        int column = warpColumnAt(x, 4);
         if (rowAt(y, WARP_PASS_Y)) {
-            desk.warpPass = panelColumnAt(x, SongWarps.PASSES);
+            int pass = warpColumnAt(x, SongWarps.PASSES);
+            if (pass < 0) return;
+            desk.warpPass = pass;
             owner.invalidateControls();
         } else if (!desk.active()) {
             if (rowAt(y, WARP_ACTION_Y)) {
-                int action = panelColumnAt(x, 3);
+                int action = warpColumnAt(x, 3);
                 if (action == 0) desk.openWarpLibrary();
                 else if (action == 1) desk.saveWarp();
-                else desk.chooseWarpCycle();
+                else if (action == 2) desk.chooseWarpCycle();
             } else if (rowAt(y, WARP_FIELD_Y) && column == 0) desk.chooseWarpType();
         }
     }
@@ -1260,8 +1286,8 @@ final class TrkrView extends PanelView {
                 boolean active = mixer.effect == i;
                 if (active && mixerFocused(MIX_PAGES_FOCUS))
                     controlSurface(c, x - 2, FX_BUTTONS_Y - 2, width + 4, FX_BUTTONS_HEIGHT + 4, true, false);
-                deckAction(c, MixEffects.NAMES[EFFECT_PAGES[i]], x, FX_BUTTONS_Y,
-                    width, FX_BUTTONS_HEIGHT, active, TEXT);
+                deckTab(c, MixEffects.NAMES[EFFECT_PAGES[i]], x, width, FX_BUTTONS_Y + FX_BUTTONS_HEIGHT / 2 + 6,
+                        FX_BUTTONS_Y + FX_BUTTONS_HEIGHT, active);
             }
         }
         TrkrAudio.Output profile = owner.audio.outputProfile();
@@ -1286,21 +1312,29 @@ final class TrkrView extends PanelView {
     }
     private int stripX(int strip) {
         if (bankStripVisible()) return levelStripX(strip);
-        return upper ? panelColumnX(strip, Pattern.GROUPS) : DECK_LEFT + strip * MIX_STRIDE;
+        return upper ? wideColumnX(strip, Pattern.GROUPS) : DECK_LEFT + strip * MIX_STRIDE;
     }
     private int stripWidth(int strip) {
         if (bankStripVisible()) return (strip == Pattern.GROUPS ? WIDE_RIGHT : levelStripX(strip + 1) - WIDE_GAP) - stripX(strip);
-        return upper ? panelColumnWidth(Pattern.GROUPS) : MIX_WIDTH;
+        return upper ? wideColumnWidth(strip, Pattern.GROUPS) : MIX_WIDTH;
     }
-    private int stripTop() { return upper ? 80 : MIX_STRIP_TOP; }
+    private int stripTop() { return upper ? 77 : MIX_STRIP_TOP; }
     private int panTop() { return upper ? 144 : PAN_TOP; }
     private int panBottom() { return upper ? 249 : PAN_BOTTOM; }
     private int faderTop() { return upper ? 281 : LEVEL_TOP; }
     private int faderBottom() { return upper ? 416 : LEVEL_BOTTOM; }
     private int mixButtonsTop() { return upper ? 459 : MIX_BUTTON_TOP; }
-    private int sendTop() { return upper ? 138 : SEND_TOP; }
-    private int sendStride() { return upper ? 99 : SEND_STRIDE; }
-    private int sendHeight() { return upper ? 91 : SEND_HEIGHT; }
+    private float sendRowTop(int row) {
+        if (!upper) return SEND_TOP + row * SEND_STRIDE;
+        // Divide the strip below the heading as Android's weighted rows do, in display pixels.
+        int rows = MixEffects.SEND_ORDER.length;
+        int start = 283, height = 2 * MIX_STRIP_END - 18 - start;
+        return .5f * (start + row * (height / rows) + Math.max(0, row - (rows - height % rows)));
+    }
+
+    private float sendRowHeight(int row) {
+        return upper ? sendRowTop(row + 1) - sendRowTop(row) : SEND_HEIGHT;
+    }
 
     private void drawMixerContents(Canvas c, Pattern p) {
         if (mixer.view == SENDS_TAB) { drawSends(c, p); return; }
@@ -1308,14 +1342,14 @@ final class TrkrView extends PanelView {
         for (int g = 0; g < Pattern.GROUPS; ++g) {
             int x = stripX(g), width = stripWidth(g);
             boolean active = p.internal(g);
-            int color = p.heardInMix(g) ? COLORS[g] : DIM;
+            int color = COLORS[g];
             int level = p.level(g), pan = p.pan(g);
             boolean focused = active && mixerFocused(MIX_FIELDS_FOCUS) && g == owner.group;
             boolean levelFocus = focused && mixer.field == LEVEL_FOCUS;
             boolean panFocus = focused && mixer.field == PAN_FOCUS;
             boolean switchFocus = focused && mixer.field == MUTE_SOLO_FOCUS;
             if (upper) fill(c, x, stripTop(), width, MIX_STRIP_END - stripTop(), PANEL);
-            mixerHeading(c, p, g, color);
+            mixerHeading(c, p, g);
             if (!active) {
                 centered(c, "MIDI ONLY", x, panTop() + 32, width, 14, DIM);
                 continue;
@@ -1324,12 +1358,12 @@ final class TrkrView extends PanelView {
             String balance = pan < 0 ? -pan + "L" : pan > 0 ? pan + "R" : "C";
             centered(c, "PAN", x, panTop() + (upper ? 17 : 20), width, upper ? 13 : 14, DIM);
             drawMixerKnob(c, x + width / 2, (panTop() + panBottom()) * .5f + (upper ? 2 : 0),
-                upper ? 24 : 19, (pan + 100) / 200f, true, panFocus && !upper);
+                upper ? 24 : 19, (pan + 100) / 200f, true, color, panFocus && !upper);
             centered(c, balance, x, panBottom() - (upper ? 9 : 8), width, upper ? 13 : 14, TEXT);
             if (upper && panFocus) mixerFocusOutline(c, x + 7, panTop(), width - 14, panBottom() - panTop());
             if (!upper) controlSurface(c, x, panBottom() + 6, width, faderBottom() - panBottom() + 12, levelFocus, mixer.adjusting);
             centered(c, upper ? "LEVEL" : "LEVEL  " + level + "%", x, faderTop() - (upper ? 14 : 9), width, upper ? 13 : 14, DIM);
-            drawFader(c, x + width / 2, faderTop(), faderBottom(), level, levelFocus && !upper);
+            drawFader(c, x + width / 2, faderTop(), faderBottom(), level, color, levelFocus && !upper);
             if (upper) centered(c, level + "%", x, faderBottom() + 28, width, 13, TEXT);
             if (upper && levelFocus) mixerFocusOutline(c, x + 7, panBottom(), width - 14, mixButtonsTop() - panBottom() - WIDE_GAP);
             for (int button = 0; button < 2; ++button) {
@@ -1345,10 +1379,10 @@ final class TrkrView extends PanelView {
             fill(c, x, stripTop(), width, MIX_STRIP_END - stripTop(), ACTIVE_PANEL);
             centered(c, "BANK " + TrkrBanks.letter(bank.index), x, 109, width, 17, TEXT);
             centered(c, "OUTPUT", x, 135, width, 13, DIM);
-            fill(c, x + 7, 143, width - 14, 1, LINE);
+            fill(c, x + 7, 140.5f, width - 14, 1, LINE);
             centered(c, "LEVEL", x, 162, width, 13, DIM);
             boolean focus = mixerFocused(MIX_BANK_FOCUS);
-            drawFader(c, x + width / 2, MIX_BANK_RAIL_TOP, MIX_BANK_RAIL_BOTTOM, bank.level, false);
+            drawFader(c, x + width / 2, MIX_BANK_RAIL_TOP, MIX_BANK_RAIL_BOTTOM, bank.level, HIT, false);
             centered(c, bank.level + "%", x, 504, width, 13, TEXT);
             if (focus) mixerFocusOutline(c, x + 7, panTop(), width - 14, MIX_STRIP_END - 9 - panTop());
         }
@@ -1364,7 +1398,7 @@ final class TrkrView extends PanelView {
         return solo ? space - space / 2 : space / 2;
     }
 
-    private void drawFader(Canvas c, int center, int top, int bottom, int level, boolean focused) {
+    private void drawFader(Canvas c, int center, int top, int bottom, int level, int accent, boolean focused) {
         int y = bottom - Math.round(level * (bottom - top) / 100f);
         for (int tick = 0; tick <= 10; ++tick) {
             float mark = top + (bottom - top) * tick / 10f;
@@ -1373,11 +1407,11 @@ final class TrkrView extends PanelView {
             fill(c, center + 15, mark, length, 1, LINE);
         }
         fill(c, center - 2, top, 4, bottom - top, LINE);
-        fill(c, center - 2, y, 4, bottom - y, HIT);
+        fill(c, center - 2, y, 4, bottom - y, accent);
         fill(c, center - 14, y - 4.5f, 28, 9, focused ? HIT : TEXT);
     }
 
-    private void drawMixerKnob(Canvas c, float x, float y, float radius, float fraction, boolean bipolar, boolean focused) {
+    private void drawMixerKnob(Canvas c, float x, float y, float radius, float fraction, boolean bipolar, int accent, boolean focused) {
         float start = 140, sweep = 260;
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(2);
@@ -1385,7 +1419,7 @@ final class TrkrView extends PanelView {
         c.drawArc(x - radius, y - radius, x + radius, y + radius, start, sweep, false, paint);
         float zero = start + (bipolar ? sweep / 2 : 0);
         float angle = start + sweep * fraction;
-        paint.setColor(HIT);
+        paint.setColor(accent);
         c.drawArc(x - radius, y - radius, x + radius, y + radius, Math.min(zero, angle),
             Math.abs(angle - zero), false, paint);
         paint.setStyle(Paint.Style.FILL);
@@ -1393,21 +1427,18 @@ final class TrkrView extends PanelView {
         c.drawCircle(x, y, radius * .75f, paint);
         double radians = Math.toRadians(angle);
         float dx = (float) Math.cos(radians), dy = (float) Math.sin(radians);
-        paint.setColor(focused ? HIT : TEXT);
+        paint.setColor(focused ? HIT : accent);
         c.drawLine(x + dx * radius * .32f, y + dy * radius * .32f,
             x + dx * radius * .68f, y + dy * radius * .68f, paint);
     }
 
-    private void drawMixerSwitch(Canvas c, String label, int x, int width, int top, boolean active, boolean focused, int accent) {
-        int height = upper ? 48 : ROW_HEIGHT;
-        fill(c, x, top, width, height, focused && !upper ? PANEL : BACK);
-        int rule = active ? 2 : 1;
-        fill(c, x, top + height - rule, width, rule, active || focused && !upper ? accent : LINE);
-        centered(c, label, x, top + height / 2f + 5, width, 16, active ? accent : DIM);
-        if (focused && upper) mixerFocusOutline(c, x, top, width, height);
+    private void drawMixerSwitch(Canvas c, String label, int x, int width, float top, boolean active, boolean focused, int accent) {
+        float height = upper ? 47.5f : ROW_HEIGHT;
+        toggleFace(c, label, x, top, width, height, active, accent);
+        if (focused) mixerFocusOutline(c, x, top, width, height);
     }
 
-    private void mixerFocusOutline(Canvas c, int x, int y, int width, int height) {
+    private void mixerFocusOutline(Canvas c, float x, float y, float width, float height) {
         int alpha = mixer.adjusting ? 0x42 : 0x21;
         int stroke = mixer.adjusting ? 3 : 2;
         fill(c, x, y, width, height, (alpha << 24) | (HIT & 0x00ffffff));
@@ -1415,17 +1446,24 @@ final class TrkrView extends PanelView {
         box(c, x + inset, y + inset, width - stroke, height - stroke, HIT, stroke);
     }
 
-    private void mixerHeading(Canvas c, Pattern p, int g, int ink) {
+    private void mixerHeading(Canvas c, Pattern p, int g) {
         int x = stripX(g), width = stripWidth(g);
         if (upper) {
-            String lane = TrkrBanks.letter(owner.banks.selected) + ":" + Pattern.PADS[g];
-            centered(c, lane, x, 109, width, 17, TEXT);
+            String bank = TrkrBanks.letter(owner.banks.selected) + ":";
+            paint.setTextSize(17);
+            float prefix = paint.measureText(bank);
+            float left = x + (width - prefix - paint.measureText(Pattern.PADS[g])) / 2;
+            text(c, bank, left, 109, 17, DIM);
+            text(c, Pattern.PADS[g], left + prefix, 109, 17, COLORS[g]);
             centered(c, Pattern.MODELS[p.group(g, 0)], x, 135, width, 13, DIM);
-            fill(c, x + 7, 143, width - 14, 1, LINE);
+            fill(c, x + 7, 140.5f, width - 14, 1, LINE);
         } else {
             fill(c, x, stripTop(), width, owner.group == g ? 2 : 1, owner.group == g ? COLORS[g] : LINE);
-            fittedText(c, Pattern.PADS[g] + "  " + Pattern.MODELS[p.group(g, 0)], x + 4, stripTop() + 24,
-                15, width - 8, ink);
+            int baseline = stripTop() + 24;
+            text(c, Pattern.PADS[g], x + 4, baseline, 15, COLORS[g]);
+            int inset = 4 + Math.round(paint.measureText(Pattern.PADS[g] + "  "));
+            fittedText(c, Pattern.MODELS[p.group(g, 0)], x + inset, baseline, 15, width - inset - 4,
+                p.heardInMix(g) ? TEXT : DIM);
         }
     }
 
@@ -1433,21 +1471,23 @@ final class TrkrView extends PanelView {
         for (int g = 0; g < Pattern.GROUPS; ++g) {
             int x = stripX(g), width = stripWidth(g);
             boolean enabled = pattern.internal(g);
-            int color = pattern.heardInMix(g) ? COLORS[g] : DIM;
-            if (upper) fill(c, x, stripTop(), width, 534 - stripTop(), PANEL);
-            mixerHeading(c, pattern, g, color);
+            int color = COLORS[g];
+            if (upper) fill(c, x, stripTop(), width, MIX_STRIP_END - stripTop(), PANEL);
+            mixerHeading(c, pattern, g);
             if (!enabled) {
-                centered(c, "MIDI ONLY", x, sendTop() + 32, width, 14, DIM);
+                centered(c, "MIDI ONLY", x, sendRowTop(0) + 32, width, 14, DIM);
                 continue;
             }
             for (int row = 0; row < MixEffects.SEND_ORDER.length; ++row) {
-                int y = sendTop() + row * sendStride();
+                float y = sendRowTop(row), height = sendRowHeight(row);
                 int value = pattern.send(g, MixEffects.SEND_ORDER[row]);
                 boolean focused = mixerFocused(MIX_FIELDS_FOCUS) && g == owner.group && row == mixer.field;
-                controlSurface(c, x, y, width, sendHeight(), focused, mixer.adjusting);
-                centered(c, MixEffects.SEND_LABELS[row], x, y + (upper ? 19 : 14), width, upper ? 14 : 12, DIM);
-                drawMixerKnob(c, x + width / 2, y + sendHeight() * .5f, upper ? 22 : 10, value / 100f, false, focused);
-                centered(c, value + "%", x, y + sendHeight() - (upper ? 7 : 3), width, upper ? 14 : 12, TEXT);
+                if (!upper) controlSurface(c, x, (int) y, width, SEND_HEIGHT, focused, mixer.adjusting);
+                else if (focused) mixerFocusOutline(c, x + 7, y, width - 14, height);
+                centered(c, MixEffects.SEND_LABELS[row], x, y + (upper ? 17.5f : 14), width, upper ? 12.5f : 12, DIM);
+                float radius = upper ? Math.min((width - 14) * .3f, (height - 50.5f) * .44f) : 10;
+                drawMixerKnob(c, x + width * .5f, y + height * .5f + (upper ? 1.75f : 0), radius, value / 100f, false, color, focused);
+                centered(c, value + "%", x, y + height - (upper ? 9 : 3), width, upper ? 12.5f : 12, TEXT);
             }
         }
     }
@@ -1878,7 +1918,7 @@ final class TrkrView extends PanelView {
             if (y >= stripTop() && y < MIX_STRIP_END) touchMixerFocus(MIX_BANK_FOCUS, 0);
             return;
         }
-        if (strip >= 0 && y >= stripTop() && y < (mixer.view == SENDS_TAB ? sendTop() : panTop())) {
+        if (strip >= 0 && y >= stripTop() && y < (mixer.view == SENDS_TAB ? sendRowTop(0) : panTop())) {
             touchMixerFocus(MIX_FIELDS_FOCUS, 0);
             owner.group = strip;
             owner.invalidateControls();
@@ -1925,9 +1965,10 @@ final class TrkrView extends PanelView {
             if (g < 0 || !owner.pattern.internal(g)) return false;
             mixGroup = g;
             if (mixer.view == SENDS_TAB) {
-                if (y < sendTop()) return false;
-                int row = (int) ((y - sendTop()) / sendStride());
-                if (row >= MixEffects.SEND_ORDER.length || y - sendTop() - row * sendStride() >= sendHeight()) return false;
+                if (upper && (x < stripX(g) + 7 || x >= stripX(g) + stripWidth(g) - 7)) return false;
+                int row = 0;
+                while (row < MixEffects.SEND_ORDER.length && y >= sendRowTop(row) + sendRowHeight(row)) row++;
+                if (row == MixEffects.SEND_ORDER.length || y < sendRowTop(row)) return false;
                 touchMixerFocus(MIX_FIELDS_FOCUS, row);
                 mixControl = MIX_SEND;
                 mixTarget = MixEffects.SEND_ORDER[row];
@@ -2162,11 +2203,11 @@ final class TrkrView extends PanelView {
 
     private int editLeft() { return upper ? EDIT_LEFT : DECK_LEFT; }
     private int editRight() { return upper ? EDIT_RIGHT : panelRight(); }
-    private int editModeBottom() { return upper ? sampleSoundEditor() ? 138 : 128 : EDIT_MODE_BOTTOM; }
+    private float editModeBottom() { return upper ? sampleSoundEditor() ? 138 : 125.5f : EDIT_MODE_BOTTOM; }
     private int editModeCount() { return owner.editingLocks() ? 4 : 3; }
 
     private void drawEditModes(Canvas c, Pattern p, int g, int model, int mode) {
-        int bottom = editModeBottom();
+        float bottom = editModeBottom();
         int count = editModeCount();
         for (int i = 0; i < count; i++) {
             String label;
@@ -2196,7 +2237,7 @@ final class TrkrView extends PanelView {
             : phrase ? VoicePatch.PHRASE_LABELS[model - Pattern.CUT_MODEL] : VoicePatch.HIT_LABELS[synth];
         int mapField = SamplePatch.regionSourceField(model);
         boolean mapPage = mapField >= 0 && fields[0] == mapField;
-        if (glitch) text(c, "CELL FX  ·  GLT", DECK_LEFT, 219, 17, DIM);
+        if (glitch) text(c, "CELL ACTION  ·  GLT", DECK_LEFT, 219, 17, DIM);
         if (upper && sampleSoundEditor()) {
             String name = owner.sampleName[g];
             fittedText(c, name.isEmpty() ? "No WAV loaded" : name, EDIT_LEFT, 158, 14, 545, DIM);
@@ -2309,6 +2350,14 @@ final class TrkrView extends PanelView {
         return lastRowBottom - cardHeight - (rows - 1 - row) * (cardHeight + EDIT_GAP);
     }
 
+    private float editCardTop(int index) {
+        return upper && owner.envelopeMode() < 2 ? upperEnvelopeRowTop(index / editColumns()) : editFieldY(index);
+    }
+
+    private float editCardHeight() {
+        return upper && owner.envelopeMode() < 2 ? 72.5f : editFieldHeight();
+    }
+
     private int editFieldY(int index) {
         int top;
         if (!upper) top = owner.envelopeMode() < 2 || noiseBankPage() ? 306 : 245;
@@ -2352,8 +2401,9 @@ final class TrkrView extends PanelView {
         int valueColor = hasLock && !bypassed ? COLORS[g] : TEXT;
         int accent = hasLock && !bypassed ? COLORS[g] : upper || focused ? HIT : DIM;
         if (upper) {
-            fill(c, x, y, editFieldWidth(), height, adjusting ? ACTIVE_PANEL : PANEL);
-            box(c, x + .5f, y + .5f, editFieldWidth() - 1, height - 1, focused ? HIT : LINE, 1);
+            float cardTop = editCardTop(index), cardHeight = editCardHeight();
+            fill(c, x, cardTop, editFieldWidth(), cardHeight, adjusting ? ACTIVE_PANEL : PANEL);
+            box(c, x + .5f, cardTop + .5f, editFieldWidth() - 1, cardHeight - 1, focused ? HIT : LINE, 1);
         } else controlSurface(c, x, y, editFieldWidth(), height, focused, adjusting);
         boolean glides = editing && pattern.voiceLockGlides(g, owner.cell, field);
         int inset = upper ? 10 : 8;
@@ -2406,7 +2456,7 @@ final class TrkrView extends PanelView {
         return editLeft() + i * (editRight() - editLeft() + EDIT_GAP) / count;
     }
 
-    private int editFooterTop() { return sampleSoundEditor() ? 468 : EDIT_FOOTER_TOP; }
+    private float editFooterTop() { return sampleSoundEditor() ? 468 : 471.5f; }
     private int editFooterBottom() { return sampleSoundEditor() ? 516 : EDIT_FOOTER_BOTTOM; }
 
     private void drawEditFooter(Canvas c) {
@@ -2418,7 +2468,7 @@ final class TrkrView extends PanelView {
                     : owner.pattern.voiceLockGlides(owner.group, owner.cell, field) ? "  ·  CELL GLIDE" : ""),
                 editLeft(), 474, 12, COLORS[owner.group]);
         } else {
-            text(c, owner.envelopeEditing ? "D-pad adjusts  ·  Select done"
+            if (owner.showHelpers) text(c, owner.envelopeEditing ? "D-pad adjusts  ·  Select done"
                 : "D-pad selects  ·  Select adjusts  ·  Hold a parameter for MIDI Learn",
                 editLeft(), upper ? sampleSoundEditor() ? 450 : 462 : 471, 13, DIM);
         }
@@ -2436,13 +2486,12 @@ final class TrkrView extends PanelView {
                 case FOOT_SLICE: label = "Slice Edit"; break;
                 default: label = locks ? "Clear" : "Save"; break;
             }
-            boolean selected = !locks && action == FOOT_RIGHT;
             int ink = locks && action == FOOT_LEFT && !owner.canUndoLock() ? DIM : TEXT;
             if (upper) {
                 int x = editFooterX(i, actions.length);
                 deckAction(c, label, x, editFooterTop(), editFooterX(i + 1, actions.length) - x - EDIT_GAP,
-                    editFooterBottom() - editFooterTop(), selected, ink);
-            } else footer(c, action, label, selected, ink);
+                    editFooterBottom() - editFooterTop(), false, ink);
+            } else footer(c, action, label, false, ink);
         }
     }
 
@@ -2460,8 +2509,9 @@ final class TrkrView extends PanelView {
         if (x < editLeft() || x >= editRight()) return -1;
         int[] fields = owner.envelopeFields();
         for (int i = 0; i < fields.length; ++i) {
-            int left = editFieldX(i), top = editFieldY(i);
-            if (x >= left && x < left + editFieldWidth() && y >= top && y < top + editFieldHeight()) return i;
+            int left = editFieldX(i);
+            float top = editCardTop(i);
+            if (x >= left && x < left + editFieldWidth() && y >= top && y < top + editCardHeight()) return i;
         }
         return -1;
     }
@@ -2618,7 +2668,7 @@ final class TrkrView extends PanelView {
         int end = Math.max(baseEnvelope[4] + baseEnvelope[3], cellEnvelope[4] + cellEnvelope[3]);
         int left = editLeft(), right = editRight();
         float timeScale = (right - left - 26f) / (float) Math.sqrt(Math.max(1, end));
-        float plotTop = upper ? (sampleSoundEditor() ? 151.5f : 137f) : EDIT_PLOT_TOP;
+        float plotTop = upper ? (sampleSoundEditor() ? 151.5f : 134.5f) : EDIT_PLOT_TOP;
         float plotEnd = upper ? upperEnvelopeRowTop(0) - EDIT_GAP : EDIT_PLOT_BOTTOM + 14;
         float bottom = upper ? plotEnd - 21 : EDIT_PLOT_BOTTOM;
         float traceHeight = upper ? bottom - (plotTop + 29) : EDIT_TRACE_HEIGHT;
@@ -2765,10 +2815,7 @@ final class TrkrView extends PanelView {
                     boolean wasMix = showingMixMeters();
                     int action = headMeters.tap(x, y);
                     if (wasMix != showingMixMeters()) enableMeterCapture(true);
-                    if (action == HeadMeters.GRID) {
-                        owner.selectSurface(TrkrActivity.GRID);
-                    }
-                    else if (action >= 0) owner.selectHead(action);
+                    if (action >= 0) owner.selectHead(action);
                     else invalidate();
                 }
             }
@@ -2984,6 +3031,8 @@ final class TrkrView extends PanelView {
         if (owner.page == TrkrActivity.EDIT && y >= TAB_BOTTOM && y < SOUND_NAV_BOTTOM) {
             int tabs = owner.page == TrkrActivity.EDIT && owner.soundBrowser == null ? 4 : 3;
             int section = columnAt(x, tabs);
+            if (section < 0 || section >= tabs || x >= columnX(section, tabs) + columnWidth(tabs)) return;
+            if (owner.editingLocks() && section != 3) return;
             if (owner.soundBrowser != null) {
                 if (section == 0) return;
                 owner.closeSoundBrowser();
@@ -3081,7 +3130,7 @@ final class TrkrView extends PanelView {
         return 3;
     }
 
-    private static boolean numberAt(float x, float y, int left, int top, int width, int height) {
+    private static boolean numberAt(float x, float y, int left, float top, int width, int height) {
         return x >= left && x < left + width && y >= top && y < top + height;
     }
 
@@ -3164,7 +3213,7 @@ final class TrkrView extends PanelView {
                 owner.envelopeEditing = false;
                 owner.invalidateControls();
             }
-        } else if (y >= (upper ? 82 : EDIT_MODE_TOP) && y < editModeBottom()) {
+        } else if (y >= (upper ? 77 : EDIT_MODE_TOP) && y < editModeBottom()) {
             int mode = (int) ((x - editLeft()) * editModeCount() / (editRight() - editLeft() + EDIT_GAP));
             if (mode == 2 && !Pattern.hasEngineControls(owner.pattern.group(owner.group, 0))) return;
             owner.selectEnvelopeMode(mode);

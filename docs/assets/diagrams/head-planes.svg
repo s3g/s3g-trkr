@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="302" viewBox="0 0 800 302" role="img" aria-labelledby="title desc">
   <title id="title">Grid sheets supply a Head A strike</title>
-  <desc id="desc">Rhythm cell B2 supplies a hit at C2. At the same moment Velocity reads D3 at 96, Probability reads A4 at 75 percent Microtime reads C3 at four milliseconds early and FX reads C1 at B02. These values combine at the Head A strike.</desc>
+  <desc id="desc">Rhythm cell B2 supplies a hit at C2. At the same moment Velocity reads D3 at 96, Probability reads A4 at 75 percent Microtime reads C3 at four milliseconds early and REPEATS reads C1 at B02. These values combine at the Head A strike.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
       <path d="M0 0L10 5L0 10z" fill="#222"/>
@@ -19,7 +19,7 @@
   <path d="M400 175V222" fill="none" stroke="#222" stroke-width="1.5" marker-end="url(#arrow)"/>
   <g fill="#222" font-family="Arial, sans-serif" font-size="16" font-weight="700" text-anchor="middle">
     <text x="88" y="65">RHYTHM</text><text x="244" y="65">VELOCITY</text>
-    <text x="400" y="65">PROBABILITY</text><text x="556" y="65">MICROTIME</text><text x="712" y="65">FX</text>
+    <text x="400" y="65">PROBABILITY</text><text x="556" y="65">MICROTIME</text><text x="712" y="65">REPEATS</text>
     <text x="400" y="255">HEAD A STRIKE</text>
   </g>
   <g fill="#222" font-family="monospace" font-size="15" text-anchor="middle">

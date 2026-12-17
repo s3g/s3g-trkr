@@ -37,7 +37,7 @@ final class OutputSurface {
         if (routing) {
             for (int lane = 0; lane < Pattern.GROUPS; ++lane)
                 panel.deckTab(c, Pattern.PADS[lane], panel.panelColumnX(lane, Pattern.GROUPS),
-                    panel.panelColumnWidth(Pattern.GROUPS), 161, 177, owner.group == lane);
+                    panel.panelColumnWidth(Pattern.GROUPS), 161, 177, owner.group == lane, COLORS[lane], COLORS[lane]);
         } else {
             TrkrAudio audio = owner.audio;
             String state = audio.error.isEmpty() ? audio.streamLive() ? "AUDIO LIVE" : "AUDIO STOPPED" : audio.error;

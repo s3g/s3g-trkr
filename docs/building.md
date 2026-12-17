@@ -1,5 +1,7 @@
 # Build and test s3g TRKR
 
+For shared Thor controls, layout measurements and on-device comparison checks, see the [Thor GUI style guide](https://github.com/s3g/s3g-rout/blob/main/THOR_GUI_STYLE.md).
+
 [Installation and quick start](../README.md)
 
 ## Build an APK
@@ -118,6 +120,16 @@ The test logs the Android input event and dispatch timestamps under
 `TRKR-perf`. Use an analog capture with synchronized clocks to measure
 the elapsed time from input event to output.
 
+To diagnose an audible gap on a device with USB debugging, capture the audio log while reproducing it.
+
+```sh
+adb logcat -s TRKR-audio:I
+```
+
+An `XRUN +N` line reports the increase in Android output underruns since the previous check (every 64 audio blocks). At 48 kHz this covers about 256 ms. The line gives the page, surface and last navigation action at the slowest render in that interval. `peakRenderWallUs` and `sameBlockCpuUs` describe that same block. A large gap between them indicates time the render thread spent off CPU. `queue/buffer` gives the queued frames and buffer size when the counter was read.
+
+Each configured bank lists its playback state and four lane engines. A stopped bank can still show `signal` during a tail or an audition. With bank-local ducking, `sampleMaxUs` gives the largest sampled render time for that bank in the interval (one block in 16 is sampled). Global ducking renders the banks together and reports the rack timing. The log gives context for the underrun, whose exact frame Android does not report.
+
 Wake both Thor displays and run the panel navigation check with the performance APK installed.
 
 ```sh
@@ -125,6 +137,13 @@ adb shell am instrument -w com.s3g.trkr.performance/com.s3g.trkr.PanelNavigation
 ```
 
 The check opens the instrument under the test app’s package, exercises touch on both displays, and compares button rendering across pages. Add `-e screenshots true` before the component name to save page captures in the test app’s files directory.
+
+To investigate audio underruns while opening windows, run the same instrumentation with
+`-e audioWindows true`. It plays a four-lane pattern through the production panels and
+compares Grid playback with repeated visits to Setup, its Settings, Files and Output windows,
+and the Scenes library. A second pass adds a percussion bank. To test a specific number of active banks, add `-e windowBanks N` (1–8). The report lists new Android
+XRUNs, DSP deadline misses and the worst observed render p99 for each phase. The test uses
+the isolated package and creates its own temporary scene entries.
 
 On Thor’s 1920 × 1080 upper display the six envelope plots are checked against ROUT. PERC and SYNTH measure 1800 × 461 pixels for Amp and 1800 × 304 for Filter. SAMPLE measures 1800 × 403 and 1800 × 249. The test checks the edges, the touch targets and the order of D-pad focus. The separate lower-screen Locks pages keep the selected cell visible above them.
 

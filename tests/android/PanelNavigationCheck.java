@@ -17,11 +17,18 @@ import java.lang.reflect.Field;
 public final class PanelNavigationCheck extends Instrumentation {
     private TrkrActivity activity;
     private TrkrView deck, grid;
-    private boolean screenshots;
+    private boolean screenshots, audioWindows;
+    private int windowBanks;
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         screenshots = args != null && "true".equals(args.getString("screenshots"));
+        audioWindows = args != null && "true".equals(args.getString("audioWindows"));
+        if (audioWindows && args.containsKey("windowBanks")) {
+            windowBanks = Integer.parseInt(args.getString("windowBanks"));
+            if (windowBanks < 1 || windowBanks > TrkrBanks.COUNT)
+                throw new IllegalArgumentException("windowBanks must be 1–" + TrkrBanks.COUNT);
+        }
         start();
     }
 
@@ -45,6 +52,11 @@ public final class PanelNavigationCheck extends Instrumentation {
                 SystemClock.sleep(50);
             } while (SystemClock.uptimeMillis() < deadline);
             require(measured[0], "Wake both Thor displays before running the two-screen panel check");
+            if (audioWindows) {
+                result.putString("stream", checkAudioWindows());
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
             runOnMainSync(() -> {
                 try { checkPages(); }
                 catch (Throwable error) { failed[0] = error; }
@@ -100,6 +112,35 @@ public final class PanelNavigationCheck extends Instrumentation {
         activity.selectDeckPage(TrkrActivity.HEAD);
     }
 
+    private void checkFirstActionRows() throws Exception {
+        String[] pages = {"lanes", "table", "fill", "scenes", "setup", "instrument", "bank"};
+        int[] headers = {52, 142, 225, 308, 392, 475, 560};
+        for (int i = 0; i < pages.length; ++i) {
+            tap(deck, headers[i], 32);
+            try (Frame page = frame(deck, "spacing-" + pages[i])) {
+                // Filled actions and underlined tabs share the same lower edge.
+                float x = 235;
+                require(page.pixel(x, 233.5f) != PanelView.BACK
+                    && page.pixel(x, 234) == PanelView.BACK
+                    && page.pixel(x, 251) == PanelView.BACK
+                    && page.pixel(x, 299.5f) != PanelView.BACK
+                    && page.pixel(x, 300) == PanelView.BACK, pages[i] + " first-row or playhead bounds");
+                if (i != 2 && i != 5 && i != 6)
+                    require(page.pixel(x, 251.5f) != PanelView.BACK, pages[i] + " first action top");
+            }
+        }
+        for (TrkrBanks.Mode mode : TrkrBanks.Mode.values()) {
+            activity.setBankMode(mode.ordinal());
+            tap(deck, 475, 32);
+            try (Frame page = frame(deck, "spacing-" + mode.name().toLowerCase(java.util.Locale.ROOT))) {
+                require(page.pixel(235, 299.5f) != PanelView.BACK && page.pixel(235, 300) == PanelView.BACK,
+                    mode + " instrument row bounds");
+            }
+        }
+        activity.setBankMode(TrkrBanks.Mode.PERC.ordinal());
+        tap(deck, 52, 32);
+    }
+
     private void checkPages() throws Exception {
         activity.selectBank(0);
         activity.setBankMode(TrkrBanks.Mode.PERC.ordinal());
@@ -107,6 +148,7 @@ public final class PanelNavigationCheck extends Instrumentation {
         activity.selectPlane(0);
         if (activity.audio.playing) activity.togglePlay();
         checkBankMixerNavigation();
+        checkFirstActionRows();
         try (Frame home = frame(deck, "lanes")) {
             tap(deck, 392, 32);
             try (Frame setup = frame(deck, "setup")) {
@@ -119,29 +161,36 @@ public final class PanelNavigationCheck extends Instrumentation {
                 try (Frame reopened = frame(recreated, null)) {
                     require(setup.bitmap.sameAs(reopened.bitmap), "Recreated lower display must still show Setup");
                 }
-                tap(deck, 80, 345);
+                require(setup.pixel(24, 250) == PanelView.BACK && setup.pixel(24, 253) == PanelView.PANEL
+                    && setup.pixel(24, 299) == PanelView.PANEL && setup.pixel(24, 301) == PanelView.BACK
+                    && setup.pixel(24, 315) == PanelView.BACK && setup.pixel(24, 318) == PanelView.PANEL
+                    && setup.pixel(24, 364) == PanelView.PANEL && setup.pixel(24, 366) == PanelView.BACK,
+                    "Setup rows must match the ROUT and SLAB reference");
+                tap(deck, 80, 303);
+                require(!activity.setupFiles, "Setup gutter triggered Files");
+                tap(deck, 80, 277);
                 require(activity.setupFiles, "Setup opens Files");
                 try (Frame files = frame(deck, "files")) {
-                    require(setup.sameButtonBounds(files, 19, 322, 157, 370), "Files and Back share their position");
+                    require(setup.sameButtonBounds(files, 21, 252, 161, 300), "Files and Back share their position");
                     home.sameTransport(files);
                 }
-                tap(deck, 80, 345);
+                tap(deck, 80, 277);
                 require(!activity.setupFiles, "Files returns to Setup");
-                tap(deck, 590, 300);
+                tap(deck, 590, 298);
                 try (Frame record = frame(deck, "record")) {
                     require(record.pixel(40, 330) == PanelView.PANEL, "Capture row opened");
-                    require(setup.sameButtonBounds(record, 459, 254, 599, 303), "Record and Back rectangles differ");
+                    require(setup.sameButtonBounds(record, 459, 252, 599, 300), "Record and Back rectangles differ");
                     home.sameTransport(record);
                 }
-                tap(deck, 590, 300);
+                tap(deck, 590, 298);
                 try (Frame returned = frame(deck, null)) {
                     require(setup.bitmap.sameAs(returned.bitmap), "second tap did not restore Setup");
                 }
             }
-            tap(deck, 100, 277);
+            tap(deck, 100, 345);
             require(activity.timingMidi, "Setup MIDI I/O");
             frame(deck, "midi-io").close();
-            tap(deck, 100, 277);
+            tap(deck, 100, 345);
             require(!activity.timingMidi, "MIDI detail still active after Back");
             tap(deck, 370, 277);
             require(activity.outputPanel, "Output");
@@ -151,31 +200,28 @@ public final class PanelNavigationCheck extends Instrumentation {
 
             tap(deck, 308, 32);
             require(deck.moveConsoleFocus(0, 1, true), "Scenes accepts lower focus");
-            deck.moveConsoleFocus(0, 1, false);
-            deck.moveConsoleFocus(0, 1, false);
             for (int i = 0; i < 3; i++) deck.moveConsoleFocus(1, 0, false);
             require(deck.activateConsoleFocus() && deck.showingConsoleProjectDetail(), "Scenes D-pad opens Patterns");
-            deck.moveConsoleFocus(0, 1, false);
-            deck.moveConsoleFocus(0, 1, false);
+            deck.moveConsoleFocus(0, -1, false);
             require(deck.activateConsoleFocus() && activity.sceneLibrary, "Patterns D-pad returns to Scenes");
             require(deck.activateConsoleFocus() && deck.showingConsoleProjectDetail(), "Scenes preserves Patterns focus");
-            tap(deck, 355, 414);
+            tap(deck, 355, 276);
             for (int view : new int[]{SongDesk.PATTERNS, SongDesk.KITS}) {
                 int index = 3 + view;
                 int x = 52 + index * 584 / 6;
-                tap(deck, x, 436);
+                tap(deck, x, 296);
                 require(activity.song.view() == view && deck.showingConsoleProjectDetail(), "open Scenes item " + view);
                 try (Frame detail = frame(deck, new String[]{"patterns", "kits"}[view])) {
                     home.sameTransport(detail);
-                    require(detail.pixel(x, 436) == PanelView.PANEL, "missing Back at Scenes opener");
+                    require(detail.pixel(x, 296) == PanelView.PANEL, "missing Back at Scenes opener");
                 }
-                tap(deck, x, 436);
+                tap(deck, x, 296);
                 require(activity.sceneLibrary && !deck.showingConsoleProjectDetail(), "return to Scenes " + view);
             }
-            tap(deck, 550, 415);
+            tap(deck, 550, 276);
             require(activity.chainsPanel, "Chains opens");
             frame(grid, "chains").close();
-            tap(deck, 550, 415);
+            tap(deck, 550, 276);
             require(!activity.chainsPanel, "Chains returns");
 
             tap(deck, 142, 32);
@@ -199,12 +245,14 @@ public final class PanelNavigationCheck extends Instrumentation {
             tap(deck, 125, 406);
             require(!activity.clipboardOpen && activity.microtimeGrid, "Return from Region");
             tap(deck, 392, 32);
-            tap(deck, 100, 277);
+            tap(deck, 100, 345);
+            require(activity.timingMidi, "MIDI detail opens over Microtime");
             activity.onBackPressed();
             require(activity.microtimeGrid && !activity.timingMidi, "Back must close MIDI before leaving Microtime");
             tap(deck, 142, 32);
             for (int i = 1; i <= 3; i++) {
                 tap(deck, 94 + i * 145, 86);
+                require(activity.surface == i, "lower tab selects surface " + i);
                 if (i == TrkrActivity.GEOMETRY) {
                     tap(grid, 523, 273);
                     require(activity.group == 3, "outer geometry ring selects Y at its new position");
@@ -240,14 +288,23 @@ public final class PanelNavigationCheck extends Instrumentation {
                         activity.togglePlay();
                     }
                 }
-                frame(grid, new String[]{"", "geometry", "warps", "meters"}[i]).close();
+                try (Frame surface = frame(grid, new String[]{"", "geometry", "warps", "meters"}[i])) {
+                    require(surface.pixel(784, 32) == PanelView.BACK && surface.pixel(928, 32) == PanelView.BACK,
+                        "tabbed surface draws no Back button " + i);
+                }
                 tap(grid, 887, 36);
-                require(activity.surface == TrkrActivity.GRID, "upper Back on surface " + i);
+                require(activity.surface == i, "former Back area leaves surface selected " + i);
             }
+            tap(deck, 94, 86);
+            require(activity.surface == TrkrActivity.GRID, "lower Grid tab returns from Meters");
 
             tap(grid, 110, 32);
             tap(grid, 666, 509);
             require(activity.editingLocks(), "Locks");
+            int lockedLane = activity.group, lockedCell = activity.cell;
+            for (int x : new int[]{90, 235, 380}) tap(deck, x, 82);
+            require(activity.editingLocks() && activity.soundBrowser == null && activity.group == lockedLane
+                    && activity.cell == lockedCell, "former sound tabs cannot leave or retarget cell locks");
             try (Frame row = frame(grid, "locks")) {
                 require(row.pixel(404, 500) == PanelView.PANEL && row.pixel(538, 500) == PanelView.PANEL
                     && row.pixel(666, 500) == PanelView.ACTIVE_PANEL, "Locks actions have mismatched fills");
@@ -277,8 +334,9 @@ public final class PanelNavigationCheck extends Instrumentation {
             require(activity.audio.playing, "left edge of lock Play missed");
             tap(deck, 22, 496);
             require(!activity.audio.playing, "lock Pause");
-            tap(grid, 666, 509);
-            require(!activity.editingLocks(), "Locks return");
+            tap(deck, 530, 82);
+            require(!activity.editingLocks() && activity.group == lockedLane && activity.cell == lockedCell,
+                    "lock editor Back preserves the originating lane and cell");
 
             for (TrkrBanks.Mode mode : new TrkrBanks.Mode[]{TrkrBanks.Mode.PERC, TrkrBanks.Mode.SYNTH, TrkrBanks.Mode.SAMPLE}) {
                 activity.setBankMode(mode.ordinal());
@@ -344,10 +402,11 @@ public final class PanelNavigationCheck extends Instrumentation {
                 require(activity.page == TrkrActivity.MIXER && activity.mixerFocus.view == i, "mixer view " + i);
                 if (i == 0) {
                     try (Frame mix = frame(grid, "mix-opening")) {
+                        checkLaneHeadings(mix);
                         require(mix.pixel(43, 519) == PanelView.PANEL && mix.pixel(43, 523) != PanelView.PANEL,
                             "channel strip bottom follows ROUT");
-                        require(mix.pixel(70, 143) == PanelView.LINE && mix.pixel(65, 506) == PanelView.LINE,
-                            "ROUT heading divider and switch underline");
+                        require(mix.pixel(70, 140.5f) == PanelView.LINE && mix.pixel(65, 475) == PanelView.BACK,
+                            "ROUT heading divider and inactive switch face");
                     }
                     checkMixStrip();
                 }
@@ -356,7 +415,9 @@ public final class PanelNavigationCheck extends Instrumentation {
                     activity.pattern.setSend(1, MixEffects.KEY_SEND, 35);
                     activity.mixChanged();
                 }
-                frame(grid, new String[]{"mix", "sends", "fx"}[i]).close();
+                try (Frame page = frame(grid, new String[]{"mix", "sends", "fx"}[i])) {
+                    if (i == 1) checkLaneHeadings(page);
+                }
             }
             for (int i = 0; i < deck.consoleEffects().length; ++i) {
                 deck.selectConsoleEffect(i);
@@ -447,6 +508,115 @@ public final class PanelNavigationCheck extends Instrumentation {
         activity.edited();
     }
 
+    private String checkAudioWindows() throws Exception {
+        StringBuilder report = new StringBuilder();
+        java.util.ArrayList<File> fixtures = new java.util.ArrayList<>();
+        runOnMainSync(() -> {
+            activity.selectBank(0);
+            activity.setBankMode(TrkrBanks.Mode.PERC.ordinal());
+            activity.audio.playing = false;
+            for (TrkrBanks.Slot slot : activity.banks.slots) {
+                if (slot.configured) {
+                    slot.running = slot.index == 0;
+                    activity.audio.controlBank(slot.index, slot.controls());
+                }
+            }
+            prepareTimingBank(false);
+            activity.selectSurface(TrkrActivity.GRID);
+            tap(deck, 43, 32);
+        });
+        try {
+            org.json.JSONObject template = activity.banks.snapshot();
+            String label = "XRUN check " + SystemClock.uptimeMillis() + " ";
+            for (int i = 0; i < 8; i++) fixtures.add(activity.banks.saveScene(label + i, template));
+            measureWindows(report, "Stopped Grid", 0);
+            runOnMainSync(activity::togglePlay);
+            int[] loads = windowBanks == 0 ? new int[]{1, 2} : new int[]{windowBanks};
+            for (int banks : loads) {
+                runOnMainSync(() -> {
+                    for (int i = 1; i < banks; i++) {
+                        activity.selectBank(i);
+                        require(activity.banks.selected == i, "benchmark bank selection");
+                        activity.setBankMode(TrkrBanks.Mode.PERC.ordinal());
+                        prepareTimingBank(true);
+                    }
+                    activity.selectBank(0);
+                });
+                require(activity.audio.playing, "transport stays running across bank setup");
+                measureWindows(report, banks + " bank Grid", 0);
+                measureWindows(report, banks + " bank Setup", 1);
+                measureWindows(report, banks + " bank Scenes", 2);
+                measureWindows(report, banks + " bank Grid again", 0);
+            }
+        } finally {
+            runOnMainSync(() -> { if (activity.audio.playing) activity.togglePlay(); });
+            for (File fixture : fixtures) activity.banks.deleteScene(fixture);
+        }
+        return report.toString();
+    }
+
+    private void prepareTimingBank(boolean physical) {
+        TrkrBanks.Slot slot = activity.banks.slots[activity.banks.selected];
+        Pattern pattern = PerformanceActivity.densePattern();
+        int[] engines = physical ? new int[]{MediumPatch.ID, MembraneKickPatch.ID, MediumPatch.ID, 1}
+            : new int[]{0, 1, 2, 4};
+        for (int lane = 0; lane < Pattern.GROUPS; lane++) pattern.setGroup(lane, 0, engines[lane]);
+        slot.running = true;
+        slot.muted = false;
+        slot.level = 60;
+        slot.lanes = TrkrAudio.ALL_LANES;
+        activity.pattern = slot.pattern = pattern;
+        activity.audio.controlBank(slot.index, slot.controls());
+        activity.audio.change(pattern);
+    }
+
+    private void measureWindows(StringBuilder report, String name, int navigation) throws Exception {
+        runOnMainSync(() -> {
+            tap(deck, navigation == 1 ? 392 : navigation == 2 ? 308 : 43, 32);
+            if (navigation == 0) activity.selectSurface(TrkrActivity.GRID);
+        });
+        int xruns = activity.audio.underruns, deadlines = activity.audio.deadlineMisses;
+        long start = System.nanoTime(), lastWindow = start;
+        boolean playing = activity.audio.playing;
+        long[] signal = {0, -1, -1};
+        int windows = 0, worstP99 = 0, worstMax = 0, action = 0;
+        AudioTiming.Snapshot observed = null;
+        while (System.nanoTime() - start < 16_000_000_000L) {
+            if (navigation == 1) {
+                int step = action % 6;
+                runOnMainSync(() -> tap(deck, step < 2 ? 80 : step < 4 ? 370 : 240, 277));
+                if (step >= 4) sceneDialog("Settings", root -> button(root, "Cancel"));
+            } else if (navigation == 2) {
+                runOnMainSync(() -> tap(deck, 255, 276));
+                sceneDialog("Scenes", root -> button(root, "Close"));
+            }
+            action++;
+            SystemClock.sleep(400);
+            runOnMainSync(() -> {
+                signal[0] = Math.max(signal[0], activity.readout[Pattern.DISPLAY_PEAK]);
+                signal[2] = activity.readout[0] & 0xffffffffL;
+                if (signal[1] == -1) signal[1] = signal[2];
+            });
+            AudioTiming.Snapshot s = activity.audio.timing;
+            if (s != null && s.stamp > lastWindow && s.stamp - s.windowNs >= start) {
+                windows++;
+                lastWindow = s.stamp;
+                observed = s;
+                worstP99 = Math.max(worstP99, s.renderP99);
+                worstMax = Math.max(worstMax, s.renderMax);
+            }
+        }
+        require(windows >= 2, "missing complete render windows in " + name);
+        require(activity.audio.playing == playing, "transport changed in " + name);
+        require(!playing || signal[0] > 0 && signal[1] != signal[2], "no advancing audible fixture in " + name);
+        String row = name + "  " + observed.route + " " + observed.rate + " Hz  buffer " + observed.bufferFrames
+            + "  XRUN +" + (activity.audio.underruns - xruns) + "  render misses +" + (activity.audio.deadlineMisses - deadlines)
+            + "  render p99/max " + worstP99 + "/" + worstMax + " us  windows " + windows + "  PCM peak " + signal[0]
+            + (navigation == 0 ? "" : "  actions " + action);
+        report.append(row).append('\n');
+        android.util.Log.i("TRKR-perf", row);
+    }
+
     private void checkSceneLibrary() throws Exception {
         String prefix = "Check " + SystemClock.uptimeMillis();
         String legacyName = prefix + " Original", renamed = prefix + " Renamed";
@@ -474,7 +644,7 @@ public final class PanelNavigationCheck extends Instrumentation {
                 activity.chains.newChain();
                 activity.chains.addScene(legacy);
                 tap(deck, 308, 32);
-                tap(deck, 255, 415);
+                tap(deck, 255, 276);
             });
             sceneDialog("Scenes", root -> button(root, "Manage"));
             sceneDialog(legacyName, root -> choose(root, "Rename"));
@@ -569,7 +739,8 @@ public final class PanelNavigationCheck extends Instrumentation {
     }
 
     private static <T extends android.view.View> T find(android.view.View view, Class<T> type, String text) {
-        if (type.isInstance(view) && (text == null || ((android.widget.TextView)view).getText().toString().equalsIgnoreCase(text)))
+        if (type.isInstance(view) && (text == null || text.contentEquals(view.getContentDescription() == null ? "" : view.getContentDescription())
+                || ((android.widget.TextView)view).getText().toString().equalsIgnoreCase(text)))
             return type.cast(view);
         if (view instanceof android.view.ViewGroup) {
             android.view.ViewGroup group = (android.view.ViewGroup)view;
@@ -624,6 +795,19 @@ public final class PanelNavigationCheck extends Instrumentation {
         activity.audio.sceneDuck = original;
     }
 
+    private void checkLaneHeadings(Frame page) {
+        int x = PanelView.WIDE_LEFT;
+        for (int lane = 0; lane < Pattern.GROUPS; lane++) {
+            boolean found = false;
+            while (!found && x < PanelView.WIDE_RIGHT) {
+                for (int y = 94; y <= 109 && !found; y++)
+                    found = page.pixel(x, y) == PanelView.COLORS[lane];
+                x++;
+            }
+            require(found, "strip header identifies lane " + Pattern.PADS[lane] + " in its BPM color");
+        }
+    }
+
     private void checkMixStrip() throws Exception {
         int lane = activity.group, bank = activity.banks.selected;
         int bankLevel = activity.banks.slots[bank].level, laneLevel = activity.pattern.level(lane);
@@ -655,10 +839,10 @@ public final class PanelNavigationCheck extends Instrumentation {
         }
         tap(grid, 305, 102);
         try (Frame mixer = frame(grid, "mix-switches")) {
-            require(mixer.pixel(65, 475) == PanelView.BACK && mixer.pixel(150, 475) == PanelView.BACK,
-                "mute and solo retain the ROUT tab face");
-            require(mixer.pixel(65, 506) == (mute ? PanelView.LINE : 0xffffa89b)
-                && mixer.pixel(150, 506) == (solo ? PanelView.LINE : PanelView.HIT), "mute and solo underlines");
+            checkLaneHeadings(mixer);
+            require(mixer.pixel(51, 468) == (mute ? PanelView.BACK : PanelView.ACTIVE_PANEL)
+                && mixer.pixel(145, 468) == (solo ? PanelView.BACK : PanelView.ACTIVE_PANEL),
+                "mute and solo show the latched face after focus moves");
         }
         tap(grid, 120, 485);
         require(activity.pattern.muted(0) != mute && activity.pattern.soloed(0) != solo, "switch gap is inert");
@@ -673,7 +857,7 @@ public final class PanelNavigationCheck extends Instrumentation {
             boolean amp = mode == 0;
             tap(grid, amp ? 130 : 466, 102);
             require(activity.envelopeMode() == mode, "envelope tab " + bank);
-            float top = sample ? 151.5f : 137f;
+            float top = sample ? 151.5f : 134.5f;
             float end = sample ? amp ? 353f : 276f : amp ? 367.5f : 289f;
             int cardY = Math.round(end) + 7;
             String kind = amp ? "amp" : "filter";
@@ -799,13 +983,23 @@ public final class PanelNavigationCheck extends Instrumentation {
         require(shape.sameShape(committed), "Interrupted strokes retain the committed curve");
         tap(grid, 177, 483);
         require(activity.song.auditioningWarp(), "audition draft from drawing");
-        tap(grid, 700, 47);
+        tap(grid, 410, 47);
+        tap(grid, 410, 47);
+        try (Frame params = frame(grid, null)) {
+            require(params.pixel(410, 72) == PanelView.HIT && params.pixel(285, 72) != PanelView.HIT,
+                    "Parameters stays selected on a second tap");
+            require(params.pixel(30, 362) == PanelView.PANEL, "editable warp field has a card face");
+        }
         dragTo(grid, 345, 453, 385, 453);
         require(shape.value(pass, SongWarps.FIRST_POINT) > 8 && shape.value(pass, SongWarps.FIRST_POINT) < 62,
                 "drawn timing can be fine-tuned from the parameter slider");
         frame(grid, "warp-parameters").close();
-        tap(grid, 700, 47);
-        frame(grid, "warp-drawn").close();
+        tap(grid, 285, 47);
+        tap(grid, 285, 47);
+        try (Frame draw = frame(grid, "warp-drawn")) {
+            require(draw.pixel(285, 72) == PanelView.HIT && draw.pixel(410, 72) != PanelView.HIT,
+                    "Draw stays selected on a second tap");
+        }
         activity.song.library.warpDraft = before;
         activity.song.warpPass = oldPass;
         activity.song.save();
@@ -837,14 +1031,14 @@ public final class PanelNavigationCheck extends Instrumentation {
 
     private Frame frame(PanelView panel, String name) throws Exception {
         Frame result = new Frame(panel);
-        if (name != null && (name.equals("mix-opening") || name.equals("geometry") || name.equals("warps")
-                || name.equals("meters") || name.equals("slice-editor") || name.equals("chains")
+        if (name != null && (name.equals("mix-opening") || name.equals("slice-editor") || name.equals("chains")
                 || name.equals("fx") || name.startsWith("engine-"))) {
             require(result.pixel(784, 32) == PanelView.PANEL && result.pixel(928, 32) == PanelView.PANEL
-                && result.pixel(780, 32) != PanelView.PANEL && result.pixel(784, 74) != PanelView.PANEL,
+                && result.pixel(779, 32) != PanelView.PANEL && result.pixel(784, 74) != PanelView.PANEL,
                 name + " header Back differs from ROUT");
-            require(panel.wideBack(782, 24) && !panel.wideBack(781, 40)
-                && !panel.wideBack(800, 73) && !panel.wideBack(930, 32), name + " Back touch area");
+            require(panel.wideBack(780, 20.5f) && panel.wideBack(929.5f, 73)
+                && !panel.wideBack(779.5f, 40) && !panel.wideBack(800, 20)
+                && !panel.wideBack(800, 73.5f) && !panel.wideBack(930, 32), name + " Back touch area");
         }
         if (screenshots && name != null) {
             File image = new File(activity.getFilesDir(), "panel-" + name + ".png");
