@@ -1093,6 +1093,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
         usbMidi.close();
         if (collisionEditor != null) collisionEditor.dismiss();
         if (sliceEditor != null) sliceEditor.dismiss();
+        song.stopUsbShare();
         song.stopShare();
         files.shutdown();
         audio.close();

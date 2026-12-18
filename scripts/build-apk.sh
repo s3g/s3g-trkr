@@ -69,12 +69,12 @@ done
 mkdir -p "$work/generated"
 "$tools/aidl" -o"$work/generated" "$root/src/aidl/com/s3g/trkr/IUsbMidi.aidl"
 javac --release 8 -encoding UTF-8 -classpath "$classpath" \
-    -d "$work/classes" "$root"/src/com/s3g/trkr/*.java "$work/generated/com/s3g/trkr/IUsbMidi.java" ${extra_sources[@]+"${extra_sources[@]}"}
+    -d "$work/classes" "$root"/src/com/s3g/trkr/*.java "$root"/src/com/s3g/finder/*.java "$work/generated/com/s3g/trkr/IUsbMidi.java" ${extra_sources[@]+"${extra_sources[@]}"}
 jar cf "$work/classes.jar" -C "$work/classes" .
 "$tools/d8" --min-api 26 --lib "$android" --output "$work/dex" "$work/classes.jar" "${libraries[@]}"
 "$tools/aapt2" compile --dir "$root/res" -o "$work/resources.zip"
 "$tools/aapt2" link -R "$work/resources.zip" --manifest "$manifest" -I "$android" -A "$work/assets" \
-    --min-sdk-version 26 --target-sdk-version 34 --version-code 74 --version-name 0.27.8-test.8 \
+    --min-sdk-version 26 --target-sdk-version 34 --version-code 76 --version-name 0.27.8-test.10 \
     -o "$work/trkr.apk"
 cp "$work/dex/classes.dex" "$work/"
 cp "$native/libtrkr.so" "$work/lib/arm64-v8a/"

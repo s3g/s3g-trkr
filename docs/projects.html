@@ -89,7 +89,8 @@
           </a>
         </figure>
         <p>Open <strong>SCENES → CHAINS</strong>. Select a saved chain or choose <strong>NEW CHAIN</strong> in the upper-screen list. Use <strong>ADD SCENE</strong> or <strong>ADD REST</strong>. Tap a row’s duration to choose Beats or Phrase, use <strong>− / +</strong> to adjust it, and use the arrows or <strong>REMOVE</strong> to edit the order. Tap <strong>SAVE</strong> to keep the chain.</p>
-        <p><strong>BEATS</strong> allows quarter-beat increments. <strong>PHRASE REPEATS</strong> measures the duration in repeats of the scene’s longest active trigger loop. Chains follow the current BPM and recall each scene’s banks and warps. Each phrase repeat restarts the banks together. TRKR prepares the next scene while the current one plays. If sample loading overruns the selected duration, the current scene continues until the next is ready.</p>
+        <p><strong>BEATS</strong> sets a step’s duration in quarter-beat increments. <strong>PHRASE REPEATS</strong> uses the scene’s <strong>Phrase Length</strong>. Auto follows the longest active trigger loop. To use a shorter lane as the clock, hold the scene name in Library, choose <strong>Phrase Length</strong> and select its bank and lane. For example, a three-beat lane with two repeats gives the step six beats. <strong>Set Beats</strong> gives the scene a fixed phrase length.</p>
+        <p>When a chain recalls a scene, each bank uses its saved running state and enabled lanes. If an expected lane is silent, check the bank transport on <strong>LANES</strong>, the lane’s trigger path and its mute setting, then use <strong>SCENES → UPDATE</strong>. Chains follow the current BPM and recall each scene’s banks and warps. Each phrase repeat restarts the banks together. TRKR prepares the next scene while the current one plays. If sample loading overruns the selected duration, the current scene continues until the next is ready.</p>
         <p>Use <strong>PLAY</strong>, <strong>PAUSE</strong>, <strong>STOP</strong>, <strong>REWIND</strong> or <strong>LOOP</strong>. Tap a step during playback to jump to it. The D-pad highlights a step and <strong>SELECT</strong> jumps to it during playback or opens its editor while stopped. <strong>CLOSE VIEW</strong> leaves the editor with playback running. <strong>STOP &amp; EXIT</strong> stops the chain and closes the editor. Chains are saved locally and refer to scenes in the scene library.</p>
         <h2 id="recording">Record a performance</h2>
         <p>Open <strong>SETUP → RECORD → CAPTURE</strong>. Choose a format and, for video, approve Android’s screen capture prompt. Keep TRKR open and tap <strong>STOP TAKE</strong> in Record or on the Chains footer to finish. All formats capture the stereo output with its effects.</p>
@@ -138,24 +139,9 @@
         <p>Loading a library WAV makes a working copy for the head. Its original
         stays in the folder, and reorganizing the original in Android Files
         keeps the working copy available to the current project.</p>
-        <h2 id="web-sharing-over-wi-fi-or-usb">Web sharing over Wi-Fi or USB</h2>
-        <p>For Wi-Fi, connect the Thor and your computer or phone to the same Wi-Fi
-        network. In <strong>SETUP → FILES</strong>, use <strong>WEB TRANSFER</strong> and
-        choose <strong>Wi-Fi</strong>. Open the address shown on the Thor in a browser and enter the
-        pairing code.</p>
-        <p>For USB, choose <strong>WEB TRANSFER → USB</strong>. On your computer, install Python 3.8 or
-        later and put <code>adb</code> on your PATH.
-        <a href="https://developer.android.com/tools/releases/platform-tools">Android SDK Platform-Tools</a></p>
-        <p>Connect the Thor with a USB data cable, enable USB debugging, and approve the
-        connection on the device. From the <a href="https://github.com/s3g/s3g-trkr">TRKR repository</a> on your computer, run
-        <code>python3 scripts/usb-share.py</code> and enter the pairing code
-        shown on the Thor. The helper opens the browser at
-        <code>http://127.0.0.1:8766/</code>. It also accepts <code>--serial</code> to select your Thor
-        when multiple Android devices are attached.</p>
-        <p>On macOS, run <code>python3 scripts/usb-share.py --install</code> once with the Thor
-        connected. The Mac restores the USB forward automatically while you are
-        signed in. Enable sharing on the Thor and open the same browser address.
-        Allow a few seconds after reconnecting the USB cable.</p>
+        <h2 id="web-sharing-over-wi-fi-or-usb">Wi-Fi sharing and USB Finder</h2>
+        <p>For Wi-Fi, choose <strong>Setup → Files → Wi-Fi share</strong>. Open the displayed address on the same Wi-Fi network and enter the pairing code.</p>
+        <p>For USB, link the app folder under <strong>Setup → Files → App folder</strong> and select <strong>USB Finder</strong>. Connect the THOR by USB, enable USB debugging and approve your Mac. With Android SDK Platform-Tools installed, double-click <code>scripts/Mount TRKR.command</code> from the TRKR repository. Finder opens <code>~/Volumes/s3g TRKR</code>. Copy files and folders there, then eject the volume before stopping the share.</p>
         <p>Under <strong>Recordings</strong>, click a finished MP4 or stereo WAV to download it. Click <strong>Refresh recordings</strong> after saving another take.</p>
         <p>Download a complete song backup, the saved pattern bank, or the original
         WAV assigned to any head. WAV downloads and uploads preserve existing cue
@@ -166,14 +152,12 @@
         <p>Before you choose a TRKR folder, uploads go to <strong>Received files</strong>. That
         temporary inbox can hold up to 64 files or 256 MiB. Choosing a TRKR
         folder during the session copies existing inbox files into it. <strong>Stop
-        sharing</strong> ends the session. Use <code>python3 scripts/usb-share.py --uninstall</code>
-        to turn off automatic forwarding on macOS, then
-        <code>python3 scripts/usb-share.py --close</code> to remove the current ADB rule.</p>
+        sharing</strong> ends the session.</p>
         <h2 id="table-spreadsheets">Table spreadsheets</h2>
         <p>In <strong>SETUP → FILES</strong>, choose <strong>IMPORT TABLES</strong> or <strong>EXPORT TABLES</strong> to work
-        with <code>Tables.xlsx</code> through Android's file picker. The paired USB page also has
+        with <code>Tables.xlsx</code> through Android's file picker. The paired Wi-Fi page also has
         <strong>Table spreadsheet</strong> for download. Send a workbook back and choose
-        <strong>Import tables</strong> under <strong>WEB TRANSFER → Received files</strong>. Edit the workbook in
+        <strong>Import tables</strong> under <strong>WI-FI SHARE → Received files</strong>. Edit the workbook in
         Excel or Google Sheets and save or download it as Microsoft Excel (<code>.xlsx</code>).</p>
         <p>The workbook uses the same cell addresses as the tracker. <strong>Rhythm</strong>
         uses X for a hit and --- for a rest. <strong>Pitch</strong> and <strong>Velocity</strong> use
@@ -192,7 +176,7 @@
       </main>
       <nav class="toc" aria-label="On this page">
         <h2>On this page</h2>
-        <ul><li><a href="#scenes">Scenes</a></li><li><a href="#patterns">Patterns</a></li><li><a href="#kits">Kits</a></li><li><a href="#clipboard">Clipboard</a></li><li><a href="#chains">Chains</a></li><li><a href="#recording">Record a performance</a></li><li><a href="#resampling">Resampling</a></li><li><a href="#song-files-and-pattern-packs">Project files and pattern packs</a></li><li><a href="#trkr-folder">TRKR folder</a></li><li><a href="#web-sharing-over-wi-fi-or-usb">Web sharing over Wi-Fi or USB</a></li><li><a href="#table-spreadsheets">Table spreadsheets</a></li></ul>
+        <ul><li><a href="#scenes">Scenes</a></li><li><a href="#patterns">Patterns</a></li><li><a href="#kits">Kits</a></li><li><a href="#clipboard">Clipboard</a></li><li><a href="#chains">Chains</a></li><li><a href="#recording">Record a performance</a></li><li><a href="#resampling">Resampling</a></li><li><a href="#song-files-and-pattern-packs">Project files and pattern packs</a></li><li><a href="#trkr-folder">TRKR folder</a></li><li><a href="#web-sharing-over-wi-fi-or-usb">Wi-Fi sharing and USB Finder</a></li><li><a href="#table-spreadsheets">Table spreadsheets</a></li></ul>
       </nav>
     </div>
     <dialog class="lightbox" aria-label="Enlarged manual figure">

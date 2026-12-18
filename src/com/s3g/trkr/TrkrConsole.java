@@ -29,7 +29,7 @@ final class TrkrConsole {
     private static final String[] SCENE_TOOLS = {"SAVE AS", "UPDATE", "LIBRARY", "PATTERNS", "KITS", "CHAINS"};
     private static final String[] PATTERN_ACTIONS = {"LOAD PATTERN", "SAVE PATTERN", "UPDATE PATTERN", "PATTERN TOOLS"};
     private static final String[] KIT_ACTIONS = {"FACTORY KITS", "SAVED KITS", "AUDITION KIT", "SAVE KIT", "ASSIGN KIT", "DELETE UNUSED"};
-    private static final String[] FILE_ACTIONS = {"LOAD PROJECT", "SAVE PROJECT", "WEB TRANSFER", "APP FOLDER",
+    private static final String[] FILE_ACTIONS = {"LOAD PROJECT", "SAVE PROJECT", "WI-FI SHARE", "APP FOLDER",
         "IMPORT PACK", "EXPORT PACK", "IMPORT TABLES", "EXPORT TABLES"};
     private static final float PROJECT_ONE = FIRST_ACTION + 65, PROJECT_TWO = PROJECT_ONE + 65;
     // ROUT and SLAB on Thor: 97 px buttons with 33 px gutters on the 2x lower display.
@@ -161,7 +161,7 @@ final class TrkrConsole {
         if (section() == SETUP) {
             if (setupMidiOpen()) return row == 0 ? 2 : 1;
             if (recordDesk) return row == 0 ? 1 : 2;
-            if (owner.setupFiles) return row == 0 ? 1 : 4;
+            if (owner.setupFiles) return row == 0 ? 2 : 4;
             if (row == 1 && !owner.usbMidi.offered()) return 3;
             return 4;
         }
@@ -205,7 +205,7 @@ final class TrkrConsole {
             return left(focusRow == 2 ? 3 : focusColumn, 4);
         if (projectDetail() && focusRow == 0) return left(projectOpener(), SCENE_TOOLS.length);
         if (focusRow == 0 && section() == SETUP && recordDesk) return left(3, 4);
-        if (section() == SETUP && owner.setupFiles && focusRow == 0) return left(0, 4);
+        if (section() == SETUP && owner.setupFiles && focusRow == 0) return left(focusColumn, 4);
         if (section() == SETUP && !recordDesk && !owner.setupFiles && focusRow == 1)
             return left(Math.min(3, focusColumn + (!owner.usbMidi.offered() && focusColumn >= 2 ? 1 : 0)), 4);
         int cols = section() == LANES && focusRow == 2 ? 3 : focusColumns(focusRow);
@@ -222,7 +222,7 @@ final class TrkrConsole {
             return width(focusRow == 2 ? 3 : focusColumn, 4);
         if (projectDetail() && focusRow == 0) return width(projectOpener(), SCENE_TOOLS.length);
         if (focusRow == 0 && section() == SETUP && recordDesk) return width(3, 4);
-        if (section() == SETUP && owner.setupFiles && focusRow == 0) return width(0, 4);
+        if (section() == SETUP && owner.setupFiles && focusRow == 0) return width(focusColumn, 4);
         if (section() == SETUP && !recordDesk && !owner.setupFiles && focusRow == 1)
             return width(Math.min(3, focusColumn + (!owner.usbMidi.offered() && focusColumn >= 2 ? 1 : 0)), 4);
         int cols = section() == LANES && focusRow == 2 ? 3 : focusColumns(focusRow);
@@ -558,6 +558,7 @@ final class TrkrConsole {
             }
         } else if (owner.setupFiles) {
             setupButton(c, "BACK", 0, 4, 0, TEXT);
+            setupButton(c, "USB FINDER", 1, 4, 0, TEXT);
             for (int i = 0; i < FILE_ACTIONS.length; ++i)
                 setupButton(c, FILE_ACTIONS[i], i % 4, 4, 1 + i / 4, TEXT);
         } else {
@@ -1088,6 +1089,7 @@ final class TrkrConsole {
         if (col < 0) return;
         if (owner.setupFiles) {
             if (setupRow(y, 0) && col == 0) setFilesDesk(false);
+            else if (setupRow(y, 0) && col == 1) owner.song.usbFinder();
             else if (setupRow(y, 1)) fileAction(col);
             else if (setupRow(y, 2)) fileAction(4 + col);
             return;

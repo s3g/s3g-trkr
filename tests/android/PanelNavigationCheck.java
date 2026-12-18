@@ -403,7 +403,7 @@ public final class PanelNavigationCheck extends Instrumentation {
                 if (i == 0) {
                     try (Frame mix = frame(grid, "mix-opening")) {
                         checkLaneHeadings(mix);
-                        require(mix.pixel(43, 519) == PanelView.PANEL && mix.pixel(43, 523) != PanelView.PANEL,
+                        require(mix.pixel(43, 519) == TrkrView.MIX_STRIP && mix.pixel(43, 523) == PanelView.BACK,
                             "channel strip bottom follows ROUT");
                         require(mix.pixel(70, 140.5f) == PanelView.LINE && mix.pixel(65, 475) == PanelView.BACK,
                             "ROUT heading divider and inactive switch face");

@@ -1240,6 +1240,7 @@ final class SongDesk {
     }
 
     private void chooseTrkrFolder() {
+        linkForUsb = false;
         if (folderOpening || shareStarting) return;
         owner.dialog().setTitle("TRKR folder")
             .setMessage("Choose Documents to create an s3g TRKR folder there, or select an existing s3g TRKR folder.")
@@ -1256,6 +1257,8 @@ final class SongDesk {
     }
 
     void folderResult(Intent data) {
+        boolean forUsb = linkForUsb;
+        linkForUsb = false;
         if (data == null || data.getData() == null || folderOpening) return;
         Uri tree = data.getData();
         int access = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
@@ -1282,8 +1285,9 @@ final class SongDesk {
                     folderOpening = false;
                     if (owner.isDestroyed()) return;
                     owner.invalidateControls();
+                    stopUsbShare();
                     if (stillStaged) owner.toast("Some files are still in Received files");
-                    openTrkrFolder();
+                    if (forUsb) usbFinder(); else openTrkrFolder();
                 });
             } catch (IOException | RuntimeException failure) {
                 ui.post(() -> {
@@ -1356,15 +1360,27 @@ final class SongDesk {
         else importArchive(entry.uri, entry.hasExtension(".trkr") ? "song" : "pack");
     }
 
+    private com.s3g.finder.UsbShare usbShare;
+    private boolean linkForUsb;
+
+    void stopUsbShare() {
+        if (usbShare != null) { usbShare.close(); usbShare = null; }
+    }
+
+    void usbFinder() {
+        if (active() || busy || folderOpening || shareStarting) return;
+        if (folder == null) { chooseTrkrFolder(); linkForUsb = true; return; }
+        try {
+            if (usbShare == null) usbShare = new com.s3g.finder.UsbShare(owner, folder.root, "TRKR");
+        } catch (IOException error) { owner.toast("USB share: " + error.getMessage()); return; }
+        owner.dialog().setTitle("USB Finder")
+            .setMessage("On your Mac, open Mount TRKR.command. Eject s3g TRKR in Finder when finished.")
+            .setPositiveButton("Done", null).setNegativeButton("Stop sharing", (d,w) -> stopUsbShare()).show();
+    }
+
     void webShareMenu() {
         if (active() || busy || shareStarting || folderOpening) return;
-        if (share == null) {
-            owner.dialog().setTitle("Web sharing")
-                .setItems(new String[]{"Wi-Fi", "USB"}, (d, which) -> startShare(which == 0))
-                .setNegativeButton("Cancel", null).show();
-            return;
-        }
-        showShare();
+        if (share != null) showShare(); else startShare();
     }
 
     private InetAddress wifiAddress() throws IOException {
@@ -1385,11 +1401,11 @@ final class SongDesk {
         throw new IOException("Connect the Thor to Wi-Fi and try again.");
     }
 
-    private void startShare(boolean wifi) {
+    private void startShare() {
         shareStarting = true;
         files.execute(() -> {
             try {
-                InetAddress address = wifi ? wifiAddress() : InetAddress.getByName("127.0.0.1");
+                InetAddress address = wifiAddress();
                 WebShare ready = new WebShare(owner.getAssets(), owner.getCacheDir(), address, this::download,
                     owner.recording::sharedTakes, folder);
                 ui.post(() -> {
@@ -1412,24 +1428,13 @@ final class SongDesk {
     }
 
     private void showShare() {
-        String instructions = share.wifi ? "Open " + share.url() + " on the same Wi-Fi network."
-            : "Connect by USB and open the browser with scripts/usb-share.py.";
-        int received = share.received().size();
-        boolean usingFolder = folder != null;
-        String destination = usingFolder ? "Uploads go to the s3g TRKR folder."
-            : "Uploads go to Received files until you choose a TRKR folder.";
-        owner.dialog().setTitle(share.wifi ? "Web sharing over Wi-Fi" : "Web sharing over USB")
-            .setMessage(instructions + "\n\nPairing code " + share.code + "\n\n" + destination
-                + (received > 0 || !usingFolder ? "\nReceived files: " + received : ""))
-            .setNeutralButton("Stop sharing", (d, w) -> confirmStopShare())
+        DeckDialog.Builder dialog = owner.dialog().setTitle("Wi-Fi file sharing")
+            .setMessage(share.url() + "\n\nPairing code    " + share.code)
             .setNegativeButton("Done", null)
-            .setPositiveButton(usingFolder ? "TRKR folder" : "Files", (d, w) -> {
-                if (usingFolder && received == 0) openTrkrFolder();
-                else owner.dialog().setTitle("Transfer files")
-                    .setItems(new String[]{usingFolder ? "TRKR folder" : "Choose TRKR folder", "Received files"},
-                        (choice, i) -> { if (i == 0) openTrkrFolder(); else receivedFiles(); })
-                    .setNegativeButton("Close", null).show();
-            }).show();
+            .setPositiveButton("Stop sharing", (d,w) -> confirmStopShare());
+        if (folder == null || !share.received().isEmpty())
+            dialog.setNeutralButton("Received files", (d,w) -> receivedFiles());
+        dialog.show();
     }
 
     private void confirmStopShare() {

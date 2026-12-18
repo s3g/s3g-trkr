@@ -347,7 +347,7 @@ class PanelView extends View {
 
     final void deckField(Canvas c, String label, String value, int x, int y, int width, int height, int ink, boolean focused) {
         controlSurface(c, x, y, width, height, focused, false);
-        text(c, caps(label), x + 8, y + 17, 13, DIM);
+        fittedText(c, caps(label), x + 8, y + 17, 13, width - 16, DIM);
         fittedText(c, value, x + 8, y + height - 12, 19, width - 16, ink);
     }
 
@@ -366,11 +366,9 @@ class PanelView extends View {
         boolean compact = height < 50;
         String readout = caps(display.apply(value));
         if (compact) {
-            text(c, caps(label), x + NUMBER_INSET, y + 16, 12, DIM);
-            paint.setTextSize(13);
-            text(c, readout, x + width - NUMBER_INSET - paint.measureText(readout), y + 16, 13, TEXT);
+            fieldTextPair(c, caps(label), readout, x + NUMBER_INSET, y + 16, track, 12, 13);
         } else {
-            text(c, caps(label), x + NUMBER_INSET, y + 15, 13, DIM);
+            fittedText(c, caps(label), x + NUMBER_INSET, y + 15, 13, track, DIM);
             fittedText(c, readout, x + NUMBER_INSET, y + 35, 18, track, TEXT);
         }
         slider(c, x + NUMBER_INSET, y + height - 9, track, max > min ? (value - min) / (float) (max - min) : 0f, 0, HIT);
@@ -436,13 +434,24 @@ class PanelView extends View {
         return true;
     }
 
+    final void fieldTextPair(Canvas c, String label, String value, int x, float baseline, int width,
+                             int labelSize, int valueSize) {
+        paint.setTextSize(valueSize);
+        int valueWidth = Math.min(width, (int) Math.ceil(paint.measureText(value)));
+        fittedText(c, label, x, baseline, labelSize, width - valueWidth - 6, DIM);
+        fittedText(c, value, x + width - valueWidth, baseline, valueSize, valueWidth, TEXT);
+    }
+
     final void fittedText(Canvas c, String label, int x, float y, float size, int available, int ink) {
+        if (available <= 0) return;
         paint.setTextSize(size);
         float width = paint.measureText(label);
         if (width <= available) {
             text(c, label, x, y, size, ink);
         } else {
-            int length = paint.breakText(label, true, available - paint.measureText("…"), null);
+            float remaining = available - paint.measureText("…");
+            if (remaining < 0) return;
+            int length = paint.breakText(label, true, remaining, null);
             text(c, label.substring(0, length) + "…", x, y, size, ink);
         }
     }
