@@ -71,7 +71,9 @@ other lanes’ shared values are protected. **OFF** disarms the fill.
   Switch back to 16 × 16 to play the full stored paths. Each pattern saves its
   grid size in saved scenes and project archives.
 - Every drag captures the time between visits and the final release.
-  Use **GEOMETRY** to view the selected plane’s visits as lane polygons.
+  Use **GEOMETRY** to view the selected sheet’s path as a polygon for each lane.
+  Tap a lane row or press A/B/X/Y to select it. **Hits** counts enabled trigger steps,
+  and **Steps** includes rests and each return to a cell. Other sheets also list their own step counts.
   In the trigger plane the edges connect hits, and hollow beads mark rests.
   Tap a bead to select it. On the trigger plane, double-tap to toggle its
   hit. **ROTATE HITS** moves hits around the selected path.

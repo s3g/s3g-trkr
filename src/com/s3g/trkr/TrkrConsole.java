@@ -358,7 +358,7 @@ final class TrkrConsole {
         Pattern p = owner.pattern;
         int lane = owner.group, plane = owner.activeSheet(), size = count[lane];
         panel.fill(c, LEFT, 315, RIGHT - LEFT, 53, PANEL);
-        panel.text(c, owner.planeName(plane, lane) + "  /  " + size + " VISITS", LEFT + 9, 335, 14, COLORS[lane]);
+        panel.text(c, owner.planeName(plane, lane) + "  /  " + size + (size == 1 ? " STEP" : " STEPS"), LEFT + 9, 335, 14, COLORS[lane]);
         panel.fill(c, LEFT + 9, 357, RIGHT - LEFT - 18, 1, LINE);
         if (size > 0) {
             int visit = (int) (owner.readout[Pattern.displayVisits(plane)] >>> (lane * 8)) & 255;

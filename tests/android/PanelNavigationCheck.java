@@ -940,6 +940,33 @@ public final class PanelNavigationCheck extends Instrumentation {
                 require(geometry.pixel(358, 273) != PanelView.COLORS[0], "Pitch fill blank has a hollow bead");
                 require(geometry.pixel(202, 273) != PanelView.COLORS[0], "Closed pitch gate has a hollow bead");
             }
+            // Two returns to the same hit count individually. The off-grid step is skipped.
+            pattern.record(0, 1, new int[]{17, 17, 255, 20}, new long[]{0, 1, 2, 3}, 4, 4);
+            pattern.setBlank(1, 17, false);
+            pattern.values[pattern.head(0, 2)] = 0;
+            String[][] counts = new String[Pattern.GROUPS][2];
+            grid.draw(new Canvas() {
+                @Override public void drawText(String text, float x, float y, android.graphics.Paint paint) {
+                    for (int lane = 0; lane < Pattern.GROUPS; lane++) {
+                        if (y == 193 + lane * 46 && (x == 744 || x == 838))
+                            counts[lane][x == 744 ? 0 : 1] = text;
+                    }
+                }
+            });
+            require("2".equals(counts[0][0]) && "4".equals(counts[0][1]), "A counts its blank and rest as steps");
+            require("2".equals(counts[1][0]) && "3".equals(counts[1][1]), "B counts repeated hits in the active grid");
+            require("0".equals(counts[2][0]) && "0".equals(counts[2][1]), "Empty lane shows both zero counts");
+            int[] beforeSelection = pattern.values.clone();
+            for (int lane = 0; lane < Pattern.GROUPS; lane++) {
+                tap(grid, 750, 184 + lane * 46);
+                require(activity.group == lane, "Geometry row selects " + Pattern.PADS[lane]);
+                try (Frame geometry = frame(grid, null)) {
+                    for (int row = 0; row < Pattern.GROUPS; row++)
+                        require(geometry.pixel(920, 209 + row * 46) == (row == lane ? PanelView.COLORS[row] : PanelView.LINE),
+                            "Geometry highlights only the selected lane");
+                }
+            }
+            require(java.util.Arrays.equals(beforeSelection, pattern.values), "Lane rows preserve authored steps");
             tap(grid, 358, 273);
             tap(grid, 358, 273);
             require(pattern.triggerHit(0, 18), "Double-tapping a pitch blank restores a hit");

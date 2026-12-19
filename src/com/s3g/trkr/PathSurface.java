@@ -7,10 +7,16 @@ import android.view.MotionEvent;
 
 import static com.s3g.trkr.PanelView.*;
 
-/** Geometry view of the selected sheet’s recorded visits. */
+/** Geometry view of the selected sheet’s lane polygons and the bank’s programmed hits. */
 final class PathSurface {
     private static final float CX = 280, CY = 273, INNER = 78, RING_STEP = 55;
     private static final int INFO = 560, ROTATE_Y = 463, ROTATE_HEIGHT = 52;
+    private static final int ROW_TOP = 164, ROW_HEIGHT = 46;
+    private static final int ROLE_X = INFO + 72, HITS_X = INFO + 184, STEPS_X = INFO + 278;
+    private static final String[] COUNTS = new String[Pattern.POINTS + 1];
+    static {
+        for (int n = 0; n < COUNTS.length; n++) COUNTS[n] = Integer.toString(n);
+    }
     private final TrkrView panel;
     private final TrkrActivity owner;
     private final int[] visits = new int[Pattern.POINTS];
@@ -35,13 +41,13 @@ final class PathSurface {
         int lane = owner.group;
         panel.text(c, "GEOMETRY", INFO, 55, 19, TEXT);
         panel.fill(c, INFO, 78, WIDE_RIGHT - INFO, 1, LINE);
-        panel.text(c, "BANK " + TrkrBanks.letter(owner.banks.selected) + "  /  " + owner.planeName(plane, lane),
-            INFO, 119, 16, TEXT);
-        int visitCount = pattern.activeVisits(plane, lane, visits);
-        panel.text(c, "LANE " + Pattern.PADS[lane], INFO, 176, 17, COLORS[lane]);
-        panel.text(c, visitCount + (visitCount == 1 ? " VISIT" : " VISITS"), INFO + 114, 176, 15, TEXT);
-        panel.fill(c, INFO, 185, WIDE_RIGHT - INFO, 1, LINE);
-        panel.fill(c, INFO, 184, 22, 2, COLORS[lane]);
+        String sheet = plane == 0 ? (owner.midiCcBank() ? "VALUE" : "TRIGGER") : owner.planeName(plane, lane);
+        panel.text(c, "BANK " + TrkrBanks.letter(owner.banks.selected) + "  /  " + sheet, INFO, 119, 16, TEXT);
+        panel.text(c, "LANE", INFO + 8, ROW_TOP - 10, 12, DIM);
+        panel.text(c, plane == 0 ? "MODE" : "SHEET STEPS", ROLE_X, ROW_TOP - 10, 12, DIM);
+        panel.text(c, plane == 0 ? "HITS" : "TRIG HITS", HITS_X, ROW_TOP - 10, 12, DIM);
+        panel.text(c, plane == 0 ? "STEPS" : "TRIG STEPS", STEPS_X, ROW_TOP - 10, 12, DIM);
+        int selectedStep = -1, selectedCell = -1;
         if (plane == 0 && !readOnly())
             panel.deckAction(c, "Rotate hits", INFO, ROTATE_Y, WIDE_RIGHT - INFO, ROTATE_HEIGHT, false, TEXT);
         for (int g = Pattern.GROUPS - 1; g >= 0; --g) {
@@ -97,22 +103,54 @@ final class PathSurface {
                     c.drawCircle(x, y, bead + 3, panel.paint);
                     panel.paint.setStyle(Paint.Style.FILL);
                 }
-                if (focused && selectedLane == g && selectedPlane == plane && visits[i] == selected && current == pattern)
+                if (focused && selectedLane == g && selectedPlane == plane && visits[i] == selected && current == pattern) {
                     panel.fill(c, x - 3, y + 8, 6, 2, HIT);
+                    selectedStep = i + 1;
+                    selectedCell = pattern.clipCell(pattern.pathCell(plane, g, selected));
+                }
             }
+            int hits = vertices, steps = count;
+            if (plane != 0) {
+                steps = pattern.activeVisits(0, g, visits);
+                hits = 0;
+                for (int i = 0; i < steps; i++) {
+                    int cell = pattern.clipCell(pattern.pathCell(0, g, visits[i]));
+                    if (pattern.triggerHit(g, cell)) hits++;
+                }
+            }
+            drawLaneRow(c, pattern, plane, g, focused, count, hits, steps);
         }
-        if (lane == selectedLane && plane == selectedPlane && selected >= 0 && current == pattern && selected < pattern.length(plane, lane)) {
-            int cell = pattern.clipCell(pattern.pathCell(plane, lane, selected));
-            panel.text(c, "VISIT", INFO, 218, 12, DIM);
-            panel.text(c, "CELL", INFO + 114, 218, 12, DIM);
-            panel.text(c, Integer.toString(selected + 1), INFO, 241, 17, TEXT);
-            panel.text(c, (cell % Pattern.COLS + 1) + "," + (cell / Pattern.COLS + 1), INFO + 114, 241, 17, TEXT);
+        if (selectedStep > 0) {
+            panel.text(c, "STEP", INFO + 8, 385, 12, DIM);
+            panel.text(c, "CELL", ROLE_X, 385, 12, DIM);
+            panel.text(c, COUNTS[selectedStep], INFO + 8, 411, 17, TEXT);
+            panel.text(c, (selectedCell % Pattern.COLS + 1) + "," + (selectedCell / Pattern.COLS + 1),
+                ROLE_X, 411, 17, TEXT);
         }
+    }
+
+    private void drawLaneRow(Canvas c, Pattern pattern, int plane, int lane, boolean focused,
+                             int sheetSteps, int hits, int steps) {
+        int top = ROW_TOP + lane * ROW_HEIGHT;
+        int baseline = top + 29;
+        if (focused) panel.fill(c, INFO, top, WIDE_RIGHT - INFO, ROW_HEIGHT, PANEL);
+        panel.text(c, Pattern.PADS[lane], INFO + 8, baseline, 17, COLORS[lane]);
+        String detail = plane != 0 ? COUNTS[sheetSteps] : owner.midiCcBank() ? "VALUE" : pattern.role(0, lane);
+        panel.text(c, detail, ROLE_X, baseline, 15, focused ? TEXT : DIM);
+        panel.text(c, COUNTS[hits], HITS_X, baseline, 17, focused ? TEXT : DIM);
+        panel.text(c, COUNTS[steps], STEPS_X, baseline, 17, focused ? TEXT : DIM);
+        panel.fill(c, INFO, top + ROW_HEIGHT - 1, WIDE_RIGHT - INFO, 1, LINE);
+        if (focused) panel.fill(c, INFO, top + ROW_HEIGHT - 2, WIDE_RIGHT - INFO, 2, COLORS[lane]);
     }
 
     boolean touchGeometry(MotionEvent event) {
         if (event.getActionMasked() != MotionEvent.ACTION_UP) return true;
         float x = logicalX(event), y = logicalY(event);
+        if (x >= INFO && x < WIDE_RIGHT && y >= ROW_TOP && y < ROW_TOP + ROW_HEIGHT * Pattern.GROUPS) {
+            lastLane = -1;
+            owner.selectHead((int) (y - ROW_TOP) / ROW_HEIGHT);
+            return true;
+        }
         if (x >= INFO && x < WIDE_RIGHT && y >= ROTATE_Y && y < ROTATE_Y + ROTATE_HEIGHT && owner.activeSheet() == 0 && !readOnly()) {
             if (owner.pathFill.rotateHits(owner.pattern, owner.group)) owner.edited();
             return true;
