@@ -494,11 +494,11 @@ class PanelView extends View {
         int width = Math.min(getWidth(), Math.round(Math.max(164, widest + 70) * scale));
         menu.setWidth(width);
         menu.setHorizontalOffset(Math.min(getWidth() - width, Math.round(x0 + x * scale)));
-        menu.setBackgroundDrawable(DeckStyle.surface(getContext(), PANEL, LINE));
+        menu.setBackgroundDrawable(PopupInk.frame(getContext()));
         int boxTop = Math.round(y0 + y * scale);
         int boxBottom = Math.round(y0 + (y + height) * scale);
         int rowHeight = Math.round(48 * getResources().getDisplayMetrics().density);
-        int divider = Math.max(1, DeckStyle.dp(getContext(), 1));
+        int divider = PopupInk.hairline(getContext());
         int margin = DeckStyle.dp(getContext(), 6);
         int contentHeight = rowHeight * choices.length + divider * (choices.length + 1);
         int menuHeight = Math.min(contentHeight, Math.max(1, getHeight() - 2 * margin));

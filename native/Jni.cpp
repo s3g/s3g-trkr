@@ -411,6 +411,11 @@ extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setBankControls(
     reinterpret_cast<Engine*>(engine)->setBankControls(channel, controls.data(), highResolution, glide, lanes, bankLevel, synthBank);
 }
 
+extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setGridHold(
+        JNIEnv*, jclass, jlong engine, jint lane, jint sheet, jint first, jint last, jint direction, jint timing) {
+    reinterpret_cast<Engine*>(engine)->setGridHold(lane, sheet, first, last, direction, timing);
+}
+
 extern "C" JNIEXPORT void JNICALL Java_com_s3g_trkr_TrkrAudio_setBankTempo(
         JNIEnv*, jclass, jlong engine, jint bpm) {
     reinterpret_cast<Engine*>(engine)->setTempo(bpm);

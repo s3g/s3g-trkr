@@ -57,13 +57,14 @@ public final class PanelNavigationCheck extends Instrumentation {
                 finish(Activity.RESULT_OK, result);
                 return;
             }
+            checkGridPerformance();
             runOnMainSync(() -> {
                 try { checkPages(); }
                 catch (Throwable error) { failed[0] = error; }
             });
             if (failed[0] != null) throw failed[0];
             checkSceneLibrary();
-            result.putString("stream", "Passed panel rendering, Microtime Fill, scene library, transport and touch checks.\n");
+            result.putString("stream", "Passed live Grid holds, two-finger spans, dispatched hit feedback, panel rendering, Microtime Fill, scene library, transport and touch checks.\n");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable error) {
             result.putString("stream", android.util.Log.getStackTraceString(error));
@@ -139,6 +140,85 @@ public final class PanelNavigationCheck extends Instrumentation {
         }
         activity.setBankMode(TrkrBanks.Mode.PERC.ordinal());
         tap(deck, 52, 32);
+    }
+
+    private void checkGridPerformance() {
+        int[][] saved = new int[2][];
+        runOnMainSync(()->{
+            activity.selectBank(0);
+            activity.setBankMode(TrkrBanks.Mode.PERC.ordinal());
+            activity.selectSurface(TrkrActivity.GRID); activity.selectDeckPage(TrkrActivity.HEAD);
+            activity.selectHead(0); activity.selectPlane(0);
+            Pattern p=activity.pattern;
+            saved[0]=p.values.clone();
+            p.setGridSize(8);
+            p.record(0,0,new int[]{0,1,2,1},new long[]{0,100,200,300},4,400);
+            p.setStraight(0,0,true);
+            for(int cell=0;cell<3;cell++) p.setGate(cell,true);
+            p.pin(2,0,0,96); p.set(2,0,100); p.pin(1,0,0,96); p.set(1,0,98); p.set(1,7,41);
+            p.pin(3,0,0,96); p.set(3,0,0);
+            saved[1]=p.values.clone(); activity.edited();
+            if(!activity.audio.playing) activity.togglePlay();
+            tap(grid,530,514);
+            gridFingers(MotionEvent.ACTION_DOWN,1);
+        });
+        try {
+            awaitGridEvent(0,1,98);
+            runOnMainSync(()->gridFingers(MotionEvent.ACTION_POINTER_DOWN | (1<<8),1,2));
+            awaitGridEvent(0,2,98);
+            runOnMainSync(()->gridFingers(MotionEvent.ACTION_POINTER_UP,1,2)); // lift anchor first
+            awaitGridEvent(0,2,98);
+            runOnMainSync(()->{
+                gridFingers(MotionEvent.ACTION_UP,2);
+                activity.selectPlane(1);
+                gridFingers(MotionEvent.ACTION_DOWN,7);
+            });
+            awaitGridEvent(1,7,41);
+            runOnMainSync(()->gridFingers(MotionEvent.ACTION_CANCEL,7));
+            awaitGridEvent(1,0,98);
+            runOnMainSync(()->require(java.util.Arrays.equals(saved[1],activity.pattern.values),
+                    "Perform changed the authored pattern"));
+        } finally {
+            runOnMainSync(()->{
+                grid.releaseGridHold(); tap(grid,420,514); activity.selectPlane(0);
+                if(activity.audio.playing) activity.togglePlay();
+                System.arraycopy(saved[0],0,activity.pattern.values,0,saved[0].length);
+                activity.edited();
+            });
+        }
+    }
+
+    private void awaitGridEvent(int sheet,int cell,int velocity) {
+        // Wait past the visible-event history so earlier hits cannot satisfy this check.
+        SystemClock.sleep(180);
+        boolean[] heard={false};
+        long deadline=SystemClock.uptimeMillis()+3500;
+        while(!heard[0] && SystemClock.uptimeMillis()<deadline) {
+            runOnMainSync(()->{
+                for(int i=0;i<Pattern.GRID_HISTORY;i++) {
+                    long e=activity.readout[Pattern.DISPLAY_GRID+i];
+                    heard[0] |= ((e >>> (9*sheet)) & 511)==cell+1 && ((e >>> 45) & 127)==velocity;
+                }
+            });
+            if(!heard[0]) SystemClock.sleep(12);
+        }
+        require(heard[0],"Grid playback missing sheet "+sheet+" cell "+cell+" velocity "+velocity);
+    }
+
+    private void gridFingers(int action,int... cells) {
+        int n=cells.length;
+        MotionEvent.PointerProperties[] ids=new MotionEvent.PointerProperties[n];
+        MotionEvent.PointerCoords[] xy=new MotionEvent.PointerCoords[n];
+        for(int i=0;i<n;i++) {
+            ids[i]=new MotionEvent.PointerProperties();
+            ids[i].id=cells[i]; ids[i].toolType=MotionEvent.TOOL_TYPE_FINGER;
+            xy[i]=new MotionEvent.PointerCoords();
+            xy[i].x=grid.x0+grid.scale*(56+(cells[i]+.5f)*110);
+            xy[i].y=grid.y0+grid.scale*100; xy[i].pressure=1;
+        }
+        long t=SystemClock.uptimeMillis();
+        MotionEvent e=MotionEvent.obtain(t,t,action,n,ids,xy,0,0,1,1,0,0,InputDevice.SOURCE_TOUCHSCREEN,0);
+        grid.dispatchTouchEvent(e); e.recycle();
     }
 
     private void checkPages() throws Exception {

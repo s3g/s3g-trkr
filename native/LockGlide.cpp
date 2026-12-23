@@ -99,7 +99,7 @@ bool Engine::startsLockGlide(const CellLock* lock, int field) const {
 
 void Engine::updateLockGlides(int group) {
     const auto& path = heads_[0][group];
-    const int cell = path.position();
+    const int cell = playedCell(0, group);
 
     for (int field = 0; field < glideFields; ++field) {
         auto& playing = lockGlides_[group][field];
@@ -114,10 +114,10 @@ void Engine::updateLockGlides(int group) {
         const CellLock* to = nullptr;
         int ticks = 0;
         if (starts || !arriving) {
-            int visit = path.index;
+            int visit = playedVisit(group);
             for (int step = 1; step < path.count; ++step) {
                 ticks += path.visitDuration(visit);
-                visit = (visit + path.direction + path.count) % path.count;
+                visit = nextPlayedVisit(group, visit);
                 const int address = path.cell[visit];
                 if (address == origin) continue;
                 to = findGlideLock(group, address, field);

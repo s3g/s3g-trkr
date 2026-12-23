@@ -84,7 +84,8 @@ final class Pattern {
     static final int DISPLAY_AMP = DISPLAY_COLLISION + 1, DISPLAY_AMP_WORDS = 3;
     private static final int DISPLAY_TIMING = DISPLAY_AMP + GROUPS * DISPLAY_AMP_WORDS;
     static final int DISPLAY_BANK_PEAK = DISPLAY_TIMING + DISPLAY_STRIDE + 1;
-    static final int DISPLAY_MODELS = DISPLAY_BANK_PEAK + 1, DISPLAY_WORDS = DISPLAY_MODELS + 1;
+    static final int DISPLAY_MODELS = DISPLAY_BANK_PEAK + 1, DISPLAY_GRID = DISPLAY_MODELS + 1;
+    static final int GRID_HISTORY = 8, DISPLAY_WORDS = DISPLAY_GRID + GROUPS * GRID_HISTORY;
 
     static int displaySheet(int plane) { return plane == MICROTIME ? DISPLAY_TIMING : 1 + DISPLAY_STRIDE * plane; }
     static int displayVisits(int plane) { return plane == MICROTIME ? DISPLAY_TIMING + DISPLAY_STRIDE : DISPLAY_HEADS + plane; }

@@ -1,20 +1,15 @@
 package com.s3g.trkr;
 
-import android.graphics.drawable.StateListDrawable;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
 import static com.s3g.trkr.PanelView.DIM;
 import static com.s3g.trkr.PanelView.HIT;
-import static com.s3g.trkr.PanelView.LINE;
-import static com.s3g.trkr.PanelView.PANEL;
 
 final class EffectEditor {
-    private static final int FIELD_HEIGHT = 64;
     private static final TonePages.Parameter[] GLITCH = {
         glitchControl(0, "%"), glitchControl(1, "ms"), glitchControl(2, "×"), glitchControl(3, "")
     };
@@ -47,14 +42,15 @@ final class EffectEditor {
         contents.setOrientation(LinearLayout.VERTICAL);
         for (int i = 0; i < GLITCH.length; i += columns) {
             LinearLayout row = new LinearLayout(owner);
+            row.setBaselineAligned(false);
             for (int col = 0; col < columns; ++col) {
                 int field = i + col;
-                LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, dp(FIELD_HEIGHT), 1);
-                if (col > 0) cell.setMarginStart(dp(6));
+                LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -1, 1);
+                if (col > 0) cell.setMarginStart(dp(5));
                 row.addView(control(field, GLITCH[field]), cell);
             }
             LinearLayout.LayoutParams placement = new LinearLayout.LayoutParams(-1, -2);
-            if (i + columns < GLITCH.length) placement.bottomMargin = dp(6);
+            if (i + columns < GLITCH.length) placement.bottomMargin = dp(5);
             contents.addView(row, placement);
         }
         DeckDialog dialog = owner.dialog().setTitle("Glitch · " + Pattern.PADS[glitchHead]).setView(contents)
@@ -64,21 +60,19 @@ final class EffectEditor {
     }
 
     private View control(int field, TonePages.Parameter parameter) {
-        FrameLayout cell = new FrameLayout(owner);
-        cell.setBackground(focus());
         int initial = value(field);
         TextView label = DeckStyle.label(owner);
         label.setText(PanelView.caps(parameter.label));
-        label.setTextSize(12);
+        label.setTextSize(11);
         label.setTextColor(DIM);
         TextView readout = DeckStyle.label(owner);
         readout.setText(parameter.display(initial));
-        readout.setTextSize(15);
+        readout.setTextSize(16);
+        readout.setGravity(Gravity.CENTER_VERTICAL);
 
         if (parameter.choices.length == 0) {
             SeekBar slider = DeckStyle.slider(owner);
-            slider.setOnFocusChangeListener((v, focused) -> cell.setActivated(focused));
-            slider.setPadding(dp(9), dp(22), dp(9), 0);
+            LinearLayout cell = PopupInk.parameterBox(label, readout, slider);
             int steps = parameter.logarithmic ? 1000 : (parameter.max - parameter.min) / parameter.step;
             slider.setMax(steps);
             slider.setProgress((int) Math.round(steps * parameter.sliderPosition(initial)));
@@ -96,11 +90,17 @@ final class EffectEditor {
                     save();
                 }
             };
-            BoxTouch.bind(cell, reset, slider);
-            FrameLayout.LayoutParams track = new FrameLayout.LayoutParams(-1, dp(49));
-            track.topMargin = dp(FIELD_HEIGHT - 49);
-            cell.addView(slider, track);
+            BoxTouch.bind(cell, reset, label, readout, slider);
+            return cell;
         } else {
+            LinearLayout choice = new LinearLayout(owner);
+            choice.setGravity(Gravity.CENTER_VERTICAL);
+            choice.addView(readout, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView arrow = DeckStyle.label(owner);
+            arrow.setText("▾");
+            arrow.setTextColor(HIT);
+            choice.addView(arrow);
+            LinearLayout cell = PopupInk.parameterBox(label, choice, null);
             cell.setFocusable(true);
             cell.setContentDescription(parameter.label + " " + readout.getText());
             cell.setOnClickListener(view -> {
@@ -116,35 +116,8 @@ final class EffectEditor {
                     save();
                 }
             });
-            TextView arrow = DeckStyle.label(owner);
-            arrow.setText("›");
-            arrow.setTextColor(HIT);
-            arrow.setTextSize(15);
-            FrameLayout.LayoutParams end = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
-            end.topMargin = dp(20);
-            end.setMarginEnd(dp(9));
-            cell.addView(arrow, end);
+            return cell;
         }
-
-        cell.addView(label, textPosition(7));
-        cell.addView(readout, textPosition(21));
-        return cell;
-    }
-
-    private FrameLayout.LayoutParams textPosition(int top) {
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-2, -2);
-        params.topMargin = dp(top);
-        params.setMarginStart(dp(9));
-        return params;
-    }
-
-    private StateListDrawable focus() {
-        StateListDrawable background = new StateListDrawable();
-        background.addState(new int[]{android.R.attr.state_pressed}, DeckStyle.surface(owner, PANEL, HIT));
-        background.addState(new int[]{android.R.attr.state_focused}, DeckStyle.surface(owner, PANEL, HIT));
-        background.addState(new int[]{android.R.attr.state_activated}, DeckStyle.surface(owner, PANEL, HIT));
-        background.addState(new int[0], DeckStyle.surface(owner, PANEL, LINE));
-        return background;
     }
 
     private int value(int field) {

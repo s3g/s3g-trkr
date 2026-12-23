@@ -178,13 +178,8 @@ final class DeckStyle {
                     row.setMinimumHeight(dp(context, 48));
                     row.setPadding(dp(context, 12), 0, dp(context, 12), 0);
                     if (checkable) row.setCheckMarkDrawable(checkMark(context, sceneStyle ? BACK : DECK_PLOT_BG));
-                    StateListDrawable background = new StateListDrawable();
-                    background.addState(new int[]{android.R.attr.state_pressed}, new ColorDrawable(FOCUSED));
-                    background.addState(new int[]{android.R.attr.state_selected}, surface(context, FOCUSED, HIT));
-                    background.addState(new int[]{android.R.attr.state_checked}, new ColorDrawable(FOCUSED));
-                    background.addState(new int[0], new ColorDrawable(PANEL));
-                    row.setBackground(background);
                     if (sceneStyle) menuRow(row);
+                    row.setBackground(PopupInk.row(context));
                 }
                 row.setText(labels[position]);
                 return row;
@@ -216,7 +211,7 @@ final class DeckStyle {
         Context context = box.getContext();
         box.setButtonDrawable(new android.graphics.drawable.InsetDrawable(checkMark(context, BACK), dp(context, 10), 0, dp(context, 10), 0));
         box.setPadding(0, 0, 0, 0);
-        box.setBackground(new ColorDrawable(PANEL));
+        box.setBackground(PopupInk.row(context));
     }
 
     static void action(Button button, int background, int ink) {
@@ -297,7 +292,7 @@ final class DeckStyle {
 
     static void styleList(ListView list) {
         list.setDivider(new ColorDrawable(LINE));
-        list.setDividerHeight(Math.max(1, dp(list.getContext(), 1)));
+        list.setDividerHeight(PopupInk.hairline(list.getContext()));
         list.setSelector(new ColorDrawable(FOCUSED));
         list.setCacheColorHint(0);
     }

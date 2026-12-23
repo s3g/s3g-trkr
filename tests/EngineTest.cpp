@@ -2493,7 +2493,70 @@ static void physicalInstrumentsAndRests() {
     check(f.position(0,0)==1 && f.midi.count==2,"both paths advance through the rest and play their next cell");
 }
 
+void gridPerformance() {
+    using namespace trkr;
+    Fixture f;
+    for (int g=0;g<groups;++g) {
+        f.path(0,g,24,{}); f.path(1,g,24,{}); f.path(2,g,24,{}); f.path(3,g,24,{});
+    }
+    f.path(0,0,24,{0,1,2,1,3}); f.group(0,2)=3;
+    f.settings[1]=0;
+    f.cell(1,7)=42; f.cell(2,7)=0; f.cell(3,7)=firstBurst;
+    int* burst=f.settings.data()+burstOffset;
+    burst[0]=2; burst[1]=0; burst[2]=0; burst[3]=90; burst[4]=250; burst[5]=3; burst[6]=70;
+    f.apply();
+    f.render(1);
+    auto note=[&](int step,int expected) {
+        f.tick(24*step);
+        check(f.midi.count==1 && f.midi.hits[0].note==expected,"performed note at lane clock");
+    };
+    f.engine.setGridHold(0,0,3,3,1,0);
+    note(1,49); note(2,49);
+    f.engine.setGridHold(0,0,3,0,1,0);
+    note(3,51); note(4,48); note(5,49);
+    f.engine.setGridHold(-1,-1,0,0,1,0);
+    note(6,49); // free clock is now on visit 1, regardless of the span length
+    f.engine.setGridHold(0,0,4,2,-1,0);
+    note(7,51); note(8,49); note(9,50); note(10,51);
+    f.engine.setGridHold(0,1,7,7,1,0);
+    note(11,49); check(f.midi.hits[0].velocity==42 && f.audible(),"off-path velocity cell drives audible note");
+    f.engine.setGridHold(0,2,7,7,1,0);
+    f.tick(24*12);
+    check(f.midi.count==0 && f.position(0,0)==2,"zero probability skips without stopping lane");
+    auto findEvent=[&](int plane,int cell,int velocity,bool sub) {
+        for(int i=0;i<gridHistory;i++) {
+            uint64_t e=f.display[displayGrid+i];
+            if(e && int((e>>(plane*9))&511)==cell+1 && int((e>>45)&127)==velocity && bool((e>>52)&1)==sub) return true;
+        }
+        return false;
+    };
+    check(findEvent(2,7,0,false),"skipped visit reported with its held modifier");
+    f.engine.setGridHold(0,3,7,7,1,0);
+    f.tick(24*13+7);
+    check(f.midi.count==2 && findEvent(3,7,f.midi.hits[0].velocity,true) &&
+        findEvent(3,7,f.midi.hits[1].velocity,true),"Burst child ticks preserve played cells and velocity");
+    f.engine.setGridHold(-1,-1,0,0,1,0);
+    note(14,51);
+
+    for(int ms:{-10,0,10}) {
+        Fixture m;
+        m.settings=f.settings; m.apply();
+        m.engine.setGridHold(0,timingPlane,7,7,1,ms);
+        m.pcm.resize(800);
+        m.engine.render(m.pcm.data(),400,true,0,false,m.display.data(),m.midi,0,0,nullptr,nullptr,true);
+        check(m.midi.count==1 && m.midi.hits[0].offset==(20+ms)*Fixture::rate/1000,
+            "held microtime uses rack lookahead and preserves signed offsets");
+    }
+    int cc[groups]={16,17,18,19};
+    f.engine.setBankControls(0,cc,true,false,15,100);
+    f.engine.setGridHold(0,1,7,7,1,0);
+    f.tick(24*15);
+    check(f.midi.count==2 && f.midi.hits[0].velocity==48 && f.midi.hits[1].velocity==42,
+        "paired MIDI CC uses held Fine value");
+}
+
 int main() {
+    gridPerformance();
     physicalInstrumentsAndRests();
     visitMicrotimeAndQuantization();
     bankControlsAndMix();

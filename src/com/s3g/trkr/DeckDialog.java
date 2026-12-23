@@ -36,7 +36,7 @@ final class DeckDialog extends Dialog {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         Window window = getWindow();
         window.setBackgroundDrawable(new ColorDrawable(0));
-        window.setDimAmount(.58f);
+        window.setDimAmount(.36f);
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
@@ -53,13 +53,13 @@ final class DeckDialog extends Dialog {
         };
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setFocusableInTouchMode(true);
-        panel.setBackground(DeckStyle.surface(c, BACK, LINE));
-        int inset = dp(c, 14);
-        panel.setPadding(inset, inset, inset, inset);
+        panel.setBackground(PopupInk.frame(c));
+        int inset = dp(c, 16);
+        panel.setPadding(inset, dp(c, 10), inset, dp(c, 8));
 
         title = DeckStyle.label(c);
         title.setTypeface(DeckStyle.medium(c));
-        title.setTextSize(18);
+        title.setTextSize(16);
         title.setTextColor(PanelView.HIT);
         title.setIncludeFontPadding(false);
         title.setAllCaps(true);
@@ -130,8 +130,8 @@ final class DeckDialog extends Dialog {
         }
         if (actions.getChildCount() != 0) {
             View separator = new View(c);
-            separator.setBackgroundColor(LINE);
-            LinearLayout.LayoutParams line = new LinearLayout.LayoutParams(MATCH, Math.max(1, dp(c, 1)));
+            separator.setBackgroundColor(PopupInk.LINE);
+            LinearLayout.LayoutParams line = new LinearLayout.LayoutParams(MATCH, PopupInk.hairline(c));
             line.topMargin = dp(c, 8);
             panel.addView(separator, line);
             actions.setPadding(0, dp(c, 8), 0, 0);
@@ -143,6 +143,7 @@ final class DeckDialog extends Dialog {
     private void addButton(Context c, LinearLayout actions, String name, DialogInterface.OnClickListener listener, int which) {
         Button button = new Button(c);
         DeckStyle.sceneButton(button, which == BUTTON_POSITIVE);
+        PopupInk.action(button, which == BUTTON_POSITIVE);
         button.setText(name);
         button.setMaxLines(2);
         button.setOnClickListener(view -> {
@@ -165,8 +166,8 @@ final class DeckDialog extends Dialog {
 
     private static void rule(LinearLayout parent) {
         View line = new View(parent.getContext());
-        line.setBackgroundColor(LINE);
-        parent.addView(line, new LinearLayout.LayoutParams(MATCH, Math.max(1, dp(parent.getContext(), 1))));
+        line.setBackgroundColor(PopupInk.LINE);
+        parent.addView(line, new LinearLayout.LayoutParams(MATCH, PopupInk.hairline(parent.getContext())));
     }
 
     @Override public void setTitle(CharSequence text) {

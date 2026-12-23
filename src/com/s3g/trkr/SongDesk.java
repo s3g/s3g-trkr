@@ -1429,9 +1429,9 @@ final class SongDesk {
 
     private void showShare() {
         DeckDialog.Builder dialog = owner.dialog().setTitle("Wi-Fi file sharing")
-            .setMessage(share.url() + "\n\nPairing code    " + share.code)
-            .setNegativeButton("Done", null)
-            .setPositiveButton("Stop sharing", (d,w) -> confirmStopShare());
+            .setView(PopupInk.sharingDetails(owner, DeckStyle.regular(owner), share.url(), share.code))
+            .setNegativeButton("Stop sharing", (d,w) -> confirmStopShare())
+            .setPositiveButton("Done", null);
         if (folder == null || !share.received().isEmpty())
             dialog.setNeutralButton("Received files", (d,w) -> receivedFiles());
         dialog.show();

@@ -24,6 +24,8 @@ final class TrkrView extends PanelView {
     private static final int FX_BUTTONS_Y = 126, FX_BUTTONS_HEIGHT = 42;
     private static final int UPPER_LEFT = 24, UPPER_RIGHT = 936, UPPER_CONTROL_Y = 495, UPPER_CONTROL_H = 38;
     private static final int UPPER_GRID_X = 56, UPPER_GRID_Y = 77, UPPER_GRID_W = 880, UPPER_GRID_H = 378;
+    private static final int DRAW_X = 386, PERFORM_X = 488, TOOL_WIDTH = 94;
+    private final GridPerformance performance;
     private static final int UPPER_STATUS_BASELINE = UPPER_CONTROL_Y + 24;
     private static final int UPPER_CONTROL_GAP = 12;
     private static final int UPPER_BEAT_W = 94, UPPER_BEAT_X = UPPER_RIGHT - UPPER_BEAT_W;
@@ -161,6 +163,7 @@ final class TrkrView extends PanelView {
         super(context);
         this.owner = owner;
         this.upper = upper;
+        performance = upper ? new GridPerformance(this,owner) : null;
         console = upper ? null : new TrkrConsole(this, owner);
         pathSurface = upper ? new PathSurface(this, owner) : null;
         outputSurface = upper ? new OutputSurface(this, owner) : null;
@@ -180,6 +183,7 @@ final class TrkrView extends PanelView {
     }
 
     @Override protected void onDraw(Canvas canvas) {
+        if (upper) performance.validate();
         boolean sound = upper && owner.upperSoundPanel();
         boolean mixing = upper && owner.upperMixerPanel();
         beginPanel(canvas, upper ? WIDE_WIDTH : WIDTH);
@@ -260,6 +264,10 @@ final class TrkrView extends PanelView {
             consoleButton(c, "Clear cell", UPPER_CLEAR_CELL_X, UPPER_CONTROL_Y, UPPER_CLEAR_CELL_W, UPPER_CONTROL_H,
                 false, owner.canClearCellLocks() ? TEXT : DIM);
         }
+        if (performance.available()) {
+            consoleButton(c, "Draw", DRAW_X, UPPER_CONTROL_Y, TOOL_WIDTH, UPPER_CONTROL_H, !performance.enabled, TEXT);
+            consoleButton(c, "Perform", PERFORM_X, UPPER_CONTROL_Y, TOOL_WIDTH, UPPER_CONTROL_H, performance.enabled, TEXT);
+        }
         if (showsLocksButton())
             consoleButton(c, "Locks", UPPER_LOCK_X, UPPER_CONTROL_Y, UPPER_LOCK_W, UPPER_CONTROL_H, locks, TEXT);
         int beat = Math.max(1, (int) (((owner.readout[0] & 0xffffffffL) + Pattern.PPQN - 1) / Pattern.PPQN));
@@ -313,6 +321,9 @@ final class TrkrView extends PanelView {
             status = rateText + (row >= 0 ? " · SONG ROW " + (row + 1) : " · SONG");
         } else if (owner.clipboardOpen) {
             status = rateText + (!owner.showHelpers ? "" : owner.clipboardPlacing ? " · Select destination" : " · Drag to select");
+        } else if (performance.enabled && performance.available()) {
+            status = !audio.playing ? "START TO PERFORM" : !performance.selection().isEmpty() ? performance.selection()
+                : owner.activeSheet()==0 ? "HOLD VISIT  /  TOUCH END" : "HOLD VALUE";
         } else if (owner.microtimeGrid) {
             int ms = timingValues[owner.group][owner.cell];
             status = Pattern.PADS[owner.group] + "  " + coordinate(owner.cell) + "  ·  " + Pattern.microtimeLabel(ms)
@@ -329,7 +340,7 @@ final class TrkrView extends PanelView {
         if (glideAvailable) return;
         if (!locks) text(c, "s3g TRKR", UPPER_GRID_X, UPPER_STATUS_BASELINE, 13, DIM);
         int left = locks ? UPPER_LEFT : UPPER_GRID_X + 76;
-        int right = locks ? UPPER_GLIDE_X : UPPER_LOCK_X;
+        int right = locks ? UPPER_GLIDE_X : performance.available() ? DRAW_X : UPPER_LOCK_X;
         fittedText(c, status, left, UPPER_STATUS_BASELINE, locks ? 12 : 13, right - left - 12, ink);
     }
 
@@ -428,6 +439,7 @@ final class TrkrView extends PanelView {
                 boolean collision = (owner.readout[display + 1 + bank] & bit) != 0;
                 if (microtime) drawTimingCell(c, cell, selected, left, top, cw, ch, collision);
                 else drawValueCell(c, pattern, p, selected, cell, left, top, cw, ch, collision);
+                if (performance.marked(cell)) box(c,left+2,top+2,cw-5,ch-5,COLORS[selected],2);
                 if (cell == owner.cell)
                     box(c, left + 1, top + 1, cw - 3, ch - 3, invertIf(TEXT, collision), 1.3f);
                 if (!microtime && pattern.locked(p, cell)) fill(c, left + cw - 5, top + 2, 2, 4, invertIf(DIM, collision));
@@ -444,6 +456,7 @@ final class TrkrView extends PanelView {
                 }
             }
         }
+        performance.drawEvents(c,p,size,x,y,cw,ch);
         for (int i = 0; i < size; ++i)
             centered(c, String.valueOf((char) ('A' + i)), x + i * cw, y - 8, cw, 13, DIM);
         for (int i = 0; i < size; ++i)
@@ -459,7 +472,7 @@ final class TrkrView extends PanelView {
             if (!pattern.locksBypassed()) fill(c, left + cw * .22f, top + ch - 2, cw * .56f, 1,
                 invertIf(COLORS[selected], collision));
         }
-        cellInk.setColor(invertIf(ink, collision));
+        cellInk.setColor(invertIf(pathGroups[cell] == 0 && !lockLabels[cell] ? DIM : ink, collision));
         c.drawText(labels[cell], left + cw / 2, top + ch * .82f, cellInk);
     }
 
@@ -495,7 +508,7 @@ final class TrkrView extends PanelView {
             }
             label = TIMING_TEXT[offset + Pattern.MAX_MICROTIME_MS];
         }
-        cellInk.setColor(invertIf(lanes == 0 ? DIM : TEXT, collision));
+        cellInk.setColor(invertIf(pathGroups[cell] == 0 ? DIM : TEXT, collision));
         c.drawText(label, left + width * .5f, top + height * .82f, cellInk);
     }
 
@@ -2150,7 +2163,10 @@ final class TrkrView extends PanelView {
         highPassProfile = null;
     }
 
+    void releaseGridHold() { if (upper) performance.release(); }
+    void validateGridHold() { if (upper) performance.validate(); }
     @Override protected void onDetachedFromWindow() {
+        releaseGridHold();
         cancelCellHold();
         finishMix();
         finishEnvelope();
@@ -2719,7 +2735,7 @@ final class TrkrView extends PanelView {
         return "" + (char) ('A' + cell % Pattern.COLS) + (cell / Pattern.COLS + 1);
     }
 
-    private int atGrid(float x, float y) {
+    int atGrid(float x, float y) {
         if (x < UPPER_GRID_X || y < UPPER_GRID_Y
                 || x >= UPPER_GRID_X + UPPER_GRID_W || y >= UPPER_GRID_Y + UPPER_GRID_H) return -1;
         int size = owner.pattern.gridSize();
@@ -2794,6 +2810,7 @@ final class TrkrView extends PanelView {
 
     @Override public boolean onTouchEvent(MotionEvent event) {
         if (!event.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) return false;
+        if (upper && scale > 0 && performance.touch(event)) return true;
         if (scale <= 0 || owner.modalEditorOpen() || owner.sceneLoading) return true;
         if (upper && owner.chainsPanel) return chainSurface.touch(event);
         if (upper && owner.outputPanel) return outputSurface.touch(event);
@@ -3003,7 +3020,12 @@ final class TrkrView extends PanelView {
 
     private void tapUpper(float x, float y) {
         if (y >= UPPER_CONTROL_Y && y < UPPER_CONTROL_Y + UPPER_CONTROL_H) {
-            if (x >= UPPER_LOCK_X && x < UPPER_LOCK_X + UPPER_LOCK_W && showsLocksButton()) owner.toggleLocksView();
+            if (performance.available() && ((x >= DRAW_X && x < DRAW_X+TOOL_WIDTH)
+                    || (x >= PERFORM_X && x < PERFORM_X+TOOL_WIDTH))) {
+                performance.release();
+                performance.enabled = x >= PERFORM_X;
+                invalidate();
+            } else if (x >= UPPER_LOCK_X && x < UPPER_LOCK_X + UPPER_LOCK_W && showsLocksButton()) owner.toggleLocksView();
             else if (x >= UPPER_GLIDE_X && x < UPPER_GLIDE_X + UPPER_GLIDE_W && owner.editingLocks())
                 owner.togglePatternLockGlide();
             else if (x >= UPPER_CELL_GLIDE_X && x < UPPER_CELL_GLIDE_X + UPPER_CELL_GLIDE_W && owner.editingLocks())

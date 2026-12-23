@@ -232,6 +232,8 @@ WorkingLoad* Engine::takeWorkingLoad() { return appliedLoad_.release(); }
 
 void Engine::applyWorkingLoad(int64_t nextTick) {
     if (!pendingLoad_ || appliedLoad_ || song_) return;
+    hold_ = {};
+    gridEvents_ = {};
     auto& load = *pendingLoad_;
     for (int g = 0; g < groups; ++g) clearTimedHits(g);
     if (load.replacements) {
@@ -404,6 +406,60 @@ bool Engine::Head::advance() {
     return true;
 }
 
+void Engine::setGridHold(int lane, int sheet, int first, int last, int direction, int timing) {
+    if (lane < 0 || lane >= groups || sheet < 0 || sheet >= sheets || first < 0 || first >= cells
+            || (sheet == 0 && (first >= heads_[0][lane].count || last < 0 || last >= heads_[0][lane].count))) {
+        hold_ = {};
+        return;
+    }
+    direction = direction < 0 ? -1 : 1;
+    // Extending or contracting the same span keeps its place if the visit is still inside.
+    bool same = hold_.lane == lane && hold_.sheet == sheet && hold_.first == first && hold_.direction == direction;
+    int count = std::max(1, heads_[0][lane].count);
+    auto distance = [&](int visit) { return ((visit - first) * direction + count) % count; };
+    if (!same || (sheet == 0 && distance(hold_.visit) > distance(last))) {
+        hold_.visit = first;
+        hold_.fresh = true;
+    }
+    hold_.lane = lane; hold_.sheet = sheet; hold_.first = first; hold_.last = last;
+    hold_.direction = direction; hold_.timing = std::clamp(timing, -microtimeMs, microtimeMs);
+}
+
+int Engine::playedVisit(int g) const {
+    return hold_.lane == g && hold_.sheet == 0 ? hold_.visit : heads_[0][g].index;
+}
+
+int Engine::nextPlayedVisit(int g, int visit) const {
+    const auto& head = heads_[0][g];
+    if (hold_.lane == g && hold_.sheet == 0)
+        return visit == hold_.last ? hold_.first : (visit + hold_.direction + head.count) % head.count;
+    return (visit + head.direction + head.count) % head.count;
+}
+
+int Engine::playedCell(int p, int g) const {
+    if (hold_.lane == g && hold_.sheet == p && p != 0) return hold_.first;
+    const auto& head = heads_[p][g];
+    return head.count ? head.cell[p == 0 ? playedVisit(g) : head.index] : -1;
+}
+
+uint64_t Engine::gridAddresses(int g, int trigger) const {
+    // Nine bits per sheet: zero is no source, cells 0–255 are encoded as 1–256.
+    uint64_t addresses = trigger + 1;
+    for (int p = 1; p < sheets; ++p) {
+        int cell = playedCell(p, g);
+        if (p == timingPlane && cell < 0) cell = trigger;
+        addresses |= uint64_t(cell + 1) << (9 * p);
+    }
+    return addresses;
+}
+
+void Engine::gridEvent(int g, uint64_t addresses, int velocity, bool subdivision) {
+    if (!addresses) return;
+    auto& slot = gridEvents_[g][gridWrite_[g]];
+    slot = {addresses | (uint64_t(velocity) << 45) | (uint64_t(subdivision) << 52), frame_};
+    gridWrite_[g] = (gridWrite_[g] + 1) % gridHistory;
+}
+
 void Engine::setTempo(int bpm) {
     bpm_ = std::clamp(bpm, minBpm, maxBpm);
     mixFx_.setTempo(bpm_);
@@ -509,6 +565,7 @@ void Engine::configure(const int* words) {
             if ((grid || (!straight && count > 1)) && (changed || speedChanged))
                 head.setWarpDurations(recordedTicks);
             if (changed) {
+                if (hold_.lane == g && hold_.sheet == p) hold_ = {};
                 head.index = 0;
                 head.direction = 1;
                 head.fresh = true;
@@ -771,6 +828,8 @@ void Engine::resetHeads() {
     collisionArrivals_ = scheduledHits_ = manualHits_ = 0;
     collisionFlashes_ = {};
     hitReadouts_ = {};
+    hold_ = {};
+    gridEvents_ = {};
     for (auto& effect : glitches_) effect.clear();
     contacts_ = {};
     flashes_ = {};
@@ -1013,14 +1072,19 @@ void Engine::step(int groupsToAdvance, int pads, int offset, MidiBlock& midi, bo
         for (int g = 0; g < groups; ++g) {
             auto& head = heads_[p][g];
             if (groupsToAdvance & (1 << g)) {
-                const int previous = head.position();
+                const int previous = p == 0 ? playedCell(0, g) : head.position();
                 const bool fresh = head.fresh;
                 if (head.advance() && p == 0) {
+                    if (hold_.lane == g && hold_.sheet == 0) {
+                        if (!hold_.fresh) hold_.visit = nextPlayedVisit(g, hold_.visit);
+                        hold_.fresh = false;
+                    }
+                    int cell = playedCell(0, g);
                     triggered |= 1 << g;
                     arrived |= 1 << g;
                     if (controlChannel_ < 0 && collisionsEnabled_ && !positionOnly && head.count > 1
-                            && !blankCells_[g].test(head.position()) && (fresh || head.position() != previous)) {
-                        collisionCells_[g] = head.position();
+                            && !blankCells_[g].test(cell) && (fresh || cell != previous)) {
+                        collisionCells_[g] = cell;
                         collisionArrivals_ |= 1 << g;
                     }
                 }
@@ -1082,6 +1146,7 @@ int Engine::fireCollisions() {
             config.sample = group_[winner].sample;
             Strike strike {table_[0][cell], 112, 0};
             strike.cell = cell;
+            strike.gridCells = gridAddresses(winner, cell);
             if (config.model == sliceModel) strike.slice = slices_[winner][cell];
             TimedHit event;
             event.strike = strike;
@@ -1107,6 +1172,7 @@ bool Engine::fireCollisionVoice(int group, const Strike& strike) {
     if (!startVoice(collisionVoices_[group], config, strike, group, note, -1,
                    &collisionCuts_[group], &collisionTails_[group])) return false;
     collisionFlashes_[group] = frame_ + rate_ / 5;
+    gridEvent(group, strike.gridCells, strike.velocity);
     return true;
 }
 
@@ -1168,7 +1234,8 @@ void Engine::advanceControls(int offset, MidiBlock& midi) {
 
 int Engine::triggerMicrotime(int lane) const {
     const auto& trigger = heads_[0][lane];
-    int value = trigger.microtime[trigger.index];
+    if (hold_.lane == lane && hold_.sheet == timingPlane) return hold_.timing;
+    int value = trigger.microtime[playedVisit(lane)];
     if (value == neutralMicrotimeOverride) return 0;
     const auto& timing = heads_[timingPlane][lane];
     if (value == 0 && timing.count > 0) value = timing.microtime[timing.index];
@@ -1178,17 +1245,25 @@ int Engine::triggerMicrotime(int lane) const {
 void Engine::hit(int g, int offset, MidiBlock& midi, bool manual, int previewCell) {
     const auto& path = heads_[0][g];
     if (previewCell < 0 && path.count == 0) return;
-    int cell = previewCell < 0 ? path.position() : previewCell;
+    int cell = previewCell < 0 ? playedCell(0, g) : previewCell;
     if (cell % 16 >= gridSize_ || cell / 16 >= gridSize_) return;
-    if (!hitsEnabled_.test(cell) || blankCells_[g].test(cell)) return;
+    uint64_t addresses = gridAddresses(g, cell);
+    if (!hitsEnabled_.test(cell) || blankCells_[g].test(cell)) {
+        gridEvent(g, addresses, 0);
+        return;
+    }
     auto read = [&](int p, int fallback) {
-        const auto& head = heads_[p][g];
-        return head.count > 0 ? table_[p][head.position()] : fallback;
+        int source = playedCell(p, g);
+        return source >= 0 ? table_[p][source] : fallback;
     };
     const bool delayed = !manual && (rackMicrotime_ || microtimeActive_ || songMicrotime_);
     if (controlChannel_ >= 0) {
-        if (controllers_[g] < 0 || (!manual && int(random(seed_) % 100) >= read(2, defaultChance))) return;
+        if (controllers_[g] < 0 || (!manual && int(random(seed_) % 100) >= read(2, defaultChance))) {
+            gridEvent(g, addresses, 0);
+            return;
+        }
         TimedHit event;
+        event.strike.gridCells = addresses;
         event.cc = table_[0][cell];
         if (highResolutionCc_) event.cc = (event.cc << 7) + read(1, table_[1][cell]);
         int dwell = int(framesAfterTicks(g, path.duration(), 1));
@@ -1199,7 +1274,11 @@ void Engine::hit(int g, int offset, MidiBlock& midi, bool manual, int previewCel
     }
     Strike strike {table_[0][cell], read(1, defaultVelocity), read(3, 0)};
     strike.cell = cell;
-    if (!manual && (!strike.velocity || int(random(seed_) % 100) >= read(2, defaultChance))) return;
+    strike.gridCells = addresses;
+    if (!manual && (!strike.velocity || int(random(seed_) % 100) >= read(2, defaultChance))) {
+        gridEvent(g, addresses, 0);
+        return;
+    }
     if (!strike.velocity) strike.velocity = defaultVelocity;
     if (group_[g].mode == sliceMode) strike.slice = slices_[g][cell];
     int route = (g * cells + cell) * lockFields;
@@ -1231,6 +1310,7 @@ void Engine::hit(int g, int offset, MidiBlock& midi, bool manual, int previewCel
 void Engine::playTimedHit(int g, const TimedHit& event, int offset, MidiBlock& midi) {
     if (event.cc >= 0) {
         if (controlChannel_ < 0 || controllers_[g] < 0) return;
+        gridEvent(g, event.strike.gridCells, 96);
         auto& ramp = ccRamps_[g];
         ramp.next = 0;
         if (!event.glideFrames || ramp.last < 0) sendControl(g, event.cc, offset, midi);
@@ -1253,6 +1333,7 @@ void Engine::playTimedHit(int g, const TimedHit& event, int offset, MidiBlock& m
             Strike child = strike;
             child.velocity = std::clamp(strike.velocity * childValues[2] / 100, 1, 127);
             child.fx = 0;
+            child.subdivision = true;
             child.transpose = std::clamp(childValues[1], -48, 48);
             if (event.shifts[i] == 0) fire(g, child, offset, midi);
             else repeat_[g][i] = {child, repeatFrame_ + event.shifts[i]};
@@ -1262,6 +1343,7 @@ void Engine::playTimedHit(int g, const TimedHit& event, int offset, MidiBlock& m
     if (strike.fx == 4)
         for (auto& voice : voices_[g]) voice.level *= .02f;
     fire(g, strike, offset, midi);
+    strike.subdivision = true;
     for (int i = 0; i < event.count; ++i) {
         strike.velocity = std::max(1, strike.velocity * 3 / 4);
         repeat_[g][i] = {strike, repeatFrame_ + event.shifts[i]};
@@ -1276,7 +1358,9 @@ void Engine::fire(int g, const Strike& strike, int offset, MidiBlock& midi) {
     bool addressed = usesRegions(config.model) && strike.slice >= 0;
     int note = addressed ? (48 + strike.slice) % 128
         : std::clamp((drum ? config.drumNote : strike.note) + strike.transpose, 0, 127);
-    if ((config.output & 2) && midi.count < midiCapacity)
+    bool sent = (config.output & 2) && midi.count < midiCapacity;
+    if (sent) gridEvent(g, strike.gridCells, strike.velocity, strike.subdivision);
+    if (sent)
         midi.hits[midi.count++] = {offset, config.channel, note, strike.velocity};
     if (!(config.output & 1) || (usesSample(config.model) && !config.sample)) return;
     if (strike.lockMask.any()) {
@@ -1354,6 +1438,7 @@ void Engine::fire(int g, const Strike& strike, int offset, MidiBlock& midi) {
         if (pair[slot].level == 0 && hitReadouts_[g].voice == slot) hitReadouts_[g] = {};
         return;
     }
+    if (!sent && (config.targetLeft || config.targetRight)) gridEvent(g, strike.gridCells, strike.velocity, strike.subdivision);
     if (glidesPlaying_ && (glideHeads_ & (1 << g))) {
         for (int field = 0; field < glideFields; ++field)
             if (lockGlides_[g][field].active()) attachLockGlide(pair[slot], field, lockGlides_[g][field]);
@@ -2228,6 +2313,12 @@ void Engine::describe(int64_t* display, bool playing) const {
     display[displayPeak] = int(outputPeak_ * 32767.f);
     display[displayRms] = int(std::sqrt(outputPower_) * 32767.f);
     display[displayDuck] = priorityDuck_.reductionTenths();
+    for (int g = 0; g < groups; ++g) for (int i = 0; i < gridHistory; ++i) {
+        const auto& event = gridEvents_[g][i];
+        int64_t age = frame_ - event.frame;
+        display[displayGrid + g * gridHistory + i] = event.bits && age >= 0 && age < rate_ / 7
+            ? static_cast<int64_t>(event.bits | (uint64_t(age * 1000 / rate_) << 53)) : 0;
+    }
     display[displayCollision] = 0;
     for (int g = 0; g < groups; ++g)
         if (collisionFlashes_[g] > frame_) display[displayCollision] |= 1 << g;

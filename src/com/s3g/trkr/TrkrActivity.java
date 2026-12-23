@@ -16,6 +16,9 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.SystemClock;
 import android.text.InputFilter;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.widget.SeekBar;
 import android.util.Log;
 import android.view.Display;
 import android.view.InputDevice;
@@ -520,6 +523,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
                 label.setText(Pattern.PADS[i]);
                 lane.addView(label);
                 EditText input = DeckStyle.input(this);
+                input.setBackground(PopupInk.field(this));
                 input.setSingleLine();
                 input.setSelectAllOnFocus(true);
                 input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
@@ -1074,6 +1078,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     @Override protected void onStop() {
+        grid.releaseGridHold();
         visible = false;
         recording.stop();
         grid.removeCallbacks(update);
@@ -1352,6 +1357,7 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     }
 
     void invalidateControls() {
+        grid.validateGridHold();
         traceNavigation(null);
         grid.invalidate();
         fallback.invalidate();
@@ -2058,18 +2064,93 @@ public final class TrkrActivity extends Activity implements DisplayManager.Displ
     private void chooseTimingOffset(int address, int lane) {
         if (song.active()) return;
         Pattern target = pattern;
+        int limit = Pattern.MAX_MICROTIME_MS;
+        int value = target.editableCellMicrotime(lane, address);
+        TextView title = DeckStyle.label(this);
+        title.setText("Offset");
+        title.setTextColor(PanelView.DIM);
         EditText input = DeckStyle.input(this);
-        input.setSingleLine();
         input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
-        input.setText(Integer.toString(target.editableCellMicrotime(lane, address)));
-        input.selectAll();
-        dialog().setTitle("Microtime  ·  " + Pattern.PADS[lane] + " " + TrkrView.coordinate(address))
-            .setMessage("Offset in milliseconds, from −20 to +20")
-            .setView(input).setNegativeButton("Cancel", null).setPositiveButton("Set", (d, action) -> {
-                if (pattern != target) return;
-                try { writeCellMicrotime(address, Pattern.clampMicrotime(Integer.parseInt(input.getText().toString().trim()))); }
-                catch (NumberFormatException invalid) { toast("Enter a whole number of milliseconds"); }
-            }).show();
+        input.setSingleLine(true);
+        input.setTextSize(16);
+        input.setIncludeFontPadding(false);
+        input.setTypeface(DeckStyle.regular(this));
+        input.setSelectAllOnFocus(true);
+        input.setContentDescription("Offset in milliseconds");
+        input.setText(Integer.toString(value));
+        input.setPadding(0, 0, 0, 0);
+        input.setMinWidth(0);
+        input.setMinHeight(DeckStyle.dp(this, 40));
+        input.setBackground(null);
+        LinearLayout entry = new LinearLayout(this);
+        entry.setAddStatesFromChildren(true);
+        entry.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        entry.addView(input, new LinearLayout.LayoutParams(-2, -2));
+        TextView unit = DeckStyle.label(this);
+        unit.setText(" MS");
+        unit.setTextSize(16);
+        entry.addView(unit);
+        entry.setOnClickListener(v -> {
+            input.requestFocusFromTouch();
+            getSystemService(android.view.inputmethod.InputMethodManager.class)
+                    .showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+        });
+        entry.setFocusable(false);
+        entry.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+
+        SeekBar slider = DeckStyle.slider(this);
+        slider.setMax(2 * limit);
+        slider.setKeyProgressIncrement(1);
+        slider.setProgress(value + limit);
+        slider.setContentDescription("Offset slider");
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onStartTrackingTouch(SeekBar bar) {}
+            public void onStopTrackingTouch(SeekBar bar) {}
+            public void onProgressChanged(SeekBar bar, int progress, boolean user) {
+                if (user) {
+                    input.setText(Integer.toString(progress - limit));
+                    input.setSelection(input.length());
+                }
+            }
+        });
+        input.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+            public void onTextChanged(CharSequence text, int start, int before, int count) {
+                try {
+                    int offset = Integer.parseInt(text.toString());
+                    if (offset == Pattern.clampMicrotime(offset)) {
+                        slider.setProgress(offset + limit);
+                        input.setError(null);
+                    }
+                } catch (NumberFormatException ignored) {}
+            }
+            public void afterTextChanged(Editable text) {}
+        });
+        LinearLayout card = PopupInk.parameterBox(title, entry, slider);
+        LinearLayout scale = new LinearLayout(this);
+        for (int i = -1; i <= 1; i++) {
+            TextView tick = DeckStyle.label(this);
+            tick.setText(i == -1 ? "−" + limit : i == 0 ? "0" : "+" + limit);
+            tick.setTextSize(11);
+            tick.setTextColor(PanelView.DIM);
+            tick.setGravity(i < 0 ? android.view.Gravity.START : i > 0 ? android.view.Gravity.END : android.view.Gravity.CENTER);
+            scale.addView(tick, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        card.addView(scale);
+        DeckDialog prompt = dialog().setTitle("Microtime  ·  " + Pattern.PADS[lane] + " " + TrkrView.coordinate(address))
+            .setView(card).setNegativeButton("Cancel", null).setPositiveButton("Set", null).create();
+        prompt.getButton(DeckDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                int offset = Integer.parseInt(input.getText().toString());
+                if (offset != Pattern.clampMicrotime(offset)) throw new NumberFormatException();
+                if (pattern == target) writeCellMicrotime(address, offset);
+                prompt.dismiss();
+            } catch (NumberFormatException invalid) {
+                input.setError("Enter −" + limit + " to +" + limit + " ms");
+                input.requestFocus();
+            }
+        });
+        prompt.show();
     }
 
     void editCellValue(int p, int address, int g) {

@@ -165,6 +165,7 @@ final class TrkrAudio {
     private static native void freeBankMix(long mix);
     private static native long finishBankMix(long master, long mix, short[] pcm, short[] capture);
     private static native void setBankControls(long handle, int channel, int[] numbers, boolean highResolution, boolean glide, int lanes, int bankLevel, boolean synthBank);
+    private static native void setGridHold(long handle, int lane, int sheet, int first, int last, int direction, int timing);
     private static native void setBankTempo(long handle, int bpm);
 
     private final Thread worker;
@@ -269,7 +270,23 @@ final class TrkrAudio {
         }
     }
 
+    // Immutable UI gesture. Only the audio worker calls into the bank's Engine.
+    static final class GridHold {
+        final int lane, sheet, first, last, direction, timing;
+        GridHold(int lane, int sheet, int first, int last, int direction, int timing) {
+            this.lane=lane; this.sheet=sheet; this.first=first; this.last=last;
+            this.direction=direction; this.timing=timing;
+        }
+    }
+    private static final GridHold RELEASED = new GridHold(-1,-1,0,0,1,0);
+    void holdGrid(int bank, GridHold hold) {
+        Bank b = banks.get(bank);
+        if (b != null) b.gridHold = hold == null ? RELEASED : hold;
+    }
+
     private final class Bank {
+        volatile GridHold gridHold = RELEASED;
+        GridHold appliedHold;
         final long handle;
         final int index;
         final long[][] history = new long[HISTORY][Pattern.DISPLAY_WORDS];
@@ -313,6 +330,7 @@ final class TrkrAudio {
                 Arrays.fill(appliedWarps, null);
                 appliedMixer = appliedBypass = appliedTempo = -1;
                 appliedControls = null;
+                appliedHold = null;
             }
             BankControls control = controls;
             if (appliedControls != control) {
@@ -350,6 +368,11 @@ final class TrkrAudio {
                     setBankTempo(handle, currentTempo);
                     appliedTempo = currentTempo;
                 }
+            }
+            GridHold hold = gridHold;
+            if (hold != appliedHold) {
+                setGridHold(handle, hold.lane, hold.sheet, hold.first, hold.last, hold.direction, hold.timing);
+                appliedHold = hold;
             }
             PatternWarps warps = engineWorking.warps;
             for (int i = 0; i < warps.offsets.length; ++i) {
@@ -636,6 +659,7 @@ final class TrkrAudio {
     }
 
     void selectBank(int index) {
+        if (index != selectedBank) holdGrid(selectedBank, null);
         selectedBank = index;
     }
 
@@ -766,6 +790,7 @@ final class TrkrAudio {
         for (int i = 0; i < BANK_COUNT; ++i) {
             if (scene.loads[i] == null) continue;
             Bank bank = banks.get(i);
+            bank.gridHold = RELEASED;
             bank.controls = scene.controls[i];
             bank.rewind.set(true);
             bank.pads.set(0);
@@ -889,6 +914,7 @@ final class TrkrAudio {
                 bank.preview.set(0);
                 bank.slicePreview.set(null);
                 bank.presetPreview.set(null);
+                bank.gridHold = RELEASED;
             }
             midi.silence();
         }
@@ -1137,7 +1163,7 @@ final class TrkrAudio {
                 if (bank != null) {
                     bank.prepare(stream, profile);
                     if (arrangement < 0 && bank.controls.running && bank.engineWorking != null)
-                        nextRackMicrotime |= bank.engineWorking.microtime;
+                        nextRackMicrotime |= bank.engineWorking.microtime || (bank.appliedHold.sheet == Pattern.MICROTIME && bank.appliedHold.timing != 0);
                 }
             }
             rackMicrotime = running && arrangement < 0 && (rackMicrotime || nextRackMicrotime);

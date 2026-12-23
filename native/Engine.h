@@ -237,7 +237,9 @@ constexpr int displayAmp = displayCollision + 1, displayAmpWords = 3;
 constexpr int displayTiming = displayAmp + groups * displayAmpWords;
 constexpr int displayBankPeak = displayTiming + displayStride + 1;
 constexpr int displayModels = displayBankPeak + 1;
-constexpr int displaySize = displayModels + 1, blockFrames = 192, midiCapacity = 64;
+// Each lane retains recent dispatched events so a short Burst survives a UI refresh.
+constexpr int gridHistory = 8, displayGrid = displayModels + 1;
+constexpr int displaySize = displayGrid + groups * gridHistory, blockFrames = 192, midiCapacity = 64;
 
 // Native meter snapshots are read by HeadMeters on the UI thread.
 constexpr int meterPoints = 192, meterWavePoints = 96, meterFragments = 16;
@@ -314,6 +316,7 @@ public:
     Engine& operator=(const Engine&) = delete;
     void configure(const int* words);
     void setTempo(int bpm);
+    void setGridHold(int lane, int sheet, int first, int last, int direction, int timing);
     void configureMixer(const int* words);
     void setMixer(int muted, int soloed);
     void setOutputGain(float gain, float trim = 1.f);
@@ -532,6 +535,8 @@ private:
         int note, velocity, fx, transpose = 0, slice = -1, cell = -1;
         std::bitset<lockFields> lockMask {};
         std::array<int, lockFields> locked {};
+        uint64_t gridCells = 0;
+        bool subdivision = false;
     };
     struct Repeat { Strike strike {}; int64_t frame = 0; };
     static constexpr int microtimeMs = 20, scheduledCapacity = 48;
@@ -595,6 +600,11 @@ private:
     void refreshTickThreshold();
     int64_t framesAfterTicks(int group, int64_t numerator, int denominator) const;
     int triggerMicrotime(int lane) const;
+    int playedVisit(int lane) const;
+    int nextPlayedVisit(int lane, int visit) const;
+    int playedCell(int plane, int lane) const;
+    uint64_t gridAddresses(int lane, int trigger) const;
+    void gridEvent(int lane, uint64_t addresses, int velocity, bool subdivision = false);
     void scheduleHeads(bool sharedTick, int pads, int offset, MidiBlock& midi, bool positionOnly = false);
     bool queueTimedHit(int group, TimedHit& hit, int ms, int nextFrames);
     void playTimedHit(int group, const TimedHit& hit, int offset, MidiBlock& midi);
@@ -696,6 +706,13 @@ private:
     std::array<Glitch, groups> glitches_ {};
     std::array<Sample*, groups> workingSamples_ {};
     std::array<std::array<Voice, 2>, groups> voices_ {};
+    struct GridHold {
+        int lane = -1, sheet = -1, first = 0, last = 0, direction = 1, visit = 0, timing = 0;
+        bool fresh = true;
+    } hold_;
+    struct GridEvent { uint64_t bits = 0; int64_t frame = 0; };
+    std::array<std::array<GridEvent, gridHistory>, groups> gridEvents_ {};
+    std::array<int, groups> gridWrite_ {};
     std::array<HitReadout, groups> hitReadouts_ {};
     std::array<Group, groups> collisionGroups_ {};
     std::array<Voice, groups> collisionVoices_ {};

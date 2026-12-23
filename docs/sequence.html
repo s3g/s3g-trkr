@@ -111,6 +111,13 @@
           grid size in saved scenes and project archives.</li>
         <li>Every drag captures the time between visits and the final release. <strong>BPM</strong> on the bank mode page opens the Tempo editor. <strong>REWIND</strong> restores the saved path starts.</li>
         </ul>
+        <h2 id="perform">Play the Grid live</h2>
+        <p><strong>DRAW</strong> records paths. Choose <strong>PERFORM</strong> at the foot of the upper Grid, select A, B, X or Y and start playback. The gesture affects the selected lane for as long as you hold it. Each sheet keeps its clock, so lifting your fingers rejoins the pattern at its current position.</p>
+        <ul>
+          <li><strong>Rhythm, Pitch, Speed or Slice:</strong> Hold a cell on the selected path to repeat that visit at the lane’s rhythm. Add a second finger on another path cell to loop the intervening visits, including both ends and any rests. The outline shows the span. If the path revisits a cell, the first touch chooses its next occurrence in the current direction. Lift either finger to hold the remaining endpoint. Lift both to release.</li>
+          <li><strong>Velocity, Probability, Microtime or Repeats:</strong> Hold any cell to use its value at each eligible trigger, even when the modifier path never visits that cell. Slide to change the value. Try holding a flam on Repeats, then release to hear the written pattern again. In a paired MIDI CC bank, the Fine sheet works the same way.</li>
+        </ul>
+        <p>Lane colors show programmed paths. During playback, a short stroke near the bottom of a cell marks a dispatched hit; its length follows velocity. An outline marks a skipped trigger, and individual ticks show Burst subdivisions and repeats. The markers follow the source cells on the modifier sheets as well. The moving A/B/X/Y tags continue to show the underlying clocks during a hold.</p>
         <h2 id="geometry">Geometry</h2>
         <figure class="screen">
           <a class="figure-link" href="images/reference/geometry.webp">
@@ -249,6 +256,10 @@
         <p>Choose <strong>MICROTIME</strong>, between <strong>PROBABILITY</strong> and <strong>REPEATS</strong>, and select a lane. Draw a path as you would on any other sheet. Every rhythm hit reads the current cell of that lane’s Microtime cycle. Use the Microtime tab in <strong>TEMPO</strong> to set its rate and quantization independently of Rhythm.</p>
         <p>Each cell shows one offset in milliseconds. Path colors show which lanes cross it. If you fill B after A, every path through a shared cell uses B’s new value. Zero places the hit on time. In older patterns, <strong>MIX</strong> marks a cell with differing offsets. Fill or edit the cell to give it a shared value.</p>
         <p>Hold a cell or use <strong>TABLE → OFFSET</strong> to set its shift from −20 ms to +20 ms. Negative values move hits earlier. <strong>TABLE → RESET CELL</strong> sets the selected timing cell to 0 ms. <strong>TABLE → CLEAR PATH</strong> removes the timing cycle. A lane without a Microtime path uses the offsets on its rhythm cells. <strong>TABLE → REGION</strong> copies or clears timing cells.</p>
+        <figure class="screen-narrow">
+          <a class="figure-link" href="images/reference/microtime-offset.webp"><img src="images/reference/microtime-offset.webp" width="1292" height="578" alt="Microtime editor for lane A, cell A1 with an offset of −12 ms on a centered slider." loading="lazy" decoding="async"></a>
+          <figcaption>At −12 ms the hit plays 12 ms early. Return to the center for straight timing and press Set to keep the offset.</figcaption>
+        </figure>
         <p><strong>FILL</strong> writes offsets along the Microtime path, or along the rhythm path if the lane has no Microtime path. <strong>SWING</strong> delays alternate cells. <strong>PUSH / PULL</strong> ramps between early and late timing. <strong>SCATTER</strong> spreads offsets around zero. Set the maximum shift with <strong>AMOUNT</strong>. <strong>VARIATION</strong> rotates Swing, reverses the ramp or generates another Scatter pattern. Fill skips protected cells. Cells outside the selected path keep their timing.</p>
         <p>While sequenced playback uses Microtime, 20 ms of scheduling headroom lets hits move in either direction. Very close visits limit the available offset to keep them in order. Manual audition remains immediate.</p>
         <h3 id="timing-warps">Timing warps</h3>
@@ -285,7 +296,7 @@
       </main>
       <nav class="toc" aria-label="On this page">
         <h2>On this page</h2>
-        <ul><li><a href="#four-planes">Grid sheets</a></li><li><a href="#draw-and-play-paths">Draw and play paths</a></li><li><a href="#geometry">Geometry</a></li><li><a href="#hit-mask-and-fills">Table and fills</a></li><li><a href="#table-tools">Table regions</a></li><li><a href="#collision-voices">Collision voices</a></li><li><a href="#trig-locks">Trig locks</a></li><li><a href="#cell-fx-burst-and-glitch">Cell actions, Burst, and Glitch</a></li><li><a href="#timing">Timing</a><ul><li><a class="toc-sub" href="#microtime">Microtime</a></li><li><a class="toc-sub" href="#timing-warps">Timing warps</a></li></ul></li></ul>
+        <ul><li><a href="#four-planes">Grid sheets</a></li><li><a href="#draw-and-play-paths">Draw and play paths</a></li><li><a href="#perform">Play the Grid live</a></li><li><a href="#geometry">Geometry</a></li><li><a href="#hit-mask-and-fills">Table and fills</a></li><li><a href="#table-tools">Table regions</a></li><li><a href="#collision-voices">Collision voices</a></li><li><a href="#trig-locks">Trig locks</a></li><li><a href="#cell-fx-burst-and-glitch">Cell actions, Burst, and Glitch</a></li><li><a href="#timing">Timing</a><ul><li><a class="toc-sub" href="#microtime">Microtime</a></li><li><a class="toc-sub" href="#timing-warps">Timing warps</a></li></ul></li></ul>
       </nav>
     </div>
     <dialog class="lightbox" aria-label="Enlarged manual figure">
